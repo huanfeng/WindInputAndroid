@@ -59,7 +59,10 @@ internal object SyncModel {
 
     /** 命令失败的文案与是否只是提示（「正在同步，请稍后再试」不算故障） */
     fun failureText(label: String, e: String): Pair<String, Boolean> =
-        if (BUSY_MSG in e) e to true else "${label}失败：$e" to false
+        if (BUSY_MSG in e || e.trim() == LINK_IMPORT_BUSY) e.trim() to true else "${label}失败：$e" to false
+
+    /** 导入配置文本进行中，核心拒绝改配置的回绝（wind_sync_ipc::LINK_IMPORT_BUSY，整串比对） */
+    const val LINK_IMPORT_BUSY = "正在导入配置文本，请稍后"
 
     data class Status(
         val installed: Boolean = true,
@@ -80,7 +83,7 @@ internal object SyncModel {
         /** 加入远端后还没确认本机身份：确认前核心不同步 */
         val needsIdentity: Boolean = false,
         /** 名册里有与本机同号的设备时身份页的默认项：`restore` 或 `new_device`（同型号手机撞号） */
-        val sameIdDefault: String = SAME_ID_RESTORE,
+        val sameIdDefault: String = SAME_ID_NEW_DEVICE,
         /** 已移除（不在名册里）但远端仍有学习数据的设备号 */
         val removedWithData: List<String> = emptyList(),
         /** 远端空间占用的缓存；从未统计过为 null */
@@ -115,7 +118,7 @@ internal object SyncModel {
             group = o.optString("group"),
             groupName = o.optString("group_name"),
             needsIdentity = o.optBoolean("needs_identity"),
-            sameIdDefault = o.optString("same_id_default").ifEmpty { SAME_ID_RESTORE },
+            sameIdDefault = o.optString("same_id_default").ifEmpty { SAME_ID_NEW_DEVICE },
             removedWithData = o.optJSONArray("removed_with_data")?.let { a ->
                 (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() }
             } ?: emptyList(),
@@ -777,7 +780,7 @@ internal object SyncModel {
     fun identityOptions(
         myId: String,
         devs: List<Device>,
-        sameIdDefault: String = SAME_ID_RESTORE,
+        sameIdDefault: String = SAME_ID_NEW_DEVICE,
     ): Pair<List<IdentityChoice>, IdentityChoice> {
         if (devs.any { it.readable && it.id == myId }) {
             val restore = IdentityChoice.Restore(myId)
@@ -1083,7 +1086,7 @@ internal object SyncModel {
     /** 导入成功后向导去哪一步：要确认身份就去第 4 步，否则（重复导入同一份）直接完成 */
     fun stepAfterImport(needsIdentity: Boolean): WizStep = if (needsIdentity) WizStep.IDENTITY else WizStep.DONE
 
-    // 核心的错误原文（wind_sync_ipc::LINK_ERR_* 与 wind_mobile::sync::IMPORT_UNKNOWN），整串比对；核心改字时两边同改
+    // 核心的错误原文（wind_sync_ipc::LINK_ERR_* 与 LINK_IMPORT_UNKNOWN），整串比对；核心改字时两边同改
     const val LINK_ERR_BROKEN = "配置文本不完整或已损坏，请重新复制完整内容"
     const val LINK_ERR_NEED_PASSPHRASE = "这段配置文本设了口令，请输入口令"
     const val LINK_ERR_BAD_PASSPHRASE = "口令不对"

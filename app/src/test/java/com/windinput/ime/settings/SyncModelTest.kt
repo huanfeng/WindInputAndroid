@@ -272,7 +272,7 @@ class SyncModelTest {
 
     @Test
     fun identityOptionsForReinstalledDeviceDefaultToRestore() {
-        val (opts, default) = SyncModel.identityOptions("pixel", devs)
+        val (opts, default) = SyncModel.identityOptions("pixel", devs, SyncModel.SAME_ID_RESTORE)
         assertEquals(listOf(IdentityChoice.Restore("pixel"), IdentityChoice.NewDevice), opts)
         assertEquals(IdentityChoice.Restore("pixel"), default)
     }
@@ -292,10 +292,27 @@ class SyncModelTest {
     }
 
     @Test
-    fun sameIdDefaultMissingOrRestoreKeepsRestore() {
-        assertEquals(SyncModel.SAME_ID_RESTORE, SyncModel.parseStatus("""{"device":"pixel"}""").sameIdDefault)
+    fun sameIdDefaultRestoreOnlyWhenCoreSaysSo() {
+        // 缺省按作为新设备：宁可多出一台，不顶替别人
+        assertEquals(SyncModel.SAME_ID_NEW_DEVICE, SyncModel.parseStatus("""{"device":"pixel"}""").sameIdDefault)
+        assertEquals(IdentityChoice.NewDevice, SyncModel.identityOptions("pixel", devs).second)
         val (_, d) = SyncModel.identityOptions("pixel", devs, SyncModel.SAME_ID_RESTORE)
         assertEquals(IdentityChoice.Restore("pixel"), d)
+    }
+
+    @Test
+    fun importBusyIsNoticeForAnyCommand() {
+        assertEquals("正在导入配置文本，请稍后" to true, SyncModel.failureText("保存同步间隔", "正在导入配置文本，请稍后"))
+        assertEquals("正在导入配置文本，请稍后" to true, SyncModel.importLinkFailure("正在导入配置文本，请稍后"))
+        assertEquals(SyncModel.IMPORT_UNKNOWN, "导入仍在进行，结果未知，请稍后刷新同步状态")
+    }
+
+    @Test
+    fun invalidSettingsInspectStaysOnFormWithReason() {
+        val v = SyncModel.parseInspect(
+            """{"encrypted":false,"error_code":"invalid_settings","error":"WebDAV 明文 http 只允许内网地址","backend":{"type":"webdav","url":"http://***@1.2.3.4/","user":"u"}}""",
+        )
+        assertEquals(SyncModel.LinkInspect.Bad("WebDAV 明文 http 只允许内网地址"), v)
     }
 
     @Test
