@@ -308,6 +308,13 @@ class SyncModelTest {
     }
 
     @Test
+    fun tooNewEncryptedShowsOnlyUpgradeHint() {
+        val v = SyncModel.parseInspect("""{"encrypted":true,"error_code":"too_new","error":"配置文本来自更新版本的清风输入法，请先升级本机"}""")
+        assertEquals(SyncModel.LinkInspect.Bad(SyncModel.LINK_ERR_TOO_NEW), v)
+        assertFalse("口令" in (v as SyncModel.LinkInspect.Bad).message)
+    }
+
+    @Test
     fun invalidSettingsInspectStaysOnFormWithReason() {
         val v = SyncModel.parseInspect(
             """{"encrypted":false,"error_code":"invalid_settings","error":"WebDAV 明文 http 只允许内网地址","backend":{"type":"webdav","url":"http://***@1.2.3.4/","user":"u"}}""",
