@@ -79,6 +79,8 @@ internal object SyncModel {
         val groupName: String = "",
         /** 加入远端后还没确认本机身份：确认前核心不同步 */
         val needsIdentity: Boolean = false,
+        /** 名册里有与本机同号的设备时身份页的默认项：`restore` 或 `new_device`（同型号手机撞号） */
+        val sameIdDefault: String = SAME_ID_RESTORE,
         /** 已移除（不在名册里）但远端仍有学习数据的设备号 */
         val removedWithData: List<String> = emptyList(),
         /** 远端空间占用的缓存；从未统计过为 null */
@@ -113,6 +115,7 @@ internal object SyncModel {
             group = o.optString("group"),
             groupName = o.optString("group_name"),
             needsIdentity = o.optBoolean("needs_identity"),
+            sameIdDefault = o.optString("same_id_default").ifEmpty { SAME_ID_RESTORE },
             removedWithData = o.optJSONArray("removed_with_data")?.let { a ->
                 (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() }
             } ?: emptyList(),
@@ -651,11 +654,10 @@ internal object SyncModel {
         val readable: Boolean = true,
         val group: String = "",
         val groupName: String = "",
+        /** 核心给的可否移除：本机与（未确认身份时）同号的条目不可移除；旧核心没有该字段时按 !isSelf */
+        val removable: Boolean = !isSelf,
     ) {
         val title: String get() = if (readable && name.isNotBlank()) name else "未知设备（无法解密）"
-
-        /** 只有其他设备能移除 */
-        val removable: Boolean get() = !isSelf
 
         /** 副标题：平台 · 版本 · 最后在线；不可读的设备没有平台与版本 */
         fun detail(today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): String {
@@ -706,6 +708,7 @@ internal object SyncModel {
                 readable = o.optBoolean("readable", true),
                 group = o.optString("group"),
                 groupName = o.optString("group_name"),
+                removable = o.optBoolean("removable", !o.optBoolean("is_self")),
             )
         }.filter { it.id.isNotEmpty() }.sortedWith(selfThenRecent)
     } catch (e: JSONException) {
@@ -763,14 +766,23 @@ internal object SyncModel {
         }
     }
 
+    const val SAME_ID_RESTORE = "restore"
+    const val SAME_ID_NEW_DEVICE = "new_device"
+
     /**
-     * 身份选项与默认项。远端已有本机设备号（同一台重装）→ 恢复或另作新设备，默认恢复；
+     * 身份选项与默认项。远端已有本机设备号 → 恢复或另作新设备，默认项按核心的 [sameIdDefault]
+     * （设备号由型号派生时同号多半是另一台同型号设备，默认作为新设备，免得顶替它）；
      * 否则列出同类（android）设备可恢复、它们所在的组可加入、或新建组，默认新建组。
      */
-    fun identityOptions(myId: String, devs: List<Device>): Pair<List<IdentityChoice>, IdentityChoice> {
+    fun identityOptions(
+        myId: String,
+        devs: List<Device>,
+        sameIdDefault: String = SAME_ID_RESTORE,
+    ): Pair<List<IdentityChoice>, IdentityChoice> {
         if (devs.any { it.readable && it.id == myId }) {
             val restore = IdentityChoice.Restore(myId)
-            return listOf(restore, IdentityChoice.NewDevice) to restore
+            val default = if (sameIdDefault == SAME_ID_NEW_DEVICE) IdentityChoice.NewDevice else restore
+            return listOf(restore, IdentityChoice.NewDevice) to default
         }
         val same = devs.filter { it.readable && isSameClass(it.platform) }.sortedByDescending { it.lastSeen }
         val opts = mutableListOf<IdentityChoice>()

@@ -219,7 +219,8 @@ private fun MainPage(ui: SyncUiState) {
             )
             for (d in g.devices) {
                 if (!d.removable) {
-                    NavRow("${d.title}（本机）", d.detail(today))
+                    // 本机看 is_self；与本机同号的他机（未确认身份时）也不可移除
+                    NavRow(if (d.isSelf) "${d.title}（本机）" else d.title, d.detail(today))
                 } else {
                     NavRow(d.title, "${d.detail(today)} · 点按移除") {
                         if (!ui.busy) ui.confirmKey = CONFIRM_REMOVE + d.id
@@ -1694,7 +1695,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
                 is StepsResult.Ok -> {
                     val devs = SyncModel.parseDevices(r.replies.first())
                     val my = status.device
-                    val (opts, default) = SyncModel.identityOptions(my, devs)
+                    val (opts, default) = SyncModel.identityOptions(my, devs, status.sameIdDefault)
                     val v = SyncModel.identityView(opts, default, my, devs, LocalDate.now())
                     idMode = v.defaultMode
                     idDevPick = v.defaultSub

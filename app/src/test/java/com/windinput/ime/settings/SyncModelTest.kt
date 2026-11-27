@@ -278,6 +278,38 @@ class SyncModelTest {
     }
 
     @Test
+    fun sameModelPhoneDefaultsToNewDeviceButStillOffersRestore() {
+        val st = SyncModel.parseStatus("""{"device":"pixel","same_id_default":"new_device"}""")
+        assertEquals(SyncModel.SAME_ID_NEW_DEVICE, st.sameIdDefault)
+        val (opts, default) = SyncModel.identityOptions("pixel", devs, st.sameIdDefault)
+        assertEquals(listOf(IdentityChoice.Restore("pixel"), IdentityChoice.NewDevice), opts)
+        assertEquals(IdentityChoice.NewDevice, default)
+        // 直接确定 = confirm_identity，核心给本机分 <号>-2
+        assertEquals(listOf(Step.Command("confirm_identity")), SyncModel.identityCommands(default))
+        val v = SyncModel.identityView(opts, default, "pixel", devs, LocalDate.of(2026, 1, 2), ZoneOffset.UTC)
+        assertEquals(1, v.defaultMode)
+        assertTrue(v.mine.startsWith("恢复为 pixel"))
+    }
+
+    @Test
+    fun sameIdDefaultMissingOrRestoreKeepsRestore() {
+        assertEquals(SyncModel.SAME_ID_RESTORE, SyncModel.parseStatus("""{"device":"pixel"}""").sameIdDefault)
+        val (_, d) = SyncModel.identityOptions("pixel", devs, SyncModel.SAME_ID_RESTORE)
+        assertEquals(IdentityChoice.Restore("pixel"), d)
+    }
+
+    @Test
+    fun selfComesFromIsSelfNotFromId() {
+        // 未确认身份时同号条目 is_self=false：不算本机，但核心标为不可移除
+        val d = SyncModel.parseDevices("""{"devices":[{"id":"pixel","name":"A","is_self":false,"removable":false}]}""").single()
+        assertFalse(d.isSelf)
+        assertFalse(d.removable)
+        // 旧回执没有 removable：按 is_self
+        val old = SyncModel.parseDevices("""{"devices":[{"id":"a","is_self":true},{"id":"b"}]}""")
+        assertEquals(listOf(false, true), old.map { it.removable })
+    }
+
+    @Test
     fun identityChoiceMapsToCommands() {
         val claim = SyncModel.identityCommands(IdentityChoice.Restore("pixel")).single()
         assertEquals("claim_device", claim.op)
