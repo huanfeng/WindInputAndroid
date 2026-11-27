@@ -601,7 +601,10 @@ class WindInputImeService :
         // 条区高度、键行高同理：设置页改了就要按新值重建（键行高此前漏判，要改别的 UI 项才生效）
         // 皮肤文件改了 / 设置页换了皮肤：activate 按文件戳判断，没变几乎零开销；变了 active 换新实例，下面的比较就会触发重建
         skinStore.activate()
-        if (Palette.resolve(this, userConfig.getString("ui.android.theme", "system")) !== Palette.current ||
+        // 覆盖图标变了（同步写入 mobile/icons/）：清图标缓存并重建视图，各处按新图标重画
+        val iconsChanged = IconSet.refreshIfChanged()
+        if (iconsChanged ||
+            Palette.resolve(this, userConfig.getString("ui.android.theme", "system")) !== Palette.current ||
             configuredRowHeightDp() != KeyboardDimens.rowHeightDp ||
             effectiveGeometry() != KeyboardDimens.geometry ||
             barDims() != (KeyboardDimens.barPreeditDp to KeyboardDimens.barMainRowDp)
