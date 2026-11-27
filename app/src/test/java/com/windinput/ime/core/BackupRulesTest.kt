@@ -40,17 +40,26 @@ class BackupRulesTest {
         }
     }
 
+    /** 引擎状态记着设备 id：恢复到新机会出现两台同 id，新旧位置都不进备份 */
     @Test
-    fun userRootOnlyExcludesTheProcessLock() {
+    fun engineStateIsExcluded() {
+        val rules = excludes("backup_rules.xml")
+        for (must in listOf("file:rust/data/WindInput/state/", "external:userdata.redb.state/")) {
+            assertTrue("缺少排除项 $must", must in rules)
+        }
+    }
+
+    @Test
+    fun userRootOnlyExcludesLegacyEngineState() {
         val ext = excludes("backup_rules.xml").filter { it.startsWith("external:") }
-        assertEquals(setOf("external:userdata.redb.state/lock"), ext.toSet())
+        assertEquals(setOf("external:userdata.redb.state/"), ext.toSet())
     }
 
     /** 设置与个人词库在用户根（external 域），要进备份：别一刀把整个 external 域排掉 */
     @Test
     fun settingsAndUserDictsStayIncluded() {
         val rules = excludes("backup_rules.xml")
-        for (keep in listOf("external:", "external:mobile/", "external:data/", "external:config.toml", "external:userdata.redb.state/")) {
+        for (keep in listOf("external:", "external:mobile/", "external:data/", "external:config.toml")) {
             assertTrue("$keep 不该被排除", keep !in rules)
         }
     }

@@ -27,13 +27,28 @@ object IconSet {
     private var assets: AssetManager? = null
     private var overlayDirs: List<File> = emptyList()
     private val cache = HashMap<String, Loaded?>()
+    private var stamp: List<List<IconFileStamp>> = emptyList()
 
     /** 服务启动与换主题 / 改了覆盖目录后调用；清缓存，下一次取图标重新找 */
     @Synchronized
     fun init(assets: AssetManager, overlayDirs: List<File> = emptyList()) {
         this.assets = assets
         this.overlayDirs = overlayDirs
+        stamp = overlayStamp(overlayDirs)
         cache.clear()
+    }
+
+    /**
+     * 覆盖目录里的图标变了（同步写入、用户手放）就清缓存，返回 true。
+     * 判据是各目录 `*.svg` 的（名、修改时间、长度），弹键盘时调一次，代价是列几次目录。
+     */
+    @Synchronized
+    fun refreshIfChanged(): Boolean {
+        val now = overlayStamp(overlayDirs)
+        if (now == stamp) return false
+        stamp = now
+        cache.clear()
+        return true
     }
 
     @Synchronized
@@ -82,4 +97,16 @@ object IconSet {
             if (shape.rx > 0f || shape.ry > 0f) addRoundRect(r, shape.rx, shape.ry, Path.Direction.CW) else addRect(r, Path.Direction.CW)
         }
     }
+}
+
+/** 一个覆盖图标文件的戳 */
+internal data class IconFileStamp(val name: String, val modified: Long, val length: Long)
+
+/** 各覆盖目录下 `*.svg` 的戳，按名排序；目录不存在算空 */
+internal fun overlayStamp(dirs: List<File>): List<List<IconFileStamp>> = dirs.map { dir ->
+    dir.listFiles()
+        ?.filter { it.isFile && it.name.endsWith(".svg") }
+        ?.map { IconFileStamp(it.name, it.lastModified(), it.length()) }
+        ?.sortedBy { it.name }
+        ?: emptyList()
 }
