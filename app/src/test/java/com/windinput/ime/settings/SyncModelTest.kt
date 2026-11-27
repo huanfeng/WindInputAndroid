@@ -604,40 +604,80 @@ class SyncModelTest {
     }
 
     @Test
-    fun importLinkStepsValidateBeforeSending() {
-        assertEquals(Plan.Invalid("请粘贴配置文本"), SyncModel.importLinkSteps("  ", ""))
-        assertEquals(Plan.Invalid(SyncModel.LINK_BROKEN_TEXT), SyncModel.importLinkSteps("abcd-efgh", ""))
-        assertEquals(Plan.Invalid(SyncModel.LINK_NEED_PASS_TEXT), SyncModel.importLinkSteps("windinput-sync#e1.XYZ", ""))
+    fun inspectValidatesBeforeSendingAndImportPassesTextThrough() {
+        assertEquals(Plan.Invalid("请粘贴配置文本"), SyncModel.inspectLinkSteps("  ", ""))
+        assertEquals(Plan.Invalid(SyncModel.LINK_ERR_BROKEN), SyncModel.inspectLinkSteps("abcd-efgh", ""))
 
-        val plain = runSteps(SyncModel.importLinkSteps(" windinput-sync#XYZ\n", ""))
-        assertEquals(listOf("import_link"), plain.filterIsInstance<Step.Command>().map { it.op })
-        assertEquals(Step.ReadStatus, plain.last())
+        val plain = runSteps(SyncModel.inspectLinkSteps(" windinput-sync#XYZ\n", ""))
+        assertEquals("inspect_link", cmd(plain.single()).op)
         // 原文交给核心解析，不加口令时不带该字段
         assertEquals(" windinput-sync#XYZ\n", args(plain[0]).getString("link"))
         assertFalse(args(plain[0]).has("passphrase"))
 
-        val enc = runSteps(SyncModel.importLinkSteps("windinput-sync#e1.XYZ", " p w "))
-        assertEquals(" p w ", args(enc[0]).getString("passphrase"))
+        val imp = SyncModel.importLinkSteps("windinput-sync#e1.XYZ", " p w ")
+        assertEquals("import_link", cmd(imp[0]).op)
+        assertEquals(" p w ", args(imp[0]).getString("passphrase"))
+        assertEquals(Step.ReadStatus, imp.last())
     }
 
     @Test
-    fun exportLinkArgsOmitEmptyPassphrase() {
+    fun inspectReplyDecidesPassphraseOrConfirm() {
+        val need = SyncModel.parseInspect("""{"encrypted":true,"error_code":"need_passphrase","error":"这段配置文本设了口令，请输入口令"}""")
+        assertEquals(SyncModel.LinkInspect.NeedPassphrase(SyncModel.LINK_ERR_NEED_PASSPHRASE), need)
+        val bad = SyncModel.parseInspect("""{"encrypted":true,"error_code":"bad_passphrase","error":"口令不对"}""")
+        assertEquals(SyncModel.LinkInspect.NeedPassphrase("口令不对"), bad)
+        assertEquals(
+            SyncModel.LinkInspect.Bad(SyncModel.LINK_ERR_BROKEN),
+            SyncModel.parseInspect("""{"error_code":"broken","error":"配置文本不完整或已损坏，请重新复制完整内容"}"""),
+        )
+        assertTrue(SyncModel.parseInspect("""{"encrypted":false,"error_code":"too_new","error":"x"}""") is SyncModel.LinkInspect.Bad)
+        assertTrue(SyncModel.parseInspect("坏的") is SyncModel.LinkInspect.Bad)
+
+        val dav = SyncModel.parseInspect(
+            """{"encrypted":true,"backend":{"type":"webdav","url":"https://dav.example.com/d/","user":"u1"},"skip_cert_verify":true}""",
+        ) as SyncModel.LinkInspect.Ok
+        assertEquals(SyncModel.LinkInspect.Ok(true, false, "https://dav.example.com/d/", "u1", true), dav)
+        val s3 = SyncModel.parseInspect(
+            """{"encrypted":false,"backend":{"type":"s3","endpoint":"https://s3.x","region":"","bucket":"b","prefix":"p","access_key_id":"AK","path_style":false},"skip_cert_verify":false}""",
+        ) as SyncModel.LinkInspect.Ok
+        assertEquals("https://s3.x · b/p", s3.location)
+        assertEquals("AK", s3.account)
+    }
+
+    @Test
+    fun importConfirmShowsStorageAndWarnsWhenReplacing() {
+        val p = SyncModel.LinkInspect.Ok(true, false, "https://dav.example.com/d/", "u1", true)
+        val fresh = SyncModel.importConfirmText(p, configured = false)
+        assertTrue("https://dav.example.com/d/" in fresh && "u1" in fresh && "跳过证书验证" in fresh)
+        assertTrue(SyncModel.LINK_TRUST_WARN in fresh)
+        assertFalse(SyncModel.LINK_REPLACE_WARN in fresh)
+        assertTrue(SyncModel.LINK_REPLACE_WARN in SyncModel.importConfirmText(p, configured = true))
+        assertFalse("跳过证书验证" in SyncModel.importConfirmText(p.copy(skipCertVerify = false), false))
+    }
+
+    @Test
+    fun exportChecksPassphraseLengthAndReadsEncryptedFlag() {
         assertFalse(JSONObject(SyncModel.exportLinkArgs("")).has("passphrase"))
-        assertEquals(" 口令 ", JSONObject(SyncModel.exportLinkArgs(" 口令 ")).getString("passphrase"))
-        assertEquals("windinput-sync#e1.X", SyncModel.linkFromReply("""{"link":"windinput-sync#e1.X"}"""))
-        assertNull(SyncModel.linkFromReply("""{"link":""}"""))
-        assertNull(SyncModel.linkFromReply("坏的"))
+        assertFalse(JSONObject(SyncModel.exportLinkArgs("   ")).has("passphrase"))
+        assertEquals(Plan.Invalid("口令至少 8 个字符"), SyncModel.exportLinkSteps("1234567"))
+        assertEquals("12345678", args(runSteps(SyncModel.exportLinkSteps("12345678"))[0]).getString("passphrase"))
+        // 中文按字符计
+        assertEquals(null, SyncModel.checkPassphrase("八个汉字的口令啊"))
+        assertFalse(args(runSteps(SyncModel.exportLinkSteps(""))[0]).has("passphrase"))
+        assertEquals("windinput-sync#e1.X" to true, SyncModel.exportReply("""{"link":"windinput-sync#e1.X","encrypted":true}"""))
+        assertNull(SyncModel.exportReply("""{"link":""}"""))
+        assertNull(SyncModel.exportReply("坏的"))
+        assertTrue("已加口令" in SyncModel.exportCopiedText(true))
+        assertTrue("未加口令" in SyncModel.exportCopiedText(false))
     }
 
     @Test
-    fun importLinkErrorsUseConfigTextWording() {
-        assertEquals(SyncModel.LINK_BROKEN_TEXT, SyncModel.importLinkErrorText("链接不完整或已损坏，请重新复制完整的链接"))
-        assertEquals(SyncModel.LINK_NEED_PASS_TEXT, SyncModel.importLinkErrorText("这条链接设了口令，请输入口令"))
-        assertEquals(SyncModel.LINK_WRONG_PASS_TEXT, SyncModel.importLinkErrorText("口令不对"))
-        assertEquals(SyncModel.LINK_TOO_NEW_TEXT, SyncModel.importLinkErrorText("链接来自更新版本的清风输入法，请先升级本机"))
-        assertEquals("同步密钥不对", SyncModel.importLinkErrorText("同步密钥不对"))
-        assertEquals("导入配置文本失败：认证失败：401", SyncModel.importLinkErrorText("认证失败：401"))
-        assertEquals("正在同步，请稍后再试", SyncModel.importLinkErrorText("正在同步，请稍后再试"))
+    fun importFailuresUnknownIsNoticeOthersShownAsIs() {
+        assertEquals(SyncModel.IMPORT_UNKNOWN to true, SyncModel.importLinkFailure(SyncModel.IMPORT_UNKNOWN))
+        assertEquals("正在同步，请稍后再试" to true, SyncModel.importLinkFailure("正在同步，请稍后再试"))
+        assertEquals("口令不对" to false, SyncModel.importLinkFailure("口令不对"))
+        assertEquals("同步密钥不对" to false, SyncModel.importLinkFailure("同步密钥不对"))
+        assertEquals("导入配置文本失败：认证失败：401" to false, SyncModel.importLinkFailure("认证失败：401"))
     }
 
     @Test

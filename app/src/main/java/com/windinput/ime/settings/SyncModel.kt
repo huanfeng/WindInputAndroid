@@ -948,6 +948,9 @@ internal object SyncModel {
     private const val LINK_PREFIX = "windinput-sync#"
     private const val LINK_ENCRYPTED = "e1."
 
+    /** 口令最短长度（与核心一致；空 = 不加口令） */
+    const val PASSPHRASE_MIN = 8
+
     /** 去掉空白与零宽字符后的小写形态：与核心的宽松解析一致（聊天软件会插空格、换行） */
     private fun linkCompact(text: String): String =
         text.filterNot { it.isWhitespace() || it == '\u00A0' || it == '\u3000' || it in "\u200B\u200C\u200D\u2060\uFEFF" }
@@ -956,59 +959,135 @@ internal object SyncModel {
     /** 粘贴的文本里是否有配置文本（前缀前面可以有别的文字） */
     fun looksLikeLink(text: String): Boolean = LINK_PREFIX in linkCompact(text)
 
-    /** 配置文本设了口令（要显示口令框） */
+    /** 配置文本设了口令（提前显示口令框；以 inspect_link 的结论为准） */
     fun linkNeedsPassphrase(text: String): Boolean {
         val c = linkCompact(text)
         val i = c.indexOf(LINK_PREFIX)
         return i >= 0 && c.startsWith(LINK_ENCRYPTED, i + LINK_PREFIX.length)
     }
 
+    /** 口令规则：全空白当不加口令；非空至少 [PASSPHRASE_MIN] 个字符。返回错误，null = 可用 */
+    fun checkPassphrase(p: String): String? =
+        if (p.isBlank() || p.codePointCount(0, p.length) >= PASSPHRASE_MIN) null else "口令至少 $PASSPHRASE_MIN 个字符"
+
     /** `export_link` 的参数：口令留空不加密（不发该字段）。口令原样，不去空白 */
     fun exportLinkArgs(passphrase: String): String =
-        if (passphrase.isEmpty()) "{}" else JSONObject().put("passphrase", passphrase).toString()
+        if (passphrase.isBlank()) "{}" else JSONObject().put("passphrase", passphrase).toString()
 
-    /** 回执里的配置文本；空串当作没有 */
-    fun linkFromReply(json: String): String? = try {
-        JSONObject(json).optString("link").ifEmpty { null }
+    /** 导出前的校验与步骤 */
+    fun exportLinkSteps(passphrase: String): Plan =
+        checkPassphrase(passphrase)?.let { Plan.Invalid(it) }
+            ?: Plan.Run(listOf(Step.Command("export_link", exportLinkArgs(passphrase))))
+
+    /** 导出回执：(配置文本, 是否加了口令)；没有文本为 null */
+    fun exportReply(json: String): Pair<String, Boolean>? = try {
+        val o = JSONObject(json)
+        o.optString("link").ifEmpty { null }?.let { it to o.optBoolean("encrypted") }
     } catch (e: JSONException) {
         null
     }
 
-    /** 导入：`import_link` → 读状态（看是否待确认身份）。原文交给核心解析 */
-    fun importLinkSteps(text: String, passphrase: String): Plan {
-        if (text.isBlank()) return Plan.Invalid("请粘贴配置文本")
-        if (!looksLikeLink(text)) return Plan.Invalid(LINK_BROKEN_TEXT)
-        if (linkNeedsPassphrase(text) && passphrase.isEmpty()) return Plan.Invalid(LINK_NEED_PASS_TEXT)
-        val args = JSONObject().put("link", text)
-        if (passphrase.isNotEmpty()) args.put("passphrase", passphrase)
-        return Plan.Run(listOf(Step.Command("import_link", args.toString()), Step.ReadStatus))
+    /** 复制成功的提示，按有没有口令区分 */
+    fun exportCopiedText(encrypted: Boolean): String =
+        if (encrypted) "已复制配置文本（已加口令），导入时要输入同一个口令" else "已复制配置文本（未加口令），粘贴到别的设备后请清空剪贴板"
+
+    private fun linkArgs(text: String, passphrase: String): String {
+        val a = JSONObject().put("link", text)
+        if (passphrase.isNotEmpty()) a.put("passphrase", passphrase)
+        return a.toString()
+    }
+
+    /** 预检：只解析不连接。口令框没显示时不带口令 */
+    fun inspectLinkSteps(text: String, passphrase: String): Plan = when {
+        text.isBlank() -> Plan.Invalid("请粘贴配置文本")
+        !looksLikeLink(text) -> Plan.Invalid(LINK_ERR_BROKEN)
+        else -> Plan.Run(listOf(Step.Command("inspect_link", linkArgs(text, passphrase))))
+    }
+
+    /** 确认后导入：`import_link` → 读状态（看是否待确认身份） */
+    fun importLinkSteps(text: String, passphrase: String): List<Step> =
+        listOf(Step.Command("import_link", linkArgs(text, passphrase)), Step.ReadStatus)
+
+    /** inspect_link 的结论 */
+    sealed interface LinkInspect {
+        /** 解析成功：确认框里显示的存储信息（不含密码与密钥） */
+        data class Ok(
+            val encrypted: Boolean,
+            val s3: Boolean,
+            /** WebDAV 地址；S3 为 endpoint · bucket[/prefix] */
+            val location: String,
+            /** WebDAV 用户名或 S3 Access Key ID */
+            val account: String,
+            val skipCertVerify: Boolean,
+        ) : LinkInspect
+
+        /** 要口令（没给或给错了）：显示口令框并提示 */
+        data class NeedPassphrase(val message: String) : LinkInspect
+
+        /** 不完整、版本过新等：改了文本才有用 */
+        data class Bad(val message: String) : LinkInspect
+    }
+
+    fun parseInspect(json: String): LinkInspect = try {
+        val o = JSONObject(json)
+        val code = o.optString("error_code")
+        val err = o.optString("error").ifEmpty { LINK_ERR_BROKEN }
+        when {
+            code == "need_passphrase" || code == "bad_passphrase" -> LinkInspect.NeedPassphrase(err)
+            code.isNotEmpty() -> LinkInspect.Bad(err)
+            else -> {
+                val b = o.optJSONObject("backend") ?: JSONObject()
+                val s3 = b.optString("type") == "s3"
+                LinkInspect.Ok(
+                    encrypted = o.optBoolean("encrypted"),
+                    s3 = s3,
+                    location = if (s3) {
+                        "${b.optString("endpoint")} · ${b.optString("bucket")}" + b.optString("prefix").let { if (it.isEmpty()) "" else "/$it" }
+                    } else {
+                        b.optString("url")
+                    },
+                    account = if (s3) b.optString("access_key_id") else b.optString("user"),
+                    skipCertVerify = o.optBoolean("skip_cert_verify"),
+                )
+            }
+        }
+    } catch (e: JSONException) {
+        LinkInspect.Bad(LINK_ERR_BROKEN)
+    }
+
+    /** 导入前的确认文案；[configured] = 本机已配置同步，要换掉 */
+    fun importConfirmText(p: LinkInspect.Ok, configured: Boolean): String {
+        val lines = mutableListOf(
+            (if (p.s3) "S3：" else "WebDAV：") + p.location,
+            (if (p.s3) "Access Key ID：" else "用户名：") + p.account,
+        )
+        if (p.skipCertVerify) lines += "跳过证书验证：是"
+        lines += ""
+        lines += LINK_TRUST_WARN
+        if (configured) lines += LINK_REPLACE_WARN
+        return lines.joinToString("\n")
     }
 
     /** 导入成功后向导去哪一步：要确认身份就去第 4 步，否则（重复导入同一份）直接完成 */
     fun stepAfterImport(needsIdentity: Boolean): WizStep = if (needsIdentity) WizStep.IDENTITY else WizStep.DONE
 
-    // 核心的解析错误（wind_sync::link 的 LinkError），界面改叫「配置文本」
-    private const val LINK_BROKEN = "链接不完整"
-    private const val LINK_NEED_PASS = "设了口令"
-    private const val LINK_WRONG_PASS = "口令不对"
-    private const val LINK_TOO_NEW = "更新版本"
+    // 核心的错误原文（wind_sync_ipc::LINK_ERR_* 与 wind_mobile::sync::IMPORT_UNKNOWN），整串比对；核心改字时两边同改
+    const val LINK_ERR_BROKEN = "配置文本不完整或已损坏，请重新复制完整内容"
+    const val LINK_ERR_NEED_PASSPHRASE = "这段配置文本设了口令，请输入口令"
+    const val LINK_ERR_BAD_PASSPHRASE = "口令不对"
+    const val LINK_ERR_TOO_NEW = "配置文本来自更新版本的清风输入法，请先升级本机"
+    const val IMPORT_UNKNOWN = "导入仍在进行，结果未知，请稍后刷新同步状态"
 
-    const val LINK_BROKEN_TEXT = "配置文本不完整或已损坏，请重新复制完整的配置文本"
-    const val LINK_NEED_PASS_TEXT = "这段配置文本设了口令，请输入口令"
-    const val LINK_WRONG_PASS_TEXT = "口令不对"
-    const val LINK_TOO_NEW_TEXT = "配置文本来自更新版本的清风输入法，请先升级本机"
-
-    /** 导入失败的文案：解析类按配置文本的说法，密钥不对原样，其余（认证、网络、校验）带上动作名 */
-    fun importLinkErrorText(e: String): String = when {
-        LINK_BROKEN in e -> LINK_BROKEN_TEXT
-        LINK_NEED_PASS in e -> LINK_NEED_PASS_TEXT
-        LINK_WRONG_PASS in e -> LINK_WRONG_PASS_TEXT
-        LINK_TOO_NEW in e -> LINK_TOO_NEW_TEXT
-        else -> keyErrorText("导入配置文本", e)
+    /** 导入失败的文案与是否只是提示：结果未知、正忙不算失败；解析类与密钥不对原样；其余带动作名 */
+    fun importLinkFailure(e: String): Pair<String, Boolean> = when (e.trim()) {
+        IMPORT_UNKNOWN -> IMPORT_UNKNOWN to true
+        LINK_ERR_BROKEN, LINK_ERR_NEED_PASSPHRASE, LINK_ERR_BAD_PASSPHRASE, LINK_ERR_TOO_NEW, WRONG_KEY -> e.trim() to false
+        else -> failureText("导入配置文本", e)
     }
 
     const val LINK_WARN = "配置文本含存储密码和同步密钥，拿到的人能读写你的同步数据。不设口令时别发到公开场合。"
-    const val LINK_PASS_HINT = "口令（可留空；设了口令，导入时要输入）"
+    const val LINK_PASS_HINT = "口令（可留空；至少 8 个字符，导入时要输入）"
     const val LINK_IMPORT_LEAD = "粘贴在另一台设备上复制的配置文本（「安全」→「同步密钥 / 查看…」→「复制配置文本」），存储设置与同步密钥一次填好。"
-    const val LINK_REPLACE_WARN = "将替换当前存储与同步密钥；换到别的同步库时要重新确认本机身份。原存储里的数据不会被删除。"
+    const val LINK_TRUST_WARN = "只导入你自己导出的配置文本。导入后本机词库与设置会上传到这个存储。"
+    const val LINK_REPLACE_WARN = "将替换当前存储与同步密钥；原存储里的冲突副本与其他设备的统计不会清理。"
 }

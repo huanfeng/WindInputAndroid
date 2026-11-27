@@ -383,23 +383,26 @@ private fun WizardFlow(ui: SyncUiState) {
         else -> wizPrimary(step)
     }
     Buttons {
-        if (step != WizStep.DONE && ui.newKey.isEmpty()) Btn("取消", Modifier.weight(1f), enabled = !ui.keyPending) { ui.closeFlow() }
+        if (step != WizStep.DONE && ui.newKey.isEmpty()) {
+            Btn("取消", Modifier.weight(1f), enabled = !ui.keyPending && !ui.importing) { ui.closeFlow() }
+        }
         if (linkMode) {
             Btn("手动填写", Modifier.weight(1f), enabled = !ui.busy) { ui.switchWizLink(false) }
         } else if (SyncModel.backStep(step) != null && ui.newKey.isEmpty()) {
             Btn("上一步", Modifier.weight(1f), enabled = !ui.busy) { ui.wizardBack() }
         }
         Btn(primary, Modifier.weight(1f), enabled = !ui.busy && (linkMode || wizPrimaryEnabled(ui, step))) {
-            if (linkMode) ui.importLink() else ui.wizardNext()
+            if (linkMode) ui.inspectLink() else ui.wizardNext()
         }
     }
-    if (ui.linkConfirm) {
+    ui.linkPreview?.let { p ->
+        val configured = ui.status.configured
         ConfirmDialog(
-            title = "从配置文本导入",
-            text = SyncModel.LINK_REPLACE_WARN,
-            confirmText = "替换并导入",
-            onConfirm = { ui.linkConfirm = false; ui.importLink(confirmed = true) },
-            onDismiss = { ui.linkConfirm = false },
+            title = "导入这个存储？",
+            text = SyncModel.importConfirmText(p, configured),
+            confirmText = if (configured) "替换并导入" else "导入",
+            onConfirm = { ui.importLink() },
+            onDismiss = { ui.linkPreview = null },
         )
     }
     MessageLine(ui)
@@ -424,13 +427,14 @@ private fun wizPrimaryEnabled(ui: SyncUiState, step: WizStep): Boolean = when (s
 private fun LinkImportFields(ui: SyncUiState) {
     TextField(
         value = ui.linkText,
-        onValueChange = { ui.linkText = it },
+        onValueChange = { ui.editLinkText(it) },
         label = "粘贴配置文本",
         modifier = Modifier.fillMaxWidth(),
         singleLine = false,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
     )
-    if (SyncModel.linkNeedsPassphrase(ui.linkText)) Field("口令", ui.linkPass, secret = true) { ui.linkPass = it }
+    if (ui.linkPassVisible) Field("口令", ui.linkPass, secret = true) { ui.linkPass = it }
+    if (ui.importing) Muted("正在连接存储并导入，可能要一两分钟…")
 }
 
 /** 更换存储：先填参数并测试新位置；没有同步库就新建并显示新密钥，已有就粘贴同步密钥加入，已加入直接完成 */
@@ -882,8 +886,12 @@ private class SyncUiState(private val context: Context, private val scope: Corou
     var wizLink by mutableStateOf(false)
     var linkText by mutableStateOf("")
     var linkPass by mutableStateOf("")
-    /** 已配置同步时导入前的「将替换」确认框 */
-    var linkConfirm by mutableStateOf(false)
+    /** inspect_link 说要口令（没给或给错） */
+    var linkNeedPass by mutableStateOf(false)
+    /** 解析成功、等用户确认的存储信息；非空时弹确认框 */
+    var linkPreview by mutableStateOf<SyncModel.LinkInspect.Ok?>(null)
+    /** import_link 在途：可能要几分钟，期间不许关流程 */
+    var importing by mutableStateOf(false)
 
     // 本机身份（向导第 4 步与确认身份共用）
     var idView by mutableStateOf(IdentityView())
@@ -1118,6 +1126,10 @@ private class SyncUiState(private val context: Context, private val scope: Corou
 
     /** 关流程（取消、返回键、完成）：已完成的步骤不回滚，输入的机密与读到的密钥清掉 */
     fun closeFlow() {
+        if (importing) {
+            showMessage("正在导入配置文本，请稍候")
+            return
+        }
         if (keyPending) {
             showMessage("正在生成同步密钥，请稍候")
             return
@@ -1131,7 +1143,8 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         flow = null
         clearSecrets()
         clearNewKey()
-        linkConfirm = false
+        linkPreview = null
+        linkNeedPass = false
         exportedKey = ""
         resetStorageForm()
     }
@@ -1156,7 +1169,8 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         wizErr = ""
         wizDone = ""
         wizLink = link
-        linkConfirm = false
+        linkPreview = null
+        linkNeedPass = false
         resetIdentity()
         open(Flow.WIZARD)
     }
@@ -1256,18 +1270,21 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         cm.setPrimaryClip(clip)
     }
 
-    /** 导出配置文本并复制；口令留空不加密。回执含全部凭据，只进剪贴板 */
+    /** 导出配置文本并复制；口令留空不加密，非空至少 8 位。回执含全部凭据，只进剪贴板 */
     fun copyLink() {
         message = null
-        run(listOf(Step.Command("export_link", SyncModel.exportLinkArgs(linkPass))), refresh = false) { r ->
-            val link = (r as? StepsResult.Ok)?.let { SyncModel.linkFromReply(it.replies.first()) }
-            when {
-                link != null -> {
-                    copySensitive("sync-config", link)
-                    showMessage(if (linkPass.isEmpty()) "已复制配置文本（未设口令），粘贴到别的设备后请清空剪贴板" else "已复制配置文本，导入时要输入口令")
+        when (val p = SyncModel.exportLinkSteps(linkPass)) {
+            is Plan.Invalid -> showMessage(p.reason, error = true)
+            is Plan.Run -> run(p.steps, refresh = false) { r ->
+                val got = (r as? StepsResult.Ok)?.let { SyncModel.exportReply(it.replies.first()) }
+                when {
+                    got != null -> {
+                        copySensitive("sync-config", got.first)
+                        showMessage(SyncModel.exportCopiedText(got.second))
+                    }
+                    r is StepsResult.Failed -> failed("复制配置文本", r.error)
+                    else -> showMessage("同步线程没有返回配置文本", error = true)
                 }
-                r is StepsResult.Failed -> failed("复制配置文本", r.error)
-                else -> showMessage("同步线程没有返回配置文本", error = true)
             }
         }
     }
@@ -1280,31 +1297,65 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         wizErr = ""
         linkText = ""
         linkPass = ""
+        linkNeedPass = false
+        linkPreview = null
     }
 
-    /** 导入配置文本：已配置同步时先确认替换；成功后核心已写好设置，接着确认身份 */
-    fun importLink(confirmed: Boolean = false) {
+    fun editLinkText(t: String) {
+        linkText = t
+        linkPreview = null
+    }
+
+    /** 「导入」：先 inspect_link 只解析不连接；要口令就显示口令框，解析成功弹确认框（显示存储与账号） */
+    fun inspectLink() {
         if (busy) return
-        when (val p = SyncModel.importLinkSteps(linkText, linkPass)) {
+        val pass = if (linkPassVisible) linkPass else ""
+        when (val p = SyncModel.inspectLinkSteps(linkText, pass)) {
             is Plan.Invalid -> wizErr = p.reason
             is Plan.Run -> {
-                if (status.configured && !confirmed) {
-                    linkConfirm = true
-                    return
-                }
                 wizErr = ""
-                run(p.steps) { r ->
+                run(p.steps, refresh = false) { r ->
                     if (flow != Flow.WIZARD) return@run
                     when (r) {
-                        is StepsResult.Ok -> {
-                            val st = SyncModel.parseStatus(r.replies.last())
-                            status = st
-                            clearSecrets()
-                            wizLink = false
-                            go(SyncModel.stepAfterImport(st.needsIdentity), WizStep.STORAGE, "link")
+                        is StepsResult.Failed -> wizErr = SyncModel.importLinkFailure(r.error).first
+                        is StepsResult.Ok -> when (val v = SyncModel.parseInspect(r.replies.first())) {
+                            is SyncModel.LinkInspect.Ok -> linkPreview = v
+                            is SyncModel.LinkInspect.NeedPassphrase -> {
+                                linkNeedPass = true
+                                wizErr = v.message
+                            }
+                            is SyncModel.LinkInspect.Bad -> wizErr = v.message
                         }
-                        is StepsResult.Failed -> wizErr = SyncModel.importLinkErrorText(r.error)
                     }
+                }
+            }
+        }
+    }
+
+    val linkPassVisible: Boolean get() = linkNeedPass || SyncModel.linkNeedsPassphrase(linkText)
+
+    /** 确认后导入（可能较久，最多 3 分钟）：期间不能关流程；结果未知时提示刷新，不算失败 */
+    fun importLink() {
+        if (busy || linkPreview == null) return
+        linkPreview = null
+        wizErr = ""
+        importing = true
+        val pass = if (linkPassVisible) linkPass else ""
+        run(SyncModel.importLinkSteps(linkText, pass)) { r ->
+            importing = false
+            if (flow != Flow.WIZARD) return@run
+            when (r) {
+                is StepsResult.Ok -> {
+                    val st = SyncModel.parseStatus(r.replies.last())
+                    status = st
+                    clearSecrets()
+                    wizLink = false
+                    linkNeedPass = false
+                    go(SyncModel.stepAfterImport(st.needsIdentity), WizStep.STORAGE, "link")
+                }
+                is StepsResult.Failed -> {
+                    val (t, notice) = SyncModel.importLinkFailure(r.error)
+                    if (notice) showMessage(t) else wizErr = t
                 }
             }
         }
