@@ -572,4 +572,77 @@ class SyncModelTest {
         // 保存后读回
         assertFalse(SyncModel.parseForm(out.toString()).content.stats)
     }
+
+    // ───────────── 设备名与配置文本 ─────────────
+
+    @Test
+    fun displayNamePrefersRosterNameThenSetting() {
+        val saved = Form(deviceName = "设置里的名字")
+        val st = SyncModel.parseStatus("""{"device":"pixel-8","device_name":"小明的 Pixel"}""")
+        assertEquals("小明的 Pixel", st.deviceName)
+        assertEquals("小明的 Pixel", SyncModel.displayName(st, saved))
+        assertEquals("设置里的名字", SyncModel.displayName(SyncModel.Status(), saved))
+        assertEquals("未设置", SyncModel.displayName(SyncModel.Status(), Form()))
+    }
+
+    @Test
+    fun deviceModelDoesNotRepeatManufacturer() {
+        assertEquals("Google Pixel 8", SyncModel.deviceModel("Google", "Pixel 8"))
+        assertEquals("xiaomi 14", SyncModel.deviceModel("Xiaomi", "xiaomi 14"))
+        assertEquals("sdk_gphone64_x86_64", SyncModel.deviceModel("", "sdk_gphone64_x86_64"))
+        assertEquals("HUAWEI", SyncModel.deviceModel(" HUAWEI ", ""))
+    }
+
+    @Test
+    fun linkPassphraseDetectionToleratesChatNoise() {
+        assertFalse(SyncModel.linkNeedsPassphrase("windinput-sync#AAAA"))
+        assertTrue(SyncModel.linkNeedsPassphrase("windinput-sync#e1.AAAA"))
+        // 前缀前有别的文字、大小写不同、中间插了空格换行与零宽字符
+        assertTrue(SyncModel.linkNeedsPassphrase("配置：WindInput-Sync #\n e\u200B1.AAAA"))
+        assertFalse(SyncModel.linkNeedsPassphrase("e1.AAAA"))
+        assertFalse(SyncModel.linkNeedsPassphrase(""))
+    }
+
+    @Test
+    fun importLinkStepsValidateBeforeSending() {
+        assertEquals(Plan.Invalid("请粘贴配置文本"), SyncModel.importLinkSteps("  ", ""))
+        assertEquals(Plan.Invalid(SyncModel.LINK_BROKEN_TEXT), SyncModel.importLinkSteps("abcd-efgh", ""))
+        assertEquals(Plan.Invalid(SyncModel.LINK_NEED_PASS_TEXT), SyncModel.importLinkSteps("windinput-sync#e1.XYZ", ""))
+
+        val plain = runSteps(SyncModel.importLinkSteps(" windinput-sync#XYZ\n", ""))
+        assertEquals(listOf("import_link"), plain.filterIsInstance<Step.Command>().map { it.op })
+        assertEquals(Step.ReadStatus, plain.last())
+        // 原文交给核心解析，不加口令时不带该字段
+        assertEquals(" windinput-sync#XYZ\n", args(plain[0]).getString("link"))
+        assertFalse(args(plain[0]).has("passphrase"))
+
+        val enc = runSteps(SyncModel.importLinkSteps("windinput-sync#e1.XYZ", " p w "))
+        assertEquals(" p w ", args(enc[0]).getString("passphrase"))
+    }
+
+    @Test
+    fun exportLinkArgsOmitEmptyPassphrase() {
+        assertFalse(JSONObject(SyncModel.exportLinkArgs("")).has("passphrase"))
+        assertEquals(" 口令 ", JSONObject(SyncModel.exportLinkArgs(" 口令 ")).getString("passphrase"))
+        assertEquals("windinput-sync#e1.X", SyncModel.linkFromReply("""{"link":"windinput-sync#e1.X"}"""))
+        assertNull(SyncModel.linkFromReply("""{"link":""}"""))
+        assertNull(SyncModel.linkFromReply("坏的"))
+    }
+
+    @Test
+    fun importLinkErrorsUseConfigTextWording() {
+        assertEquals(SyncModel.LINK_BROKEN_TEXT, SyncModel.importLinkErrorText("链接不完整或已损坏，请重新复制完整的链接"))
+        assertEquals(SyncModel.LINK_NEED_PASS_TEXT, SyncModel.importLinkErrorText("这条链接设了口令，请输入口令"))
+        assertEquals(SyncModel.LINK_WRONG_PASS_TEXT, SyncModel.importLinkErrorText("口令不对"))
+        assertEquals(SyncModel.LINK_TOO_NEW_TEXT, SyncModel.importLinkErrorText("链接来自更新版本的清风输入法，请先升级本机"))
+        assertEquals("同步密钥不对", SyncModel.importLinkErrorText("同步密钥不对"))
+        assertEquals("导入配置文本失败：认证失败：401", SyncModel.importLinkErrorText("认证失败：401"))
+        assertEquals("正在同步，请稍后再试", SyncModel.importLinkErrorText("正在同步，请稍后再试"))
+    }
+
+    @Test
+    fun importGoesToIdentityUnlessAlreadyConfirmed() {
+        assertEquals(WizStep.IDENTITY, SyncModel.stepAfterImport(needsIdentity = true))
+        assertEquals(WizStep.DONE, SyncModel.stepAfterImport(needsIdentity = false))
+    }
 }

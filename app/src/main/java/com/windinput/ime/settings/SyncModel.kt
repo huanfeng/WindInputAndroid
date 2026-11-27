@@ -73,6 +73,8 @@ internal object SyncModel {
         /** 本机已加入同步库（持有同步密钥） */
         val joined: Boolean = false,
         val device: String = "",
+        /** 本机在名册里的显示名（设置里的名称，没填时为核心取的默认名）；从没跑过同步时为空 */
+        val deviceName: String = "",
         val group: String = "",
         val groupName: String = "",
         /** 加入远端后还没确认本机身份：确认前核心不同步 */
@@ -107,6 +109,7 @@ internal object SyncModel {
             hasSecret = o.optBoolean("has_secret"),
             joined = o.optBoolean("joined"),
             device = o.optString("device"),
+            deviceName = o.optString("device_name"),
             group = o.optString("group"),
             groupName = o.optString("group_name"),
             needsIdentity = o.optBoolean("needs_identity"),
@@ -929,6 +932,83 @@ internal object SyncModel {
     fun joinConfirmText(theirs: Boolean): String =
         if (theirs) "本机设置将被组内设置替换（已备份）" else "组内其他设备的设置将被本机替换"
 
-    /** 本机名称默认取机型名：首次进页就写下，别的设备的列表里才认得出 */
-    fun defaultDeviceName(current: String, model: String): String = current.trim().ifEmpty { model.trim() }
+    /** 「显示名称」行的值：名册里的显示名，还没有时退回设置里的名称 */
+    fun displayName(s: Status, saved: Form): String = s.deviceName.trim().ifEmpty { saved.deviceName.trim() }.ifEmpty { "未设置" }
+
+    /** 传给核心的型号：厂商 + 型号；型号已以厂商名开头时不重复（如 Google Pixel 8 而非 Google Google Pixel 8） */
+    fun deviceModel(manufacturer: String, model: String): String {
+        val m = manufacturer.trim()
+        val d = model.trim()
+        return if (m.isEmpty() || d.startsWith(m, ignoreCase = true)) d else "$m $d".trim()
+    }
+
+    // ───────────────────────────── 配置文本 ─────────────────────────────
+
+    /** 配置文本前缀（核心 `wind_sync::link`）；加口令的在前缀后紧跟 `e1.` */
+    private const val LINK_PREFIX = "windinput-sync#"
+    private const val LINK_ENCRYPTED = "e1."
+
+    /** 去掉空白与零宽字符后的小写形态：与核心的宽松解析一致（聊天软件会插空格、换行） */
+    private fun linkCompact(text: String): String =
+        text.filterNot { it.isWhitespace() || it == '\u00A0' || it == '\u3000' || it in "\u200B\u200C\u200D\u2060\uFEFF" }
+            .lowercase()
+
+    /** 粘贴的文本里是否有配置文本（前缀前面可以有别的文字） */
+    fun looksLikeLink(text: String): Boolean = LINK_PREFIX in linkCompact(text)
+
+    /** 配置文本设了口令（要显示口令框） */
+    fun linkNeedsPassphrase(text: String): Boolean {
+        val c = linkCompact(text)
+        val i = c.indexOf(LINK_PREFIX)
+        return i >= 0 && c.startsWith(LINK_ENCRYPTED, i + LINK_PREFIX.length)
+    }
+
+    /** `export_link` 的参数：口令留空不加密（不发该字段）。口令原样，不去空白 */
+    fun exportLinkArgs(passphrase: String): String =
+        if (passphrase.isEmpty()) "{}" else JSONObject().put("passphrase", passphrase).toString()
+
+    /** 回执里的配置文本；空串当作没有 */
+    fun linkFromReply(json: String): String? = try {
+        JSONObject(json).optString("link").ifEmpty { null }
+    } catch (e: JSONException) {
+        null
+    }
+
+    /** 导入：`import_link` → 读状态（看是否待确认身份）。原文交给核心解析 */
+    fun importLinkSteps(text: String, passphrase: String): Plan {
+        if (text.isBlank()) return Plan.Invalid("请粘贴配置文本")
+        if (!looksLikeLink(text)) return Plan.Invalid(LINK_BROKEN_TEXT)
+        if (linkNeedsPassphrase(text) && passphrase.isEmpty()) return Plan.Invalid(LINK_NEED_PASS_TEXT)
+        val args = JSONObject().put("link", text)
+        if (passphrase.isNotEmpty()) args.put("passphrase", passphrase)
+        return Plan.Run(listOf(Step.Command("import_link", args.toString()), Step.ReadStatus))
+    }
+
+    /** 导入成功后向导去哪一步：要确认身份就去第 4 步，否则（重复导入同一份）直接完成 */
+    fun stepAfterImport(needsIdentity: Boolean): WizStep = if (needsIdentity) WizStep.IDENTITY else WizStep.DONE
+
+    // 核心的解析错误（wind_sync::link 的 LinkError），界面改叫「配置文本」
+    private const val LINK_BROKEN = "链接不完整"
+    private const val LINK_NEED_PASS = "设了口令"
+    private const val LINK_WRONG_PASS = "口令不对"
+    private const val LINK_TOO_NEW = "更新版本"
+
+    const val LINK_BROKEN_TEXT = "配置文本不完整或已损坏，请重新复制完整的配置文本"
+    const val LINK_NEED_PASS_TEXT = "这段配置文本设了口令，请输入口令"
+    const val LINK_WRONG_PASS_TEXT = "口令不对"
+    const val LINK_TOO_NEW_TEXT = "配置文本来自更新版本的清风输入法，请先升级本机"
+
+    /** 导入失败的文案：解析类按配置文本的说法，密钥不对原样，其余（认证、网络、校验）带上动作名 */
+    fun importLinkErrorText(e: String): String = when {
+        LINK_BROKEN in e -> LINK_BROKEN_TEXT
+        LINK_NEED_PASS in e -> LINK_NEED_PASS_TEXT
+        LINK_WRONG_PASS in e -> LINK_WRONG_PASS_TEXT
+        LINK_TOO_NEW in e -> LINK_TOO_NEW_TEXT
+        else -> keyErrorText("导入配置文本", e)
+    }
+
+    const val LINK_WARN = "配置文本含存储密码和同步密钥，拿到的人能读写你的同步数据。不设口令时别发到公开场合。"
+    const val LINK_PASS_HINT = "口令（可留空；设了口令，导入时要输入）"
+    const val LINK_IMPORT_LEAD = "粘贴在另一台设备上复制的配置文本（「安全」→「同步密钥 / 查看…」→「复制配置文本」），存储设置与同步密钥一次填好。"
+    const val LINK_REPLACE_WARN = "将替换当前存储与同步密钥；换到别的同步库时要重新确认本机身份。原存储里的数据不会被删除。"
 }

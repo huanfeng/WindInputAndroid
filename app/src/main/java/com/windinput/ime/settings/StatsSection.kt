@@ -181,7 +181,7 @@ private fun fetchSyncRoster(context: android.content.Context): List<SyncModel.De
         null
     } else {
         CoreAccess.obtainCore(context)?.let { core ->
-            SyncModel.parseDevices(SyncHub.get(core, dirs).command("list_devices", "")).ifEmpty { null }
+            SyncModel.parseDevices(SyncHub.get(context, core, dirs).command("list_devices", "")).ifEmpty { null }
         }
     }
 } catch (e: Exception) {

@@ -1,6 +1,8 @@
 package com.windinput.ime.core
 
 import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import com.windinput.ime.WindInputApp
 import com.windinput.ime.settings.CoreAccess
 import com.windinput.ime.settings.SyncModel
@@ -23,9 +25,14 @@ object SyncHub {
     private val kicking = AtomicBoolean(false)
 
     @Synchronized
-    fun get(core: WindCore, dirs: DataDirs): MobileSyncHandle {
+    fun get(context: Context, core: WindCore, dirs: DataDirs): MobileSyncHandle {
         handle?.let { return it }
-        return MobileSyncHandle(core, dirs.userRoot.absolutePath, dirs.localRoot.absolutePath)
+        // 设置里没填名称时，核心用它们作默认显示名并派生设备号
+        val name = runCatching {
+            Settings.Global.getString(context.applicationContext.contentResolver, Settings.Global.DEVICE_NAME)
+        }.getOrNull().orEmpty().trim()
+        val model = SyncModel.deviceModel(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
+        return MobileSyncHandle(core, dirs.userRoot.absolutePath, dirs.localRoot.absolutePath, name, model)
             .also { handle = it }
     }
 
@@ -42,7 +49,7 @@ object SyncHub {
             try {
                 // 核心可能还在构造：取用会等它（同一把单例锁），所以必须在后台线程
                 val core = CoreAccess.obtainCore(context) ?: return@Thread
-                val h = get(core, dirs)
+                val h = get(context, core, dirs)
                 h.syncIfDue(SyncModel.intervalSecs(h.getSettings()))
             } catch (_: Throwable) {
                 // 同步失败不能影响输入
