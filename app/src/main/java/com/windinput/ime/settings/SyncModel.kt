@@ -59,7 +59,10 @@ internal object SyncModel {
 
     /** 命令失败的文案与是否只是提示（「正在同步，请稍后再试」不算故障） */
     fun failureText(label: String, e: String): Pair<String, Boolean> =
-        if (BUSY_MSG in e) e to true else "${label}失败：$e" to false
+        if (BUSY_MSG in e || e.trim() == LINK_IMPORT_BUSY) e.trim() to true else "${label}失败：$e" to false
+
+    /** 导入配置文本进行中，核心拒绝改配置的回绝（wind_sync_ipc::LINK_IMPORT_BUSY，整串比对；对照测试见 sync_link_consts.rs） */
+    const val LINK_IMPORT_BUSY = "正在导入配置文本，请稍后"
 
     data class Status(
         val installed: Boolean = true,
@@ -73,10 +76,14 @@ internal object SyncModel {
         /** 本机已加入同步库（持有同步密钥） */
         val joined: Boolean = false,
         val device: String = "",
+        /** 本机在名册里的显示名（设置里的名称，没填时为核心取的默认名）；从没跑过同步时为空 */
+        val deviceName: String = "",
         val group: String = "",
         val groupName: String = "",
         /** 加入远端后还没确认本机身份：确认前核心不同步 */
         val needsIdentity: Boolean = false,
+        /** 名册里有与本机同号的设备时身份页的默认项：`restore` 或 `new_device`（同型号手机撞号） */
+        val sameIdDefault: String = SAME_ID_NEW_DEVICE,
         /** 已移除（不在名册里）但远端仍有学习数据的设备号 */
         val removedWithData: List<String> = emptyList(),
         /** 远端空间占用的缓存；从未统计过为 null */
@@ -107,9 +114,11 @@ internal object SyncModel {
             hasSecret = o.optBoolean("has_secret"),
             joined = o.optBoolean("joined"),
             device = o.optString("device"),
+            deviceName = o.optString("device_name"),
             group = o.optString("group"),
             groupName = o.optString("group_name"),
             needsIdentity = o.optBoolean("needs_identity"),
+            sameIdDefault = o.optString("same_id_default").ifEmpty { SAME_ID_NEW_DEVICE },
             removedWithData = o.optJSONArray("removed_with_data")?.let { a ->
                 (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() }
             } ?: emptyList(),
@@ -648,11 +657,10 @@ internal object SyncModel {
         val readable: Boolean = true,
         val group: String = "",
         val groupName: String = "",
+        /** 核心给的可否移除：本机与（未确认身份时）同号的条目不可移除；缺字段按不可移除 */
+        val removable: Boolean = false,
     ) {
         val title: String get() = if (readable && name.isNotBlank()) name else "未知设备（无法解密）"
-
-        /** 只有其他设备能移除 */
-        val removable: Boolean get() = !isSelf
 
         /** 副标题：平台 · 版本 · 最后在线；不可读的设备没有平台与版本 */
         fun detail(today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): String {
@@ -703,6 +711,7 @@ internal object SyncModel {
                 readable = o.optBoolean("readable", true),
                 group = o.optString("group"),
                 groupName = o.optString("group_name"),
+                removable = o.optBoolean("removable"),
             )
         }.filter { it.id.isNotEmpty() }.sortedWith(selfThenRecent)
     } catch (e: JSONException) {
@@ -760,14 +769,23 @@ internal object SyncModel {
         }
     }
 
+    const val SAME_ID_RESTORE = "restore"
+    const val SAME_ID_NEW_DEVICE = "new_device"
+
     /**
-     * 身份选项与默认项。远端已有本机设备号（同一台重装）→ 恢复或另作新设备，默认恢复；
+     * 身份选项与默认项。远端已有本机设备号 → 恢复或另作新设备，默认项按核心的 [sameIdDefault]
+     * （设备号由型号派生时同号多半是另一台同型号设备，默认作为新设备，免得顶替它）；
      * 否则列出同类（android）设备可恢复、它们所在的组可加入、或新建组，默认新建组。
      */
-    fun identityOptions(myId: String, devs: List<Device>): Pair<List<IdentityChoice>, IdentityChoice> {
+    fun identityOptions(
+        myId: String,
+        devs: List<Device>,
+        sameIdDefault: String = SAME_ID_NEW_DEVICE,
+    ): Pair<List<IdentityChoice>, IdentityChoice> {
         if (devs.any { it.readable && it.id == myId }) {
             val restore = IdentityChoice.Restore(myId)
-            return listOf(restore, IdentityChoice.NewDevice) to restore
+            val default = if (sameIdDefault == SAME_ID_NEW_DEVICE) IdentityChoice.NewDevice else restore
+            return listOf(restore, IdentityChoice.NewDevice) to default
         }
         val same = devs.filter { it.readable && isSameClass(it.platform) }.sortedByDescending { it.lastSeen }
         val opts = mutableListOf<IdentityChoice>()
@@ -929,6 +947,173 @@ internal object SyncModel {
     fun joinConfirmText(theirs: Boolean): String =
         if (theirs) "本机设置将被组内设置替换（已备份）" else "组内其他设备的设置将被本机替换"
 
-    /** 本机名称默认取机型名：首次进页就写下，别的设备的列表里才认得出 */
-    fun defaultDeviceName(current: String, model: String): String = current.trim().ifEmpty { model.trim() }
+    /** 「显示名称」行的值：名册里的显示名，还没有时退回设置里的名称 */
+    fun displayName(s: Status, saved: Form): String = s.deviceName.trim().ifEmpty { saved.deviceName.trim() }.ifEmpty { "未设置" }
+
+    /** 传给核心的型号：厂商 + 型号；型号已以厂商名开头时不重复（如 Google Pixel 8 而非 Google Google Pixel 8） */
+    fun deviceModel(manufacturer: String, model: String): String {
+        val m = manufacturer.trim()
+        val d = model.trim()
+        return if (m.isEmpty() || d.startsWith(m, ignoreCase = true)) d else "$m $d".trim()
+    }
+
+    // ───────────────────────────── 配置文本 ─────────────────────────────
+
+    /** 配置文本前缀（核心 `wind_sync::link`）；加口令的在前缀后紧跟 `e1.` */
+    private const val LINK_PREFIX = "windinput-sync#"
+    private const val LINK_ENCRYPTED = "e1."
+
+    /** 口令最短长度（与核心一致；空 = 不加口令） */
+    const val PASSPHRASE_MIN = 8
+
+    /** 去掉空白与零宽字符后的小写形态：与核心的宽松解析一致（聊天软件会插空格、换行） */
+    private fun linkCompact(text: String): String =
+        text.filterNot { it.isWhitespace() || it == '\u00A0' || it == '\u3000' || it in "\u200B\u200C\u200D\u2060\uFEFF" }
+            .lowercase()
+
+    /** 粘贴的文本里是否有配置文本（前缀前面可以有别的文字） */
+    fun looksLikeLink(text: String): Boolean = LINK_PREFIX in linkCompact(text)
+
+    /** 配置文本设了口令（提前显示口令框；以 inspect_link 的结论为准） */
+    fun linkNeedsPassphrase(text: String): Boolean {
+        val c = linkCompact(text)
+        val i = c.indexOf(LINK_PREFIX)
+        return i >= 0 && c.startsWith(LINK_ENCRYPTED, i + LINK_PREFIX.length)
+    }
+
+    /** 口令规则（同核心）：去首尾空白后为空当不加口令，否则至少 [PASSPHRASE_MIN] 个字符。返回错误，null = 可用 */
+    fun checkPassphrase(p: String): String? {
+        val t = p.trim()
+        return if (t.isEmpty() || t.codePointCount(0, t.length) >= PASSPHRASE_MIN) null else "口令至少 $PASSPHRASE_MIN 个字符"
+    }
+
+    /** `export_link` 的参数：口令留空不加密（不发该字段）。口令原样，不去空白 */
+    fun exportLinkArgs(passphrase: String): String =
+        if (passphrase.isBlank()) "{}" else JSONObject().put("passphrase", passphrase).toString()
+
+    /** 导出前的校验与步骤 */
+    fun exportLinkSteps(passphrase: String): Plan =
+        checkPassphrase(passphrase)?.let { Plan.Invalid(it) }
+            ?: Plan.Run(listOf(Step.Command("export_link", exportLinkArgs(passphrase))))
+
+    /** 导出回执：(配置文本, 是否加了口令)；没有文本为 null */
+    fun exportReply(json: String): Pair<String, Boolean>? = try {
+        val o = JSONObject(json)
+        o.optString("link").ifEmpty { null }?.let { it to o.optBoolean("encrypted") }
+    } catch (e: JSONException) {
+        null
+    }
+
+    /** 复制成功的提示，按有没有口令区分 */
+    fun exportCopiedText(encrypted: Boolean): String =
+        if (encrypted) {
+            "已复制配置文本（已加口令），导入时要输入同一个口令；粘贴后请清空剪贴板"
+        } else {
+            "已复制配置文本（未加口令），粘贴后请清空剪贴板"
+        }
+
+    private fun linkArgs(text: String, passphrase: String): String {
+        val a = JSONObject().put("link", text)
+        if (passphrase.isNotEmpty()) a.put("passphrase", passphrase)
+        return a.toString()
+    }
+
+    /** 预检：只解析不连接。口令框没显示时不带口令 */
+    fun inspectLinkSteps(text: String, passphrase: String): Plan = when {
+        text.isBlank() -> Plan.Invalid("请粘贴配置文本")
+        !looksLikeLink(text) -> Plan.Invalid(LINK_ERR_BROKEN)
+        else -> Plan.Run(listOf(Step.Command("inspect_link", linkArgs(text, passphrase))))
+    }
+
+    /** 确认后导入：`import_link` → 读状态（看是否待确认身份） */
+    fun importLinkSteps(text: String, passphrase: String): List<Step> =
+        listOf(Step.Command("import_link", linkArgs(text, passphrase)), Step.ReadStatus)
+
+    /** inspect_link 的结论 */
+    sealed interface LinkInspect {
+        /** 解析成功：确认框里显示的存储信息（不含密码与密钥） */
+        data class Ok(
+            val encrypted: Boolean,
+            val s3: Boolean,
+            /** WebDAV 地址；S3 为 endpoint · bucket[/prefix] */
+            val location: String,
+            /** WebDAV 用户名或 S3 Access Key ID */
+            val account: String,
+            val skipCertVerify: Boolean,
+        ) : LinkInspect
+
+        /** 要口令（没给或给错了）：显示口令框并提示 */
+        data class NeedPassphrase(val message: String) : LinkInspect
+
+        /** 不完整、版本过新等：改了文本才有用 */
+        data class Bad(val message: String) : LinkInspect
+    }
+
+    fun parseInspect(json: String): LinkInspect = try {
+        val o = JSONObject(json)
+        val code = o.optString("error_code")
+        val err = o.optString("error").ifEmpty { LINK_ERR_BROKEN }
+        when {
+            code == "need_passphrase" || code == "bad_passphrase" -> LinkInspect.NeedPassphrase(err)
+            code.isNotEmpty() -> LinkInspect.Bad(err)
+            else -> {
+                val b = o.optJSONObject("backend") ?: JSONObject()
+                val s3 = b.optString("type") == "s3"
+                LinkInspect.Ok(
+                    encrypted = o.optBoolean("encrypted"),
+                    s3 = s3,
+                    location = if (s3) {
+                        "${b.optString("endpoint")} · ${b.optString("bucket")}" + b.optString("prefix").let { if (it.isEmpty()) "" else "/$it" }
+                    } else {
+                        b.optString("url")
+                    },
+                    account = if (s3) b.optString("access_key_id") else b.optString("user"),
+                    skipCertVerify = o.optBoolean("skip_cert_verify"),
+                )
+            }
+        }
+    } catch (e: JSONException) {
+        LinkInspect.Bad(LINK_ERR_BROKEN)
+    }
+
+    /** 导入前的确认文案；[configured] = 本机已配置同步，要换掉 */
+    fun importConfirmText(p: LinkInspect.Ok, configured: Boolean): String {
+        val lines = mutableListOf(
+            (if (p.s3) "S3：" else "WebDAV：") + p.location,
+            (if (p.s3) "Access Key ID：" else "用户名：") + p.account,
+        )
+        if (p.skipCertVerify) lines += "跳过证书验证：是"
+        lines += ""
+        lines += LINK_TRUST_WARN
+        if (configured) lines += LINK_REPLACE_WARN
+        return lines.joinToString("\n")
+    }
+
+    /** 导入成功后向导去哪一步：要确认身份就去第 4 步，否则（重复导入同一份）直接完成 */
+    fun stepAfterImport(needsIdentity: Boolean): WizStep = if (needsIdentity) WizStep.IDENTITY else WizStep.DONE
+
+    // 核心的错误原文副本（wind_sync_ipc::LINK_ERR_* / LINK_IMPORT_*），整串比对；
+    // 由 rust/wind-android/tests/sync_link_consts.rs 对照核心常量钉住
+    const val LINK_ERR_BROKEN = "配置文本不完整或已损坏，请重新复制完整内容"
+    const val LINK_ERR_NEED_PASSPHRASE = "这段配置文本设了口令，请输入口令"
+    const val LINK_ERR_BAD_PASSPHRASE = "口令不对"
+    const val LINK_ERR_TOO_NEW = "配置文本来自更新版本的清风输入法，请先升级本机"
+    const val IMPORT_UNKNOWN = "导入仍在进行，结果未知，请稍后刷新同步状态"
+
+    /** 导入失败的文案与是否只是提示：结果未知、正忙不算失败；解析类与密钥不对原样；其余带动作名 */
+    fun importLinkFailure(e: String): Pair<String, Boolean> = when (val t = e.trim()) {
+        IMPORT_UNKNOWN -> IMPORT_UNKNOWN to true
+        LINK_ERR_BROKEN, LINK_ERR_NEED_PASSPHRASE, LINK_ERR_BAD_PASSPHRASE, LINK_ERR_TOO_NEW, WRONG_KEY -> t to false
+        // 配置其实已导入，只是读回设置失败：原文显示，不加「导入失败」前缀
+        else -> if (t.startsWith(LINK_IMPORT_ADOPT_FAILED)) t to false else failureText("导入配置文本", e)
+    }
+
+    /** 导入已成功但读不回设置（wind_sync_ipc::LINK_IMPORT_ADOPT_FAILED），错误为「常量：原因」，按前缀比对 */
+    const val LINK_IMPORT_ADOPT_FAILED = "配置已导入，但读取同步设置失败"
+
+    const val LINK_WARN = "配置文本含存储密码和同步密钥，拿到的人能读写你的同步数据。不设口令时别发到公开场合。"
+    const val LINK_PASS_HINT = "口令（可留空；至少 8 个字符，导入时要输入）"
+    const val LINK_IMPORT_LEAD = "粘贴在另一台设备上复制的配置文本（「安全」→「同步密钥 / 查看…」→「复制配置文本」），存储设置与同步密钥一次填好。"
+    const val LINK_TRUST_WARN = "只导入你自己导出的配置文本。导入后本机词库与设置会上传到这个存储。"
+    const val LINK_REPLACE_WARN = "将替换当前存储与同步密钥；原存储里的冲突副本与其他设备的统计不会清理。"
 }

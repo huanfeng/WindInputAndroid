@@ -272,9 +272,65 @@ class SyncModelTest {
 
     @Test
     fun identityOptionsForReinstalledDeviceDefaultToRestore() {
-        val (opts, default) = SyncModel.identityOptions("pixel", devs)
+        val (opts, default) = SyncModel.identityOptions("pixel", devs, SyncModel.SAME_ID_RESTORE)
         assertEquals(listOf(IdentityChoice.Restore("pixel"), IdentityChoice.NewDevice), opts)
         assertEquals(IdentityChoice.Restore("pixel"), default)
+    }
+
+    @Test
+    fun sameModelPhoneDefaultsToNewDeviceButStillOffersRestore() {
+        val st = SyncModel.parseStatus("""{"device":"pixel","same_id_default":"new_device"}""")
+        assertEquals(SyncModel.SAME_ID_NEW_DEVICE, st.sameIdDefault)
+        val (opts, default) = SyncModel.identityOptions("pixel", devs, st.sameIdDefault)
+        assertEquals(listOf(IdentityChoice.Restore("pixel"), IdentityChoice.NewDevice), opts)
+        assertEquals(IdentityChoice.NewDevice, default)
+        // 直接确定 = confirm_identity，核心给本机分 <号>-2
+        assertEquals(listOf(Step.Command("confirm_identity")), SyncModel.identityCommands(default))
+        val v = SyncModel.identityView(opts, default, "pixel", devs, LocalDate.of(2026, 1, 2), ZoneOffset.UTC)
+        assertEquals(1, v.defaultMode)
+        assertTrue(v.mine.startsWith("恢复为 pixel"))
+    }
+
+    @Test
+    fun sameIdDefaultRestoreOnlyWhenCoreSaysSo() {
+        // 缺省按作为新设备：宁可多出一台，不顶替别人
+        assertEquals(SyncModel.SAME_ID_NEW_DEVICE, SyncModel.parseStatus("""{"device":"pixel"}""").sameIdDefault)
+        assertEquals(IdentityChoice.NewDevice, SyncModel.identityOptions("pixel", devs).second)
+        val (_, d) = SyncModel.identityOptions("pixel", devs, SyncModel.SAME_ID_RESTORE)
+        assertEquals(IdentityChoice.Restore("pixel"), d)
+    }
+
+    @Test
+    fun importBusyIsNoticeForAnyCommand() {
+        assertEquals("正在导入配置文本，请稍后" to true, SyncModel.failureText("保存同步间隔", "正在导入配置文本，请稍后"))
+        assertEquals("正在导入配置文本，请稍后" to true, SyncModel.importLinkFailure("正在导入配置文本，请稍后"))
+        assertEquals(SyncModel.IMPORT_UNKNOWN, "导入仍在进行，结果未知，请稍后刷新同步状态")
+    }
+
+    @Test
+    fun tooNewEncryptedShowsOnlyUpgradeHint() {
+        val v = SyncModel.parseInspect("""{"encrypted":true,"error_code":"too_new","error":"配置文本来自更新版本的清风输入法，请先升级本机"}""")
+        assertEquals(SyncModel.LinkInspect.Bad(SyncModel.LINK_ERR_TOO_NEW), v)
+        assertFalse("口令" in (v as SyncModel.LinkInspect.Bad).message)
+    }
+
+    @Test
+    fun invalidSettingsInspectStaysOnFormWithReason() {
+        val v = SyncModel.parseInspect(
+            """{"encrypted":false,"error_code":"invalid_settings","error":"WebDAV 明文 http 只允许内网地址","backend":{"type":"webdav","url":"http://***@1.2.3.4/","user":"u"}}""",
+        )
+        assertEquals(SyncModel.LinkInspect.Bad("WebDAV 明文 http 只允许内网地址"), v)
+    }
+
+    @Test
+    fun selfComesFromIsSelfNotFromId() {
+        // 未确认身份时同号条目 is_self=false：不算本机，但核心标为不可移除
+        val d = SyncModel.parseDevices("""{"devices":[{"id":"pixel","name":"A","is_self":false,"removable":false}]}""").single()
+        assertFalse(d.isSelf)
+        assertFalse(d.removable)
+        // 缺 removable 按不可移除
+        val old = SyncModel.parseDevices("""{"devices":[{"id":"a","is_self":true},{"id":"b"},{"id":"c","removable":true}]}""")
+        assertEquals(listOf(false, false, true), old.sortedBy { it.id }.map { it.removable })
     }
 
     @Test
@@ -571,5 +627,123 @@ class SyncModelTest {
         assertEquals("https://d/", out.getJSONObject("backend").getString("url"))
         // 保存后读回
         assertFalse(SyncModel.parseForm(out.toString()).content.stats)
+    }
+
+    // ───────────── 设备名与配置文本 ─────────────
+
+    @Test
+    fun displayNamePrefersRosterNameThenSetting() {
+        val saved = Form(deviceName = "设置里的名字")
+        val st = SyncModel.parseStatus("""{"device":"pixel-8","device_name":"小明的 Pixel"}""")
+        assertEquals("小明的 Pixel", st.deviceName)
+        assertEquals("小明的 Pixel", SyncModel.displayName(st, saved))
+        assertEquals("设置里的名字", SyncModel.displayName(SyncModel.Status(), saved))
+        assertEquals("未设置", SyncModel.displayName(SyncModel.Status(), Form()))
+    }
+
+    @Test
+    fun deviceModelDoesNotRepeatManufacturer() {
+        assertEquals("Google Pixel 8", SyncModel.deviceModel("Google", "Pixel 8"))
+        assertEquals("xiaomi 14", SyncModel.deviceModel("Xiaomi", "xiaomi 14"))
+        assertEquals("sdk_gphone64_x86_64", SyncModel.deviceModel("", "sdk_gphone64_x86_64"))
+        assertEquals("HUAWEI", SyncModel.deviceModel(" HUAWEI ", ""))
+    }
+
+    @Test
+    fun linkPassphraseDetectionToleratesChatNoise() {
+        assertFalse(SyncModel.linkNeedsPassphrase("windinput-sync#AAAA"))
+        assertTrue(SyncModel.linkNeedsPassphrase("windinput-sync#e1.AAAA"))
+        // 前缀前有别的文字、大小写不同、中间插了空格换行与零宽字符
+        assertTrue(SyncModel.linkNeedsPassphrase("配置：WindInput-Sync #\n e\u200B1.AAAA"))
+        assertFalse(SyncModel.linkNeedsPassphrase("e1.AAAA"))
+        assertFalse(SyncModel.linkNeedsPassphrase(""))
+    }
+
+    @Test
+    fun inspectValidatesBeforeSendingAndImportPassesTextThrough() {
+        assertEquals(Plan.Invalid("请粘贴配置文本"), SyncModel.inspectLinkSteps("  ", ""))
+        assertEquals(Plan.Invalid(SyncModel.LINK_ERR_BROKEN), SyncModel.inspectLinkSteps("abcd-efgh", ""))
+
+        val plain = runSteps(SyncModel.inspectLinkSteps(" windinput-sync#XYZ\n", ""))
+        assertEquals("inspect_link", cmd(plain.single()).op)
+        // 原文交给核心解析，不加口令时不带该字段
+        assertEquals(" windinput-sync#XYZ\n", args(plain[0]).getString("link"))
+        assertFalse(args(plain[0]).has("passphrase"))
+
+        val imp = SyncModel.importLinkSteps("windinput-sync#e1.XYZ", " p w ")
+        assertEquals("import_link", cmd(imp[0]).op)
+        assertEquals(" p w ", args(imp[0]).getString("passphrase"))
+        assertEquals(Step.ReadStatus, imp.last())
+    }
+
+    @Test
+    fun inspectReplyDecidesPassphraseOrConfirm() {
+        val need = SyncModel.parseInspect("""{"encrypted":true,"error_code":"need_passphrase","error":"这段配置文本设了口令，请输入口令"}""")
+        assertEquals(SyncModel.LinkInspect.NeedPassphrase(SyncModel.LINK_ERR_NEED_PASSPHRASE), need)
+        val bad = SyncModel.parseInspect("""{"encrypted":true,"error_code":"bad_passphrase","error":"口令不对"}""")
+        assertEquals(SyncModel.LinkInspect.NeedPassphrase("口令不对"), bad)
+        assertEquals(
+            SyncModel.LinkInspect.Bad(SyncModel.LINK_ERR_BROKEN),
+            SyncModel.parseInspect("""{"error_code":"broken","error":"配置文本不完整或已损坏，请重新复制完整内容"}"""),
+        )
+        assertTrue(SyncModel.parseInspect("""{"encrypted":false,"error_code":"too_new","error":"x"}""") is SyncModel.LinkInspect.Bad)
+        assertTrue(SyncModel.parseInspect("坏的") is SyncModel.LinkInspect.Bad)
+
+        val dav = SyncModel.parseInspect(
+            """{"encrypted":true,"backend":{"type":"webdav","url":"https://dav.example.com/d/","user":"u1"},"skip_cert_verify":true}""",
+        ) as SyncModel.LinkInspect.Ok
+        assertEquals(SyncModel.LinkInspect.Ok(true, false, "https://dav.example.com/d/", "u1", true), dav)
+        val s3 = SyncModel.parseInspect(
+            """{"encrypted":false,"backend":{"type":"s3","endpoint":"https://s3.x","region":"","bucket":"b","prefix":"p","access_key_id":"AK","path_style":false},"skip_cert_verify":false}""",
+        ) as SyncModel.LinkInspect.Ok
+        assertEquals("https://s3.x · b/p", s3.location)
+        assertEquals("AK", s3.account)
+    }
+
+    @Test
+    fun importConfirmShowsStorageAndWarnsWhenReplacing() {
+        val p = SyncModel.LinkInspect.Ok(true, false, "https://dav.example.com/d/", "u1", true)
+        val fresh = SyncModel.importConfirmText(p, configured = false)
+        assertTrue("https://dav.example.com/d/" in fresh && "u1" in fresh && "跳过证书验证" in fresh)
+        assertTrue(SyncModel.LINK_TRUST_WARN in fresh)
+        assertFalse(SyncModel.LINK_REPLACE_WARN in fresh)
+        assertTrue(SyncModel.LINK_REPLACE_WARN in SyncModel.importConfirmText(p, configured = true))
+        assertFalse("跳过证书验证" in SyncModel.importConfirmText(p.copy(skipCertVerify = false), false))
+    }
+
+    @Test
+    fun exportChecksPassphraseLengthAndReadsEncryptedFlag() {
+        assertFalse(JSONObject(SyncModel.exportLinkArgs("")).has("passphrase"))
+        assertFalse(JSONObject(SyncModel.exportLinkArgs("   ")).has("passphrase"))
+        assertEquals(Plan.Invalid("口令至少 8 个字符"), SyncModel.exportLinkSteps("1234567"))
+        assertEquals("12345678", args(runSteps(SyncModel.exportLinkSteps("12345678"))[0]).getString("passphrase"))
+        // 中文按字符计；先去首尾空白再数
+        assertEquals(null, SyncModel.checkPassphrase("八个汉字的口令啊"))
+        assertEquals("口令至少 8 个字符", SyncModel.checkPassphrase("  1234567  "))
+        assertEquals(null, SyncModel.checkPassphrase(" 12345678 "))
+        assertTrue(SyncModel.exportCopiedText(true).endsWith("粘贴后请清空剪贴板"))
+        assertFalse(args(runSteps(SyncModel.exportLinkSteps(""))[0]).has("passphrase"))
+        assertEquals("windinput-sync#e1.X" to true, SyncModel.exportReply("""{"link":"windinput-sync#e1.X","encrypted":true}"""))
+        assertNull(SyncModel.exportReply("""{"link":""}"""))
+        assertNull(SyncModel.exportReply("坏的"))
+        assertTrue("已加口令" in SyncModel.exportCopiedText(true))
+        assertTrue("未加口令" in SyncModel.exportCopiedText(false))
+    }
+
+    @Test
+    fun importFailuresUnknownIsNoticeOthersShownAsIs() {
+        assertEquals(SyncModel.IMPORT_UNKNOWN to true, SyncModel.importLinkFailure(SyncModel.IMPORT_UNKNOWN))
+        assertEquals("正在同步，请稍后再试" to true, SyncModel.importLinkFailure("正在同步，请稍后再试"))
+        assertEquals("口令不对" to false, SyncModel.importLinkFailure("口令不对"))
+        assertEquals("同步密钥不对" to false, SyncModel.importLinkFailure("同步密钥不对"))
+        assertEquals("导入配置文本失败：认证失败：401" to false, SyncModel.importLinkFailure("认证失败：401"))
+        val adopt = "配置已导入，但读取同步设置失败：权限不足"
+        assertEquals(adopt to false, SyncModel.importLinkFailure(adopt))
+    }
+
+    @Test
+    fun importGoesToIdentityUnlessAlreadyConfirmed() {
+        assertEquals(WizStep.IDENTITY, SyncModel.stepAfterImport(needsIdentity = true))
+        assertEquals(WizStep.DONE, SyncModel.stepAfterImport(needsIdentity = false))
     }
 }

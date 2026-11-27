@@ -1058,7 +1058,7 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_wind_android_fn_free_mobilesynchandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_wind_android_fn_constructor_mobilesynchandle_new(`core`: Long,`userDir`: RustBuffer.ByValue,`stateDir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_wind_android_fn_constructor_mobilesynchandle_new(`core`: Long,`userDir`: RustBuffer.ByValue,`stateDir`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`deviceModel`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_wind_android_fn_method_mobilesynchandle_command(`ptr`: Long,`op`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1436,7 +1436,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wind_android_checksum_constructor_windcore_new() != 18560) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wind_android_checksum_constructor_mobilesynchandle_new() != 16252) {
+    if (lib.uniffi_wind_android_checksum_constructor_mobilesynchandle_new() != 59641) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -2014,8 +2014,10 @@ open class MobileSyncHandle: Disposable, AutoCloseable, MobileSyncHandleInterfac
     /**
      * - `user_dir`：用户目录（与构造核心的 `user_root` 同一个）
      * - `state_dir`：本地状态目录（与构造核心的 `local_root` 同一个）
+     * - `device_name`：系统里的设备名（取不到传空串）；`device_model`：厂商与型号。
+     * 设置里没填名称时作默认显示名，并派生新设备的设备号
      */
-    constructor(`core`: WindCore, `userDir`: kotlin.String, `stateDir`: kotlin.String) :
+    constructor(`core`: WindCore, `userDir`: kotlin.String, `stateDir`: kotlin.String, `deviceName`: kotlin.String, `deviceModel`: kotlin.String) :
         this(UniffiWithHandle, 
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_wind_android_fn_constructor_mobilesynchandle_new(
@@ -2023,7 +2025,9 @@ open class MobileSyncHandle: Disposable, AutoCloseable, MobileSyncHandleInterfac
         
         FfiConverterTypeWindCore.lower(`core`),
         FfiConverterString.lower(`userDir`),
-        FfiConverterString.lower(`stateDir`),_status)
+        FfiConverterString.lower(`stateDir`),
+        FfiConverterString.lower(`deviceName`),
+        FfiConverterString.lower(`deviceModel`),_status)
 }
     )
 

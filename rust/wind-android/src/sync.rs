@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use wind_mobile::sync::MobileSync;
+use wind_mobile::sync::{DeviceHint, MobileSync};
 
 use crate::WindCore;
 
@@ -41,13 +41,25 @@ pub struct MobileSyncHandle {
 impl MobileSyncHandle {
     /// - `user_dir`：用户目录（与构造核心的 `user_root` 同一个）
     /// - `state_dir`：本地状态目录（与构造核心的 `local_root` 同一个）
+    /// - `device_name`：系统里的设备名（取不到传空串）；`device_model`：厂商与型号。
+    ///   设置里没填名称时作默认显示名，并派生新设备的设备号
     #[uniffi::constructor]
-    pub fn new(core: Arc<WindCore>, user_dir: String, state_dir: String) -> Arc<Self> {
+    pub fn new(
+        core: Arc<WindCore>,
+        user_dir: String,
+        state_dir: String,
+        device_name: String,
+        device_model: String,
+    ) -> Arc<Self> {
         Arc::new(Self {
             inner: MobileSync::new(
                 Path::new(&user_dir),
                 Path::new(&state_dir),
                 core.core.clone(),
+                DeviceHint {
+                    name: device_name,
+                    model: device_model,
+                },
             ),
         })
     }
