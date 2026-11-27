@@ -1101,11 +1101,15 @@ internal object SyncModel {
     const val IMPORT_UNKNOWN = "导入仍在进行，结果未知，请稍后刷新同步状态"
 
     /** 导入失败的文案与是否只是提示：结果未知、正忙不算失败；解析类与密钥不对原样；其余带动作名 */
-    fun importLinkFailure(e: String): Pair<String, Boolean> = when (e.trim()) {
+    fun importLinkFailure(e: String): Pair<String, Boolean> = when (val t = e.trim()) {
         IMPORT_UNKNOWN -> IMPORT_UNKNOWN to true
-        LINK_ERR_BROKEN, LINK_ERR_NEED_PASSPHRASE, LINK_ERR_BAD_PASSPHRASE, LINK_ERR_TOO_NEW, WRONG_KEY -> e.trim() to false
-        else -> failureText("导入配置文本", e)
+        LINK_ERR_BROKEN, LINK_ERR_NEED_PASSPHRASE, LINK_ERR_BAD_PASSPHRASE, LINK_ERR_TOO_NEW, WRONG_KEY -> t to false
+        // 配置其实已导入，只是读回设置失败：原文显示，不加「导入失败」前缀
+        else -> if (t.startsWith(LINK_IMPORT_ADOPT_FAILED)) t to false else failureText("导入配置文本", e)
     }
+
+    /** 导入已成功但读不回设置（wind_sync_ipc::LINK_IMPORT_ADOPT_FAILED），错误为「常量：原因」，按前缀比对 */
+    const val LINK_IMPORT_ADOPT_FAILED = "配置已导入，但读取同步设置失败"
 
     const val LINK_WARN = "配置文本含存储密码和同步密钥，拿到的人能读写你的同步数据。不设口令时别发到公开场合。"
     const val LINK_PASS_HINT = "口令（可留空；至少 8 个字符，导入时要输入）"

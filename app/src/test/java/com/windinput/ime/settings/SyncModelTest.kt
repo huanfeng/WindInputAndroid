@@ -737,6 +737,8 @@ class SyncModelTest {
         assertEquals("口令不对" to false, SyncModel.importLinkFailure("口令不对"))
         assertEquals("同步密钥不对" to false, SyncModel.importLinkFailure("同步密钥不对"))
         assertEquals("导入配置文本失败：认证失败：401" to false, SyncModel.importLinkFailure("认证失败：401"))
+        val adopt = "配置已导入，但读取同步设置失败：权限不足"
+        assertEquals(adopt to false, SyncModel.importLinkFailure(adopt))
     }
 
     @Test
