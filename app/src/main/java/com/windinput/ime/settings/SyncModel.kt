@@ -61,7 +61,7 @@ internal object SyncModel {
     fun failureText(label: String, e: String): Pair<String, Boolean> =
         if (BUSY_MSG in e || e.trim() == LINK_IMPORT_BUSY) e.trim() to true else "${label}失败：$e" to false
 
-    /** 导入配置文本进行中，核心拒绝改配置的回绝（wind_sync_ipc::LINK_IMPORT_BUSY，整串比对） */
+    /** 导入配置文本进行中，核心拒绝改配置的回绝（wind_sync_ipc::LINK_IMPORT_BUSY，整串比对；对照测试见 sync_link_consts.rs） */
     const val LINK_IMPORT_BUSY = "正在导入配置文本，请稍后"
 
     data class Status(
@@ -657,8 +657,8 @@ internal object SyncModel {
         val readable: Boolean = true,
         val group: String = "",
         val groupName: String = "",
-        /** 核心给的可否移除：本机与（未确认身份时）同号的条目不可移除；旧核心没有该字段时按 !isSelf */
-        val removable: Boolean = !isSelf,
+        /** 核心给的可否移除：本机与（未确认身份时）同号的条目不可移除；缺字段按不可移除 */
+        val removable: Boolean = false,
     ) {
         val title: String get() = if (readable && name.isNotBlank()) name else "未知设备（无法解密）"
 
@@ -711,7 +711,7 @@ internal object SyncModel {
                 readable = o.optBoolean("readable", true),
                 group = o.optString("group"),
                 groupName = o.optString("group_name"),
-                removable = o.optBoolean("removable", !o.optBoolean("is_self")),
+                removable = o.optBoolean("removable"),
             )
         }.filter { it.id.isNotEmpty() }.sortedWith(selfThenRecent)
     } catch (e: JSONException) {
@@ -981,9 +981,11 @@ internal object SyncModel {
         return i >= 0 && c.startsWith(LINK_ENCRYPTED, i + LINK_PREFIX.length)
     }
 
-    /** 口令规则：全空白当不加口令；非空至少 [PASSPHRASE_MIN] 个字符。返回错误，null = 可用 */
-    fun checkPassphrase(p: String): String? =
-        if (p.isBlank() || p.codePointCount(0, p.length) >= PASSPHRASE_MIN) null else "口令至少 $PASSPHRASE_MIN 个字符"
+    /** 口令规则（同核心）：去首尾空白后为空当不加口令，否则至少 [PASSPHRASE_MIN] 个字符。返回错误，null = 可用 */
+    fun checkPassphrase(p: String): String? {
+        val t = p.trim()
+        return if (t.isEmpty() || t.codePointCount(0, t.length) >= PASSPHRASE_MIN) null else "口令至少 $PASSPHRASE_MIN 个字符"
+    }
 
     /** `export_link` 的参数：口令留空不加密（不发该字段）。口令原样，不去空白 */
     fun exportLinkArgs(passphrase: String): String =
@@ -1004,7 +1006,11 @@ internal object SyncModel {
 
     /** 复制成功的提示，按有没有口令区分 */
     fun exportCopiedText(encrypted: Boolean): String =
-        if (encrypted) "已复制配置文本（已加口令），导入时要输入同一个口令" else "已复制配置文本（未加口令），粘贴到别的设备后请清空剪贴板"
+        if (encrypted) {
+            "已复制配置文本（已加口令），导入时要输入同一个口令；粘贴后请清空剪贴板"
+        } else {
+            "已复制配置文本（未加口令），粘贴后请清空剪贴板"
+        }
 
     private fun linkArgs(text: String, passphrase: String): String {
         val a = JSONObject().put("link", text)
@@ -1086,7 +1092,8 @@ internal object SyncModel {
     /** 导入成功后向导去哪一步：要确认身份就去第 4 步，否则（重复导入同一份）直接完成 */
     fun stepAfterImport(needsIdentity: Boolean): WizStep = if (needsIdentity) WizStep.IDENTITY else WizStep.DONE
 
-    // 核心的错误原文（wind_sync_ipc::LINK_ERR_* 与 LINK_IMPORT_UNKNOWN），整串比对；核心改字时两边同改
+    // 核心的错误原文副本（wind_sync_ipc::LINK_ERR_* / LINK_IMPORT_*），整串比对；
+    // 由 rust/wind-android/tests/sync_link_consts.rs 对照核心常量钉住
     const val LINK_ERR_BROKEN = "配置文本不完整或已损坏，请重新复制完整内容"
     const val LINK_ERR_NEED_PASSPHRASE = "这段配置文本设了口令，请输入口令"
     const val LINK_ERR_BAD_PASSPHRASE = "口令不对"

@@ -328,9 +328,9 @@ class SyncModelTest {
         val d = SyncModel.parseDevices("""{"devices":[{"id":"pixel","name":"A","is_self":false,"removable":false}]}""").single()
         assertFalse(d.isSelf)
         assertFalse(d.removable)
-        // 旧回执没有 removable：按 is_self
-        val old = SyncModel.parseDevices("""{"devices":[{"id":"a","is_self":true},{"id":"b"}]}""")
-        assertEquals(listOf(false, true), old.map { it.removable })
+        // 缺 removable 按不可移除
+        val old = SyncModel.parseDevices("""{"devices":[{"id":"a","is_self":true},{"id":"b"},{"id":"c","removable":true}]}""")
+        assertEquals(listOf(false, false, true), old.sortedBy { it.id }.map { it.removable })
     }
 
     @Test
@@ -717,8 +717,11 @@ class SyncModelTest {
         assertFalse(JSONObject(SyncModel.exportLinkArgs("   ")).has("passphrase"))
         assertEquals(Plan.Invalid("口令至少 8 个字符"), SyncModel.exportLinkSteps("1234567"))
         assertEquals("12345678", args(runSteps(SyncModel.exportLinkSteps("12345678"))[0]).getString("passphrase"))
-        // 中文按字符计
+        // 中文按字符计；先去首尾空白再数
         assertEquals(null, SyncModel.checkPassphrase("八个汉字的口令啊"))
+        assertEquals("口令至少 8 个字符", SyncModel.checkPassphrase("  1234567  "))
+        assertEquals(null, SyncModel.checkPassphrase(" 12345678 "))
+        assertTrue(SyncModel.exportCopiedText(true).endsWith("粘贴后请清空剪贴板"))
         assertFalse(args(runSteps(SyncModel.exportLinkSteps(""))[0]).has("passphrase"))
         assertEquals("windinput-sync#e1.X" to true, SyncModel.exportReply("""{"link":"windinput-sync#e1.X","encrypted":true}"""))
         assertNull(SyncModel.exportReply("""{"link":""}"""))
