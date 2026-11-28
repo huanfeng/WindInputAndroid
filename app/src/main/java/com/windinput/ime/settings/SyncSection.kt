@@ -613,7 +613,7 @@ private fun LinkImportFlow(ui: SyncUiState) {
             title = "导入这个存储？",
             text = SyncModel.importConfirmText(p, configured),
             confirmText = when {
-                official -> if (configured) "登录并替换" else "登录并导入"
+                official -> "登录并导入"
                 configured -> "替换并导入"
                 else -> "导入"
             },
@@ -742,13 +742,13 @@ private fun Context.findActivity(): Activity? {
 }
 
 /**
- * 打开授权页：优先 Custom Tab，设备上没有支持它的浏览器时退回 ACTION_VIEW。打不开返回 false。
+ * 打开授权页：优先 Custom Tab，设备上没有支持它的浏览器时退回 ACTION_VIEW。打开了返回 null，打不开返回原因。
  * 只开 http / https（授权页地址取自服务端元数据）
  */
-private fun openAuthPage(context: Context, url: String): Boolean {
+private fun openAuthPage(context: Context, url: String): String? {
     val uri = Uri.parse(url)
     // http 只为用 WIND_SYNC_API 指向本机假服务端测试时可用；正式服务端的授权页是 https
-    if (uri.scheme?.lowercase() !in setOf("http", "https")) return false
+    if (uri.scheme?.lowercase() !in setOf("http", "https")) return "授权页地址不是网页"
     return try {
         if (CustomTabsClient.getPackageName(context, null) != null) {
             val tab = CustomTabsIntent.Builder().build()
@@ -757,9 +757,11 @@ private fun openAuthPage(context: Context, url: String): Boolean {
         } else {
             context.startActivity(Intent(Intent.ACTION_VIEW, uri).withTaskFlag(context))
         }
-        true
+        null
     } catch (e: ActivityNotFoundException) {
-        false
+        "没有可用的浏览器"
+    } catch (e: SecurityException) {
+        e.message ?: "系统拒绝打开"
     }
 }
 
@@ -1329,6 +1331,10 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     private var linkMode = false
     /** 每收到一次 `login_start` 回执加一：回执之前开始读的状态快照里的登录进度是上一次的，不看 */
     private var loginEpoch = 0
+    /** 本次登录的编号（`login_start` 回执的 `id`）：只认同编号的登录状态 */
+    private var loginId = 0L
+    /** 界面状态已作废（离开同步页、设置页销毁）：迟到的回执不再开浏览器、不再等回跳 */
+    private var disposed = false
 
     /** 当前子页的 Context（设置页 Activity），打开授权页用；没有时退回应用 Context 另起任务 */
     var hostContext: Context? = null
@@ -1344,8 +1350,11 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         }
     }
 
-    /** 离开同步页或设置页销毁：注销，之后的回跳不再转交给本界面状态 */
+    /** 离开同步页或设置页销毁：取消进行中的登录并注销，之后的回跳不再转交给本界面状态 */
     fun dispose() {
+        disposed = true
+        if (loginWaiting) sendLoginCancel()
+        settleLogin(LoginPhase.IDLE)
         OAuthCallback.gate.unregister(gateOwner)
     }
 
@@ -1828,7 +1837,9 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
                     when (r) {
                         is StepsResult.Failed -> linkErr = SyncModel.importLinkFailure(r.error).first
                         is StepsResult.Ok -> when (val v = SyncModel.parseInspect(r.replies.first())) {
-                            is SyncModel.LinkInspect.Ok -> linkPreview = v
+                            // 已存官方账号时换另一个官方账号：同步只认已保存的账号，不登录，直接说明
+                            is SyncModel.LinkInspect.Ok ->
+                                if (SyncModel.linkSwitchesAccount(saved, v)) linkErr = SyncModel.LINK_SWITCH_ACCOUNT else linkPreview = v
                             is SyncModel.LinkInspect.NeedPassphrase -> {
                                 linkNeedPass = true
                                 linkErr = v.message
@@ -2173,8 +2184,8 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         // 换成验证码时，之前等的回跳作废（核心已取消那次登录）
         OAuthCallback.gate.disarm(gateOwner)
         run(SyncModel.loginStartSteps(loginExpect, method), refresh = false) { r ->
-            // 回执前已取消（上一步、离开）：收回，免得核心白等
-            if (loginPhase != LoginPhase.STARTING || loginMethod != method) {
+            // 回执前已取消（上一步、离开）或界面已作废：收回，免得核心白等；不开浏览器、不等回跳
+            if (disposed || loginPhase != LoginPhase.STARTING || loginMethod != method) {
                 if (r is StepsResult.Ok) sendLoginCancel()
                 return@run
             }
@@ -2193,6 +2204,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         loginEpoch++
         loginPhase = LoginPhase.WAITING
         val o = runCatching { JSONObject(reply) }.getOrDefault(JSONObject())
+        loginId = o.optLong("id")
         o.optString("user_code").takeIf { it.isNotEmpty() }?.let {
             loginCode = it
             loginUri = o.optString("verification_uri")
@@ -2208,7 +2220,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     /** 打开（或「重新打开」）授权页；打不开时提示改用验证码 */
     fun reopenAuthPage() {
         if (loginUrl.isEmpty()) return
-        if (!openAuthPage(hostContext ?: context, loginUrl)) loginErr = "无法打开浏览器，可改用验证码登录"
+        openAuthPage(hostContext ?: context, loginUrl)?.let { loginErr = SyncModel.browserOpenFailed(it) }
     }
 
     fun copyLoginCode() {
@@ -2244,23 +2256,19 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         settleLogin(LoginPhase.IDLE)
     }
 
-    /** 发 `login_cancel`：不占 busy、不等结果 */
+    /** 发 `login_cancel`：不占 busy、不等结果；界面作废时协程作用域可能已取消，用独立线程 */
     private fun sendLoginCancel() {
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { handle()?.command("login_cancel", "{}") }
-            }
-        }
+        Thread({ runCatching { handle()?.command("login_cancel", "{}") } }, "wind-login-cancel").start()
     }
 
     /** 状态里的登录进度：只看本流程发起、回执已到的这次登录 */
     private fun onLoginStatus(l: SyncModel.Login?) {
         if (l == null || flow != (if (linkMode) SyncFlow.LINK_IMPORT else SyncFlow.WIZARD)) return
-        if (loginPhase == LoginPhase.WAITING && l.state == "waiting" && l.method == loginMethod && l.userCode.isNotEmpty()) {
+        if (loginPhase == LoginPhase.WAITING && l.id == loginId && l.state == "waiting" && l.method == loginMethod && l.userCode.isNotEmpty()) {
             loginCode = l.userCode
             loginUri = l.verificationUri
         }
-        when (val e = SyncModel.loginEvent(loginPhase, loginMethod, l, busy)) {
+        when (val e = SyncModel.loginEvent(loginPhase, loginMethod, l, busy, loginId, System.currentTimeMillis() / 1000)) {
             is SyncModel.LoginEvent.Ok -> {
                 loginAccount = e.accountId to e.account
                 bindLogin()
@@ -2268,6 +2276,12 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
             is SyncModel.LoginEvent.Failed -> {
                 loginErr = e.error
                 loginHint = SyncModel.loginErrorHint(saved, e.error, linkMode)
+                settleLogin(LoginPhase.FAILED)
+            }
+            SyncModel.LoginEvent.Expired -> {
+                sendLoginCancel()
+                loginErr = SyncModel.LOGIN_TIMED_OUT
+                loginHint = ""
                 settleLogin(LoginPhase.FAILED)
             }
             SyncModel.LoginEvent.None -> {}
@@ -2286,6 +2300,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         }
         settleLogin(LoginPhase.BINDING)
         val keepOff = reloginKeepOff
+        val relogin = loginExpect != null
         val form = wizSent?.first ?: saved
         // 总开关关着时只写回设置；run 结束后的兜底刷新会重读设置与状态
         run(SyncModel.bindSteps(form, id, account, keepEnabled = keepOff)) { r ->
@@ -2302,7 +2317,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
                         wizRemoteInit = JSONObject(reply).optBoolean("remote_initialized")
                         wizJoined = JSONObject(reply).optBoolean("joined")
                         wizNeedsIdentity = st.needsIdentity
-                        go(SyncModel.nextStep(WizStep.LOGIN, wizJoined, "", st.needsIdentity), WizStep.LOGIN, "")
+                        go(SyncModel.nextStep(WizStep.LOGIN, wizJoined, "", st.needsIdentity), WizStep.LOGIN, if (relogin) "relogin" else "")
                     }
                 }
                 is StepsResult.Failed -> {

@@ -202,13 +202,15 @@ internal object SyncModel {
         val manageUrl: String = "",
     )
 
-    /** 登录进度；[state] 为 `waiting` / `ok` / `error`，[method] 为 `browser` / `device` / `app` */
+    /** 登录进度；[id] 与 `login_start` 回执的 `id` 相同，[state] 为 `waiting` / `ok` / `error`，[method] 为 `browser` / `device` / `app`，[expiresAt] 为截止时间（Unix 秒，0 = 未知） */
     data class Login(
+        val id: Long = 0,
         val state: String = "",
         val method: String = "",
         val url: String = "",
         val userCode: String = "",
         val verificationUri: String = "",
+        val expiresAt: Long = 0,
         val accountId: String = "",
         val account: String = "",
         val error: String = "",
@@ -225,11 +227,13 @@ internal object SyncModel {
     )
 
     private fun parseLogin(o: JSONObject) = Login(
+        id = o.optLong("id"),
         state = o.optString("state"),
         method = o.optString("method"),
         url = o.optString("url"),
         userCode = o.optString("user_code"),
         verificationUri = o.optString("verification_uri"),
+        expiresAt = o.optLong("expires_at"),
         accountId = o.optString("account_id"),
         account = o.optString("account"),
         error = o.optString("error"),
@@ -294,11 +298,25 @@ internal object SyncModel {
     /** 重新配置时登录到了另一个账号：同步只认已保存的账号 */
     const val SWITCH_ACCOUNT_HINT = "要换用其他账号，请先在同步页清除同步配置"
 
+    /** 已存官方账号时导入另一个官方账号的配置文本：同步只认已保存的账号，登录前就拦下 */
+    fun linkSwitchesAccount(saved: Form, p: LinkInspect.Ok): Boolean =
+        saved.kind == BackendKind.OFFICIAL && p.kind == BackendKind.OFFICIAL &&
+            saved.officialAccountId.isNotBlank() && saved.officialAccountId.trim() != p.accountId.trim()
+
+    /** 同上时导入页的错误 */
+    const val LINK_SWITCH_ACCOUNT = "$LINK_ERR_OTHER_ACCOUNT。$SWITCH_ACCOUNT_HINT"
+
+    /** 登录状态的截止时间已过却仍在等 */
+    const val LOGIN_TIMED_OUT = "登录已超时，请重试"
+
+    /** 授权页打不开时的提示，带原因 */
+    fun browserOpenFailed(reason: String): String = "无法打开浏览器（$reason），可改用验证码登录"
+
     /** 登录失败时错误下方的补充说明：重新配置官方同步而登录到另一个账号时给 [SWITCH_ACCOUNT_HINT]；导入配置文本（[linkMode]）不加 */
     fun loginErrorHint(saved: Form, err: String, linkMode: Boolean): String =
         if (!linkMode && saved.kind == BackendKind.OFFICIAL && err.trim() == LINK_ERR_OTHER_ACCOUNT) SWITCH_ACCOUNT_HINT else ""
 
-    /** 授权回跳地址（wind_sync::net::official::oauth::APP_REDIRECT） */
+    /** 授权回跳地址（wind_sync_ipc::APP_REDIRECT） */
     const val APP_REDIRECT = "com.windinput.ime:/oauth/callback"
 
     /** 是授权回跳：scheme 与路径都对上、没有主机。Manifest 只按 scheme 过滤，任何 `com.windinput.ime:` 链接都会进来 */
@@ -338,11 +356,17 @@ internal object SyncModel {
         data object None : LoginEvent
         data class Ok(val accountId: String, val account: String) : LoginEvent
         data class Failed(val error: String) : LoginEvent
+        /** 截止时间已过仍在等：按超时失败，并取消核心里的这次登录 */
+        data object Expired : LoginEvent
     }
 
-    /** 只看本向导发起（方式相同）、回执已到（[LoginPhase.WAITING]）的这次登录；成功时有命令在途先不动，结束后的刷新会再带来 */
-    fun loginEvent(phase: LoginPhase, method: String, l: Login?, busy: Boolean): LoginEvent = when {
-        l == null || phase != LoginPhase.WAITING || l.method != method -> LoginEvent.None
+    /**
+     * 只看本向导发起（编号 [loginId] 与方式都相同）、回执已到（[LoginPhase.WAITING]）的这次登录；
+     * 成功时有命令在途先不动，结束后的刷新会再带来。[now] 为当前 Unix 秒
+     */
+    fun loginEvent(phase: LoginPhase, method: String, l: Login?, busy: Boolean, loginId: Long = 0, now: Long = 0): LoginEvent = when {
+        l == null || phase != LoginPhase.WAITING || l.method != method || l.id != loginId -> LoginEvent.None
+        l.state == "waiting" && l.expiresAt > 0 && now >= l.expiresAt -> LoginEvent.Expired
         l.state == "ok" && !busy -> LoginEvent.Ok(l.accountId, l.account)
         l.state == "error" -> LoginEvent.Failed(l.error)
         else -> LoginEvent.None
@@ -650,9 +674,13 @@ internal object SyncModel {
         BackendKind.UNKNOWN -> listOf("unknown")
     }
 
-    /** 向导第 1 步的初始表单：已保存的存储；未知类型不能编辑，换成空的 WebDAV 让用户重新配置 */
+    /** 向导第 1 步的初始表单：已保存的存储；未配置或未知类型（不能编辑）默认选官方同步 */
     fun wizardForm(saved: Form): Form =
-        if (saved.kind == BackendKind.UNKNOWN) saved.copy(kind = BackendKind.WEBDAV, wdUrl = "", wdUser = "") else saved
+        if (saved.kind == BackendKind.UNKNOWN || saved.backendBlank) {
+            saved.copy(kind = BackendKind.OFFICIAL, wdUrl = "", wdUser = "", officialAccountId = "", officialAccount = "")
+        } else {
+            saved
+        }
 
     /**
      * 本机留有可清除的同步配置：机密或已存的存储设置。不看设备号：手机端核心在从未配置时也会按型号派生设备号
@@ -708,7 +736,8 @@ internal object SyncModel {
                 f.s3Prefix.trim().let { if (it.isEmpty()) "" else "/$it" }
             else -> "WebDAV · ${f.wdUrl.trim()} · 用户 ${f.wdUser.trim()}"
         }
-        return if (f.skipCertVerify && !f.backendBlank) "$base · 跳过证书验证" else base
+        // 官方同步不用这个开关
+        return if (f.skipCertVerify && !f.backendBlank && f.kind != BackendKind.OFFICIAL) "$base · 跳过证书验证" else base
     }
 
     /** 本次要提交的 `set_secret` 参数；**空的不发**（留空 = 不修改）。WebDAV 密码与 S3 secret 共用 password 字段 */
@@ -779,6 +808,8 @@ internal object SyncModel {
             officialAccountId = accountId,
             officialAccount = account,
             enabled = if (keepEnabled) form.enabled else true,
+            // 官方同步不用这个开关
+            skipCertVerify = false,
         )
         return if (keepEnabled) listOf(Step.SetSettings(f.toSettingsJson())) else saveSteps(f, listOf(Step.Command("test_connection"))) + Step.ReadStatus
     }
@@ -904,6 +935,7 @@ internal object SyncModel {
     fun doneText(from: WizStep, mode: String): String = when {
         from == WizStep.KEY && mode == "init" -> "同步已开启。本机是第一台设备，其他设备加入时粘贴刚才的同步密钥即可。"
         from == WizStep.LOGIN && mode == "relogin_off" -> "已重新登录。同步仍处于关闭状态，需要时在状态区打开。"
+        from == WizStep.LOGIN && mode == "relogin" -> "已重新登录，同步会继续。"
         from == WizStep.TEST || from == WizStep.LOGIN -> "本机此前已加入，同步已重新开启。"
         from == WizStep.IDENTITY -> "已确认本机身份，同步会在后台开始。"
         else -> "已加入同步库，同步会在后台开始。"
@@ -1393,7 +1425,7 @@ internal object SyncModel {
     fun importConfirmText(p: LinkInspect.Ok, configured: Boolean): String {
         val lines = mutableListOf("${p.kind.label}：" + p.location)
         if (p.kind != BackendKind.OFFICIAL) lines += (if (p.kind == BackendKind.S3) "Access Key ID：" else "用户名：") + p.account
-        if (p.skipCertVerify) lines += "跳过证书验证：是"
+        if (p.skipCertVerify && p.kind != BackendKind.OFFICIAL) lines += "跳过证书验证：是"
         lines += ""
         lines += LINK_TRUST_WARN
         if (configured) lines += LINK_REPLACE_WARN
