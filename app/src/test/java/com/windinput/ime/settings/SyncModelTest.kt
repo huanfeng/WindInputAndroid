@@ -232,9 +232,34 @@ class SyncModelTest {
     }
 
     @Test
-    fun maskedKeyKeepsGroupsOnly() {
-        assertEquals("••-••", SyncModel.maskKey("ab-cd"))
-        assertEquals("•-•-•-•-•-•-•\n•-•", SyncModel.maskKey("a-b-c-d-e-f-g-h-i"))
+    fun maskedKeyHidesLengthAndGroups() {
+        val masked = SyncModel.maskKey("a-b-c-d-e-f-g-h-i")
+        assertEquals(masked, SyncModel.maskKey("abcd-efgh"))
+        assertFalse('-' in masked)
+        assertFalse('\n' in masked)
+    }
+
+    // ── 子页路由 ──
+
+    @Test
+    fun flowRoutesNestLinkPagesUnderMore() {
+        val more = SyncFlow.MORE.title
+        assertEquals(more to SyncFlow.LINK_IMPORT.title, SyncFlow.openFrom(more, SyncFlow.LINK_IMPORT))
+        assertEquals(more to SyncFlow.LINK_EXPORT.title, SyncFlow.openFrom(more, SyncFlow.LINK_EXPORT))
+        // 未配置时导入在主页面上，是一级子页；导入后要确认身份时不叠在「更多操作」下
+        assertEquals(SyncFlow.LINK_IMPORT.title to null, SyncFlow.openFrom(null, SyncFlow.LINK_IMPORT))
+        assertEquals(SyncFlow.IDENTITY.title to null, SyncFlow.openFrom(more, SyncFlow.IDENTITY))
+        assertEquals(SyncFlow.LINK_EXPORT, SyncFlow.current(more, SyncFlow.LINK_EXPORT.title))
+        assertEquals(SyncFlow.MORE, SyncFlow.current(more, null))
+        assertNull(SyncFlow.current(null, null))
+        assertNull(SyncFlow.current("别的页", null))
+        assertEquals(more to null, SyncFlow.up(more, SyncFlow.LINK_IMPORT.title))
+        assertEquals(null to null, SyncFlow.up(SyncFlow.WIZARD.title, null))
+    }
+
+    @Test
+    fun flowTitlesAreDistinct() {
+        assertEquals(SyncFlow.entries.size, SyncFlow.entries.map { it.title }.toSet().size)
     }
 
     // ── 同步密钥 ──
