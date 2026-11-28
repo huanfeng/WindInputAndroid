@@ -385,6 +385,7 @@ private fun SettingsApp(
         }
     }
     LaunchedEffect(syncHolder.ui) { syncHolder.ui?.pollLoop() }
+    DisposableEffect(syncHolder) { onDispose { syncHolder.dispose() } }
 
     // 核心构造在后台线程（首次约 1 秒）。未就绪时键盘项照常可改，引擎项先不显示
     LaunchedEffect(Unit) {

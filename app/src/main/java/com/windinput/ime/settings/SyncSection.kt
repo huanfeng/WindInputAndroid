@@ -122,8 +122,14 @@ internal class SyncHolder(private val context: Context, private val scope: Corou
         if (newPage == PAGE_SYNC) {
             if (ui == null) ui = SyncUiState(context, scope, nav)
         } else {
+            ui?.dispose()
             ui = null
         }
+    }
+
+    /** 设置页销毁（转屏、回收）：界面状态随之作废 */
+    fun dispose() {
+        ui?.dispose()
     }
 }
 
@@ -741,6 +747,7 @@ private fun Context.findActivity(): Activity? {
  */
 private fun openAuthPage(context: Context, url: String): Boolean {
     val uri = Uri.parse(url)
+    // http 只为用 WIND_SYNC_API 指向本机假服务端测试时可用；正式服务端的授权页是 https
     if (uri.scheme?.lowercase() !in setOf("http", "https")) return false
     return try {
         if (CustomTabsClient.getPackageName(context, null) != null) {
@@ -1325,6 +1332,22 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
 
     /** 当前子页的 Context（设置页 Activity），打开授权页用；没有时退回应用 Context 另起任务 */
     var hostContext: Context? = null
+
+    /** 本界面状态在回跳门禁里的编号 */
+    private val gateOwner = OAuthCallback.nextOwner()
+
+    init {
+        // 上一个界面状态（转屏、回收前）留下的应用内登录已没人接：取消并提示
+        if (OAuthCallback.gate.register(gateOwner)) {
+            sendLoginCancel()
+            showMessage("登录已中断，请重新登录", error = true)
+        }
+    }
+
+    /** 离开同步页或设置页销毁：注销，之后的回跳不再转交给本界面状态 */
+    fun dispose() {
+        OAuthCallback.gate.unregister(gateOwner)
+    }
 
     private fun handle(): MobileSyncHandle? {
         val core = CoreAccess.obtainCore(context) ?: return null
@@ -2111,7 +2134,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
 
     private fun resetLogin() {
         loginPhase = LoginPhase.IDLE
-        OAuthCallback.pending = false
+        OAuthCallback.gate.disarm(gateOwner)
         loginMethod = ""
         loginUrl = ""
         loginCode = ""
@@ -2133,7 +2156,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     /** 登录告一段落：之后来的回跳不再转交 */
     private fun settleLogin(phase: LoginPhase) {
         loginPhase = phase
-        if (phase != LoginPhase.STARTING && phase != LoginPhase.WAITING) OAuthCallback.pending = false
+        if (phase != LoginPhase.STARTING && phase != LoginPhase.WAITING) OAuthCallback.gate.disarm(gateOwner)
     }
 
     /** 开始登录（`app` / `device`），期望账号取 [loginExpect] */
@@ -2148,7 +2171,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         loginAccount = null
         loginPhase = LoginPhase.STARTING
         // 换成验证码时，之前等的回跳作废（核心已取消那次登录）
-        OAuthCallback.pending = false
+        OAuthCallback.gate.disarm(gateOwner)
         run(SyncModel.loginStartSteps(loginExpect, method), refresh = false) { r ->
             // 回执前已取消（上一步、离开）：收回，免得核心白等
             if (loginPhase != LoginPhase.STARTING || loginMethod != method) {
@@ -2175,7 +2198,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
             loginUri = o.optString("verification_uri")
         }
         val url = o.optString("url")
-        if (loginMethod == "app") OAuthCallback.pending = true
+        if (loginMethod == "app") OAuthCallback.gate.arm(gateOwner)
         if (url.isNotEmpty()) {
             loginUrl = url
             reopenAuthPage()
