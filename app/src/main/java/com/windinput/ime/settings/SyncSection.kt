@@ -5,29 +5,34 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.windinput.ime.WindInputApp
 import com.windinput.ime.core.SyncHub
 import com.windinput.ime.settings.SyncModel.Form
@@ -38,28 +43,33 @@ import com.windinput.ime.settings.SyncModel.WizStep
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Hide
 import top.yukonga.miuix.kmp.icon.extended.Show
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import uniffi.wind_android.MobileSyncHandle
 import uniffi.wind_android.SyncException
+
+/** 同步页在设置清单里的页 id */
+internal const val PAGE_SYNC = "sync"
 
 /** 状态刷新间隔：同步线程在后台推进，页面开着时轮询一次状态快照（很轻） */
 private const val POLL_MS = 2000L
@@ -68,50 +78,84 @@ private const val POLL_MS = 2000L
 private const val CLEAR_POLLS = 30
 
 /**
+ * 同步页的导航：读当前子页、跳到某个子页。由设置页的路由实现（[SyncFlow.title] 即路由名），
+ * 子页因此和其他设置子页一样有进出动画、侧滑返回，返回后主页面停在离开时的位置。
+ */
+internal class SyncNav(
+    private val sub: () -> String?,
+    private val detail: () -> String?,
+    private val go: (sub: String?, detail: String?) -> Unit,
+) {
+    val flow: SyncFlow? get() = SyncFlow.current(sub(), detail())
+
+    fun open(f: SyncFlow) {
+        val (s, d) = SyncFlow.openFrom(sub(), f)
+        go(s, d)
+    }
+
+    fun up() {
+        val (s, d) = SyncFlow.up(sub(), detail())
+        go(s, d)
+    }
+}
+
+/**
+ * 同步页的界面状态跨主页面与各子页共用，挂在设置页顶层：进入同步页时建、离开时丢
+ * （设置页按 [ui] 起停 [SyncUiState.pollLoop]）。设置页的每次路由变化都要报给 [onRoute]。
+ */
+internal class SyncHolder(private val context: Context, private val scope: CoroutineScope, private val nav: SyncNav) {
+    var ui by mutableStateOf<SyncUiState?>(null)
+        private set
+
+    fun onRoute(oldPage: String?, oldFlow: SyncFlow?, newPage: String?, newFlow: SyncFlow?) {
+        if (oldPage == PAGE_SYNC && oldFlow != null && oldFlow != newFlow) ui?.flowLeft()
+        if (newPage == PAGE_SYNC) {
+            if (ui == null) ui = SyncUiState(context, scope, nav)
+        } else {
+            ui = null
+        }
+    }
+}
+
+/**
  * 数据同步页：与电脑版「数据同步」同一套流程与文案（`wind-setting/src/pages/sync/`），纯逻辑在 [SyncModel]。
  *
- * - 未加入同步库：只有向导区（「开始配置…」「从配置文本导入…」）；
- * - 已加入：向导区是配置的唯一入口（存储摘要＝重新配置、导入 / 导出配置文本、清除同步配置），
- *   另有状态、本机、设备、存储、安全几个区块。
+ * - 未加入同步库：只有配置区（「开始配置」「从配置文本导入」）；
+ * - 已加入：配置区（配置向导、更多操作），另有状态、本机、设备、同步内容、存储、安全几个区块。
  *
- * 电脑版的对话框（向导、导入 / 导出配置文本、确认身份、改号、换组、查看密钥、重置远端）在这里是整页的「流程」：
- * 打开时替换页面内容，系统返回键先关流程；新生成的同步密钥没勾「我已保存」时关不掉。
+ * 电脑版的对话框（向导、导入 / 导出配置文本、确认身份、改号、换组、查看密钥、重置远端）在这里是子页（[SyncFlow]），
+ * 系统返回先关子页；新生成的同步密钥没勾「我已保存」、导入在途时关不掉。
+ * 行尾箭头只给进子页的行；弹对话框的行右侧写当前值，直接执行的用行尾小按钮。
  * 同步逻辑全在核心（进程内运行，见 [SyncHub]）。所有命令都在后台线程调（最长等 60 秒）。
  * 机密（存储密码、Secret、同步密钥）只在输入框状态里，提交后立刻清空，不写日志。
  */
 @Composable
-internal fun SyncSection() {
-    val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
-    val ui = remember { SyncUiState(context, scope) }
+internal fun SyncSection(ui: SyncUiState) {
+    MainPage(ui)
+}
 
-    LaunchedEffect(Unit) {
-        ui.reload()
-        while (isActive) {
-            delay(POLL_MS)
-            // 首次读取失败（核心还没就绪）时接着重试，别一直停在「读取中…」；清除结果未知时连设置一起读
-            if (ui.loaded && !ui.clearPending()) ui.refreshStatus() else ui.reload()
-        }
-    }
-    BackHandler(enabled = ui.flow != null) { ui.closeFlow() }
-
-    when (ui.flow) {
-        null -> MainPage(ui)
-        Flow.WIZARD -> WizardFlow(ui)
-        Flow.LINK_IMPORT -> LinkImportFlow(ui)
-        Flow.LINK_EXPORT -> LinkExportFlow(ui)
-        Flow.IDENTITY -> IdentityFlow(ui)
-        Flow.RENAME -> RenameFlow(ui)
-        Flow.GROUP -> GroupFlow(ui)
-        Flow.KEY_VIEW -> KeyViewFlow(ui)
-        Flow.RESET -> ResetFlow(ui)
-        Flow.PURGE -> PurgeFlow(ui)
-        Flow.USAGE -> UsageFlow(ui)
+/** 同步页的子页 */
+@Composable
+internal fun SyncFlowScreen(ui: SyncUiState, flow: SyncFlow) {
+    // 能关时交给设置页的返回（带动画）；关不得时拦下并说明原因
+    BackHandler(enabled = ui.closeBlocked) { ui.closeFlow() }
+    when (flow) {
+        SyncFlow.WIZARD -> WizardFlow(ui)
+        SyncFlow.MORE -> MoreFlow(ui)
+        SyncFlow.LINK_IMPORT -> LinkImportFlow(ui)
+        SyncFlow.LINK_EXPORT -> LinkExportFlow(ui)
+        SyncFlow.IDENTITY -> IdentityFlow(ui)
+        SyncFlow.RENAME -> RenameFlow(ui)
+        SyncFlow.GROUP -> GroupFlow(ui)
+        SyncFlow.KEY_VIEW -> KeyViewFlow(ui)
+        SyncFlow.RESET -> ResetFlow(ui)
+        SyncFlow.PURGE -> PurgeFlow(ui)
+        SyncFlow.USAGE -> UsageFlow(ui)
     }
 }
 
-/** 替换页面内容的流程（对应电脑版的各个对话框） */
-private enum class Flow { WIZARD, LINK_IMPORT, LINK_EXPORT, IDENTITY, RENAME, GROUP, KEY_VIEW, RESET, PURGE, USAGE }
+/** 「更多操作」的副标题与入口：配置文本导入导出、清除配置 */
+private const val MORE_SUMMARY = "从配置文本导入 · 导出配置文本 · 清除同步配置"
 
 // ───────────────────────────── 主页面 ─────────────────────────────
 
@@ -127,38 +171,26 @@ private fun MainPage(ui: SyncUiState) {
         // 没加入但留有配置（向导中途放弃、清除没清完、远端被重置）：也给清除
         val residue = SyncModel.hasResidue(st.hasSecret, ui.saved)
         Card(modifier = Modifier.fillMaxWidth()) {
-            NavRow("开始配置…", if (residue) SyncModel.residueText(ui.saved) else SyncModel.INTRO, icon = SettingsIcons.backup) {
+            NavRow("开始配置", if (residue) SyncModel.residueText(ui.saved) else SyncModel.INTRO, icon = SettingsIcons.backup) {
                 if (!ui.busy) ui.openWizard()
             }
-            NavRow("从配置文本导入…", "粘贴另一台设备复制的配置文本，存储与同步密钥一次填好", icon = SettingsIcons.import) {
+            NavRow("从配置文本导入", "粘贴另一台设备复制的配置文本，存储与同步密钥一次填好", icon = SettingsIcons.import) {
                 if (!ui.busy) ui.openLinkImport()
             }
-            if (residue) {
-                DangerRow("清除同步配置…", "本机回到未配置；不动词库与远端数据") {
-                    if (!ui.busy) ui.confirmKey = CONFIRM_CLEAR
-                }
-            }
+            if (residue) ClearRow(ui)
         }
         MessageLine(ui)
         ConfirmPrompt(ui)
         return
     }
 
-    // ── 向导：配置的唯一入口 ──
-    SectionTitle("向导")
+    // ── 配置：向导是配置的唯一入口，导入导出与清除收进「更多操作」 ──
+    SectionTitle("配置")
     Card(modifier = Modifier.fillMaxWidth()) {
-        NavRow(SyncModel.storageBrief(ui.saved), "已配置，点按重新配置…", icon = SettingsIcons.backup) {
+        NavRow("配置向导 · 已配置", SyncModel.storageBrief(ui.saved), icon = SettingsIcons.backup) {
             if (!ui.busy) ui.openWizard()
         }
-        NavRow("从配置文本导入…", "换成另一台设备的存储与同步密钥", icon = SettingsIcons.import) {
-            if (!ui.busy) ui.openLinkImport()
-        }
-        NavRow("导出配置文本…", "其他设备导入后即可加入同步", icon = SettingsIcons.export) {
-            if (!ui.busy) ui.openLinkExport()
-        }
-        DangerRow("清除同步配置…", "本机回到未配置；不动词库与远端数据") {
-            if (!ui.busy) ui.confirmKey = CONFIRM_CLEAR
-        }
+        NavRow(SyncFlow.MORE.title, MORE_SUMMARY, icon = SettingsIcons.more) { ui.openMore() }
     }
 
     // ── 状态 ──
@@ -170,13 +202,13 @@ private fun MainPage(ui: SyncUiState) {
             title = "数据同步",
             summary = "关闭后暂停同步，配置都保留",
         )
-        val canSync = SyncModel.canSyncNow(st) && !ui.busy
-        NavRow(
-            "立即同步",
-            "${SyncModel.statusValue(st)} · ${SyncModel.pendingText(st)}",
-            icon = SettingsIcons.refresh,
-            onClick = if (canSync) ({ ui.syncNow() }) else null,
-        )
+        InfoRow(
+            "同步状态",
+            "${SyncModel.statusValue(st)} · ${SyncModel.pendingText(st)}\n上次成功：${SyncModel.lastOkText(st.lastOk)}",
+        ) {
+            MiniButton("立即同步", enabled = SyncModel.canSyncNow(st) && !ui.busy) { ui.syncNow() }
+        }
+        ValueRow("同步间隔", "${ui.saved.intervalMin} 分钟", enabled = !ui.busy) { ui.intervalEditing = true }
         if (st.needsIdentity) {
             NavRow("需要确认本机身份", "确认之前本机不会同步", highlight = true) {
                 if (!ui.busy) ui.openIdentity()
@@ -185,39 +217,21 @@ private fun MainPage(ui: SyncUiState) {
         when (st.errorKind) {
             SyncModel.ErrorKind.DANGER -> {
                 NavRow("出错", st.lastError, highlight = true)
-                if (st.duplicateDevice) NavRow("给本机改号…", "另一台设备在用本机的设备号") { ui.openRename() }
+                if (st.duplicateDevice) NavRow("给本机改号", "另一台设备在用本机的设备号") { ui.openRename() }
             }
             SyncModel.ErrorKind.NOTICE -> NavRow("提示", "${st.lastError}。会自动重试，无需处理")
             SyncModel.ErrorKind.MASS_DELETE -> {
                 NavRow("同步已暂停", st.lastError, highlight = true)
-                NavRow("确认删除…", SyncModel.MASS_DELETE_WARN, icon = SettingsIcons.clear) {
+                DangerRow("确认删除…", SyncModel.MASS_DELETE_WARN) {
                     if (!ui.busy) ui.confirmKey = CONFIRM_MASS
                 }
             }
             SyncModel.ErrorKind.NONE -> {}
         }
-        NavRow("上次成功", SyncModel.lastOkText(st.lastOk))
         if (st.conflicts > 0) {
             NavRow(
                 "冲突",
                 "有 ${st.conflicts} 个冲突副本：两台设备改了同一个文件，另一份已另存为文件名含 .conflict- 的副本，请比对后手动保留需要的一份并删除另一份",
-            )
-        }
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextField(
-                value = ui.intervalText,
-                onValueChange = { ui.intervalText = it },
-                label = "同步间隔（分钟）",
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-            Muted(SyncModel.INTERVAL_DESC)
-            TextButton(
-                text = "保存同步间隔",
-                enabled = !ui.busy && ui.intervalText.trim() != ui.saved.intervalMin.toString(),
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { ui.saveInterval() },
             )
         }
     }
@@ -226,8 +240,9 @@ private fun MainPage(ui: SyncUiState) {
     // ── 本机 ──
     SectionTitle("本机")
     Card(modifier = Modifier.fillMaxWidth()) {
-        NavRow("显示名称", SyncModel.displayName(st, ui.saved)) { if (!ui.busy) ui.openRename() }
-        NavRow("设备号", st.device.ifEmpty { "读取中…" }) { if (!ui.busy) ui.openRename() }
+        NavRow(SyncFlow.RENAME.title, "${SyncModel.displayName(st, ui.saved)} · ${st.device.ifEmpty { "读取中…" }}") {
+            if (!ui.busy) ui.openRename()
+        }
         val line = SyncModel.groupLine(st.group, st.groupName, ui.devices)
         if (st.needsIdentity) {
             // 身份未确认时核心拒绝换组
@@ -238,7 +253,7 @@ private fun MainPage(ui: SyncUiState) {
     }
 
     // ── 设备 ──
-    SectionTitle("设备")
+    TitleWithAction("设备") { MiniButton("刷新") { ui.loadDevices() } }
     Card(modifier = Modifier.fillMaxWidth()) {
         if (ui.devicesErr.isNotEmpty()) NavRow("读取设备列表失败", ui.devicesErr, highlight = true)
         val today = LocalDate.now()
@@ -253,18 +268,18 @@ private fun MainPage(ui: SyncUiState) {
                     // 本机看 is_self；与本机同号的他机（未确认身份时）也不可移除
                     NavRow(if (d.isSelf) "${d.title}（本机）" else d.title, d.detail(today))
                 } else {
-                    NavRow(d.title, "${d.detail(today)} · 点按移除") {
-                        if (!ui.busy) ui.confirmKey = CONFIRM_REMOVE + d.id
+                    InfoRow(d.title, d.detail(today)) {
+                        MiniButton("移除", enabled = !ui.busy, danger = true) { ui.confirmKey = CONFIRM_REMOVE + d.id }
                     }
                 }
             }
         }
-        NavRow("刷新设备列表", null, icon = SettingsIcons.refresh) { ui.loadDevices() }
         val purge = SyncModel.purgeSummary(st.removedWithData)
-        if (purge.isNotEmpty()) NavRow(purge, "点按清除…", icon = SettingsIcons.clear) { if (!ui.busy) ui.openPurge() }
+        if (purge.isNotEmpty()) NavRow(purge, "清除它们留在存储里的数据", icon = SettingsIcons.clear) { if (!ui.busy) ui.openPurge() }
     }
 
     ConfirmPrompt(ui)
+    if (ui.intervalEditing) IntervalDialog(ui)
 
     // ── 同步内容 ──
     SectionTitle("同步内容")
@@ -298,25 +313,44 @@ private fun MainPage(ui: SyncUiState) {
     Card(modifier = Modifier.fillMaxWidth()) {
         NavRow("存储位置", SyncModel.storageSummary(ui.saved))
         val desc = SyncModel.usageDesc(st, LocalDate.now())
-        NavRow("已用空间", listOf(SyncModel.usageLine(st), desc).filter { it.isNotEmpty() }.joinToString("\n"))
-        val canRefresh = SyncModel.canRefreshUsage(st, ui.busy)
-        NavRow(
-            "刷新",
-            if (canRefresh) null else "统计或同步进行中，稍后可刷新",
-            icon = SettingsIcons.refresh,
-            onClick = if (SyncModel.canRefreshUsage(st, ui.busy)) ({ ui.refreshUsage() }) else null,
-        )
-        if (st.usage != null) NavRow("明细…", null) { ui.openUsage() }
+        InfoRow("已用空间", listOf(SyncModel.usageLine(st), desc).filter { it.isNotEmpty() }.joinToString("\n")) {
+            MiniButton("刷新", enabled = SyncModel.canRefreshUsage(st, ui.busy)) { ui.refreshUsage() }
+            if (st.usage != null) MiniButton("明细") { ui.openUsage() }
+        }
     }
 
     // ── 安全 ──
     SectionTitle("安全")
     Card(modifier = Modifier.fillMaxWidth()) {
-        NavRow("同步密钥 / 查看…", "其他设备加入时要粘贴它；请离线保存", icon = SettingsIcons.privacy) {
+        NavRow(SyncFlow.KEY_VIEW.title, "其他设备加入时要粘贴它；请离线保存", icon = SettingsIcons.privacy) {
             if (!ui.busy) ui.openKeyView()
         }
-        NavRow("重置远端…", SyncModel.RESET_DESC, icon = SettingsIcons.clear) { if (!ui.busy) ui.openReset() }
+        NavRow(SyncFlow.RESET.title, SyncModel.RESET_DESC, icon = SettingsIcons.clear) { if (!ui.busy) ui.openReset() }
     }
+}
+
+/** 「清除同步配置…」：弹确认框，不进子页 */
+@Composable
+private fun ClearRow(ui: SyncUiState) {
+    DangerRow("清除同步配置…", "本机回到未配置；不动词库与远端数据") {
+        if (!ui.busy) ui.confirmKey = CONFIRM_CLEAR
+    }
+}
+
+/** 更多操作：配置文本导入导出（子页）、清除同步配置（确认框） */
+@Composable
+private fun MoreFlow(ui: SyncUiState) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        NavRow(SyncFlow.LINK_IMPORT.title, "换成另一台设备的存储与同步密钥", icon = SettingsIcons.import) {
+            if (!ui.busy) ui.openLinkImport()
+        }
+        NavRow(SyncFlow.LINK_EXPORT.title, "其他设备导入后即可加入同步", icon = SettingsIcons.export) {
+            if (!ui.busy) ui.openLinkExport()
+        }
+        ClearRow(ui)
+    }
+    MessageLine(ui)
+    ConfirmPrompt(ui)
 }
 
 private const val CONFIRM_MASS = "mass"
@@ -359,22 +393,57 @@ private fun ConfirmPrompt(ui: SyncUiState) {
     )
 }
 
+/** 同步间隔对话框：样式同 [ConfirmDialog]，一个数字框 + 范围说明 */
+@Composable
+private fun IntervalDialog(ui: SyncUiState) {
+    var text by remember { mutableStateOf(ui.saved.intervalMin.toString()) }
+    val dismiss = { ui.intervalEditing = false }
+    Dialog(onDismissRequest = dismiss) {
+        Card(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
+            Column(Modifier.padding(20.dp)) {
+                Text("同步间隔", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                TextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = "分钟",
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                Spacer(Modifier.height(8.dp))
+                Muted(SyncModel.INTERVAL_DESC)
+                Spacer(Modifier.height(16.dp))
+                DialogButtons {
+                    TextButton(text = "取消", onClick = dismiss)
+                    TextButton(text = "保存", enabled = !ui.busy, onClick = {
+                        dismiss()
+                        ui.saveInterval(text)
+                    })
+                }
+            }
+        }
+    }
+}
+
 // ───────────────────────────── 流程 ─────────────────────────────
 
 /** 设置数据同步：存储 → 测试连接 → 同步密钥 → 本机身份 → 完成 */
 @Composable
 private fun WizardFlow(ui: SyncUiState) {
     val step = ui.wizStep
-    SectionTitle("设置数据同步" + (step.number?.let { "（$it / 4）" } ?: ""))
+    // 先说明这一页是什么：首次配置与重新配置是同一个向导
+    if (step == WizStep.STORAGE) Intro(if (ui.status.configured) WIZARD_LEAD_RECONFIGURE else WIZARD_LEAD_FIRST)
+    val n = step.number?.let { "（$it / 4）" } ?: ""
     Card(modifier = Modifier.fillMaxWidth()) {
         Body {
             when (step) {
                 WizStep.STORAGE -> {
-                    Head("连接存储", "同步数据加密后存放在你自己的 WebDAV 或 S3 兼容存储里。")
+                    Head("连接存储$n", "同步数据加密后存放在你自己的 WebDAV 或 S3 兼容存储里。")
                     StorageFields(ui)
                 }
                 WizStep.TEST -> {
-                    Head("测试连接", "保存存储设置，并检查能否连上、存储里有没有同步数据。")
+                    Head("测试连接$n", "保存存储设置，并检查能否连上、存储里有没有同步数据。")
                     when {
                         ui.busy -> Muted("正在连接…")
                         ui.wizTestOk -> Text(text = ui.wizTestText, color = MiuixTheme.colorScheme.primary)
@@ -387,7 +456,7 @@ private fun WizardFlow(ui: SyncUiState) {
                     }
                 }
                 WizStep.KEY -> if (!ui.wizRemoteInit) {
-                    Head("生成同步密钥", "同步数据在本机用同步密钥加密后才上传，存储服务看不到内容。")
+                    Head("生成同步密钥$n", "同步数据在本机用同步密钥加密后才上传，存储服务看不到内容。")
                     if (ui.newKey.isEmpty()) {
                         Muted("存储里还没有同步库。生成同步密钥后，本机就是第一台设备；其他设备加入时粘贴这串密钥。")
                         TextButton(
@@ -398,11 +467,11 @@ private fun WizardFlow(ui: SyncUiState) {
                         )
                     }
                 } else {
-                    Head("加入同步库", "存储里已有同步库。粘贴在其他设备上看到的同步密钥（「安全」→「同步密钥 / 查看…」）。")
+                    Head("加入同步库$n", "存储里已有同步库。粘贴在其他设备上看到的同步密钥（「安全」→「同步密钥」）。")
                     KeyInput(ui.importKey) { ui.importKey = it }
                 }
                 WizStep.IDENTITY -> {
-                    Head("本机身份", "存储里已有设备。选择本机以什么身份加入；确认之前本机不会同步。")
+                    Head("本机身份$n", "存储里已有设备。选择本机以什么身份加入；确认之前本机不会同步。")
                 }
                 WizStep.DONE -> Head("设置完成", ui.wizDone)
             }
@@ -424,10 +493,13 @@ private fun WizardFlow(ui: SyncUiState) {
     MessageLine(ui)
 }
 
+private const val WIZARD_LEAD_FIRST = "按 4 步完成配置：连接存储、测试连接、设置同步密钥、确认本机身份。"
+private const val WIZARD_LEAD_RECONFIGURE =
+    "重新走一遍配置，用来修改存储地址、账号密码或换到另一个存储。表单已填入当前存储，密码留空则沿用；点「下一步」即保存存储设置。"
+
 /** 从配置文本导入：粘贴 → 核对存储确认 → 导入；要确认身份时接着打开确认身份 */
 @Composable
 private fun LinkImportFlow(ui: SyncUiState) {
-    SectionTitle("从配置文本导入")
     Card(modifier = Modifier.fillMaxWidth()) {
         Body {
             Muted(SyncModel.LINK_IMPORT_LEAD)
@@ -455,7 +527,6 @@ private fun LinkImportFlow(ui: SyncUiState) {
 /** 导出配置文本：填口令（可空）后复制 */
 @Composable
 private fun LinkExportFlow(ui: SyncUiState) {
-    SectionTitle("导出配置文本")
     Card(modifier = Modifier.fillMaxWidth()) {
         Body {
             Muted(SyncModel.LINK_EXPORT_LEAD)
@@ -506,7 +577,6 @@ private fun LinkImportFields(ui: SyncUiState) {
 /** 状态区「需要确认本机身份」打开：内容同向导第 4 步 */
 @Composable
 private fun IdentityFlow(ui: SyncUiState) {
-    SectionTitle("确认本机身份")
     Card(modifier = Modifier.fillMaxWidth()) {
         Body { Muted("本机已加入同步，但还没确认身份，确认之前不会同步。选择本机以什么身份加入：") }
         IdentityOptions(ui)
@@ -549,7 +619,6 @@ private fun IdentityOptions(ui: SyncUiState) {
 
 @Composable
 private fun RenameFlow(ui: SyncUiState) {
-    SectionTitle("修改设备名称与设备号")
     Card(modifier = Modifier.fillMaxWidth()) {
         Body {
             Field("设备号（小写字母、数字、短横线，最长 24 个字符）", ui.renameId) { ui.renameId = it }
@@ -568,7 +637,6 @@ private fun RenameFlow(ui: SyncUiState) {
 /** 修改同步组：加入已有组（带替换方向与确认文案）/ 新建独立组 / 重命名本组 */
 @Composable
 private fun GroupFlow(ui: SyncUiState) {
-    SectionTitle("修改同步组")
     Card(modifier = Modifier.fillMaxWidth()) {
         Choice("加入已有组", null, ui.groupMode == 0) { ui.groupMode = 0 }
         if (ui.groupMode == 0) {
@@ -598,7 +666,6 @@ private fun GroupFlow(ui: SyncUiState) {
 /** 查看同步密钥：默认遮住，点眼睛显示；回来前显示「正在读取…」，关闭即清掉 */
 @Composable
 private fun KeyViewFlow(ui: SyncUiState) {
-    SectionTitle("同步密钥")
     Card(modifier = Modifier.fillMaxWidth()) {
         Body {
             Muted("其他设备加入同步时粘贴这串同步密钥。它能解开全部同步数据。")
@@ -620,7 +687,6 @@ private fun KeyViewFlow(ui: SyncUiState) {
 /** 重置远端：先确认后果；成功后在同一页显示新的同步密钥，勾选已保存才能关 */
 @Composable
 private fun ResetFlow(ui: SyncUiState) {
-    SectionTitle("重置远端")
     Card(modifier = Modifier.fillMaxWidth()) {
         if (ui.newKey.isEmpty()) {
             Body {
@@ -646,7 +712,6 @@ private fun ResetFlow(ui: SyncUiState) {
 /** 清除已移除设备的数据：列出设备号与后果，确认后逐个清除 */
 @Composable
 private fun PurgeFlow(ui: SyncUiState) {
-    SectionTitle("清除已移除设备的数据")
     Card(modifier = Modifier.fillMaxWidth()) {
         Body {
             Text(text = "设备：${ui.status.removedWithData.joinToString("、")}")
@@ -663,7 +728,6 @@ private fun PurgeFlow(ui: SyncUiState) {
 /** 空间占用明细：分类、各设备、存储服务给出的用量 */
 @Composable
 private fun UsageFlow(ui: SyncUiState) {
-    SectionTitle("空间占用")
     val u = ui.status.usage
     Card(modifier = Modifier.fillMaxWidth()) {
         if (u == null) {
@@ -699,8 +763,19 @@ private fun Btn(text: String, modifier: Modifier, enabled: Boolean = true, onCli
 
 @Composable
 private fun Head(title: String, lead: String) {
-    Text(text = title)
+    Text(text = title, fontWeight = FontWeight.Medium)
     Muted(lead)
+}
+
+/** 子页顶部的一段说明：小字，与卡片内文对齐 */
+@Composable
+private fun Intro(text: String) {
+    Text(
+        text = text,
+        modifier = Modifier.padding(horizontal = 16.dp),
+        style = MiuixTheme.textStyles.body2,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    )
 }
 
 @Composable
@@ -721,24 +796,71 @@ private fun ButtonError(text: String) {
     }
 }
 
-/** 危险操作的一行：图标与标题用警示色 */
+/** 危险操作的一行：图标与标题用警示色。点了弹确认框，所以不带箭头 */
 @Composable
 private fun DangerRow(title: String, summary: String, onClick: () -> Unit) {
     val danger = MiuixTheme.colorScheme.error
-    ArrowPreference(
+    BasicComponent(
         title = title,
         summary = summary,
         titleColor = BasicComponentDefaults.titleColor(color = danger),
-        startAction = {
-            Icon(
-                imageVector = SettingsIcons.clear,
-                contentDescription = null,
-                modifier = Modifier.padding(end = 14.dp).size(24.dp),
-                tint = danger,
-            )
-        },
+        startAction = { RowIconTinted(SettingsIcons.clear, danger) },
         onClick = onClick,
     )
+}
+
+@Composable
+private fun RowIconTinted(icon: ImageVector, tint: androidx.compose.ui.graphics.Color) {
+    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.padding(end = 14.dp).size(24.dp), tint = tint)
+}
+
+/** 点开对话框改值的一行：右侧写当前值，不带箭头（箭头只给进子页的行） */
+@Composable
+private fun ValueRow(title: String, value: String, enabled: Boolean = true, onClick: () -> Unit) {
+    BasicComponent(
+        title = title,
+        endActions = { Text(text = value, color = MiuixTheme.colorScheme.onSurfaceVariantActions) },
+        onClick = onClick,
+        enabled = enabled,
+    )
+}
+
+/** 本身不可点的一行，行尾放直接执行的小按钮 */
+@Composable
+private fun InfoRow(title: String, summary: String?, actions: @Composable () -> Unit) {
+    BasicComponent(
+        title = title,
+        summary = summary?.ifEmpty { null },
+        endActions = { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() } },
+    )
+}
+
+/** 行尾、标题旁的小按钮：直接执行，不进子页 */
+@Composable
+private fun MiniButton(text: String, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
+    TextButton(
+        text = text,
+        onClick = onClick,
+        enabled = enabled,
+        minWidth = 0.dp,
+        minHeight = 32.dp,
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        colors = if (danger) {
+            top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
+        } else {
+            top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors()
+        },
+        textStyle = MiuixTheme.textStyles.body2,
+    )
+}
+
+/** 区块标题，右侧带一个小按钮（如「设备」旁的「刷新」） */
+@Composable
+private fun TitleWithAction(title: String, action: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { SmallTitle(title) }
+        action()
+    }
 }
 
 /** 页内的操作结果提示 */
@@ -914,8 +1036,8 @@ private fun execute(h: MobileSyncHandle, steps: List<Step>): StepsResult {
     return StepsResult.Ok(replies)
 }
 
-/** 页面状态。命令都在 IO 线程跑，同时只有一串在途（[busy]），结果回主线程 */
-private class SyncUiState(private val context: Context, private val scope: CoroutineScope) {
+/** 页面状态。命令都在 IO 线程跑，同时只有一串在途（[busy]），结果回主线程；当前子页以路由为准（[nav]） */
+internal class SyncUiState(private val context: Context, private val scope: CoroutineScope, private val nav: SyncNav) {
     var status by mutableStateOf(SyncModel.Status())
     /** 最近一次读到 / 成功保存的设置：存储摘要、改间隔、总开关都以它为准 */
     var saved by mutableStateOf(Form())
@@ -926,10 +1048,11 @@ private class SyncUiState(private val context: Context, private val scope: Corou
     var keyPending by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
     var messageError by mutableStateOf(false)
-    var flow by mutableStateOf<Flow?>(null)
+    val flow: SyncFlow? get() = nav.flow
     /** 读到过一次设置与状态：之前不显示「开始配置…」，免得已配置的用户先看到它闪一下 */
     var loaded by mutableStateOf(false)
-    var intervalText by mutableStateOf(SyncModel.DEFAULT_INTERVAL_MIN.toString())
+    /** 同步间隔对话框开着 */
+    var intervalEditing by mutableStateOf(false)
     private var devicesLoaded = false
 
     // 存储表单（向导第 1 步）；机密只在 [secret] 里，提交即清空
@@ -1002,6 +1125,15 @@ private class SyncUiState(private val context: Context, private val scope: Corou
 
     // ── 读取 ──
 
+    /** 页面开着时的轮询：首次读取失败（核心还没就绪）时接着重试，别一直停在「读取中…」；清除结果未知时连设置一起读 */
+    suspend fun pollLoop() {
+        reload()
+        while (currentCoroutineContext().isActive) {
+            delay(POLL_MS)
+            if (loaded && !clearPending()) refreshStatus() else reload()
+        }
+    }
+
     /** 读设置与状态（已加入时连设备名册）。有命令在途时不读设置：读到的可能是写之前的 */
     suspend fun reload() {
         val got = withContext(Dispatchers.IO) {
@@ -1044,8 +1176,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
      */
     private fun applyForm(f: Form) {
         saved = f
-        if (flow != Flow.WIZARD) resetStorageForm()
-        intervalText = f.intervalMin.toString()
+        if (flow != SyncFlow.WIZARD) resetStorageForm()
     }
 
     /** 改了存储表单：上次校验的错误已过时 */
@@ -1133,6 +1264,12 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         messageError = error
     }
 
+    /** 子页做完关掉后的结果：主页面停在原来的滚动位置，页内提示可能在屏幕外，用 Toast */
+    private fun toast(text: String) {
+        message = null
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
+
     private fun failed(label: String, e: String) {
         val (t, notice) = SyncModel.failureText(label, e)
         showMessage(t, error = !notice)
@@ -1151,11 +1288,8 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         }
     }
 
-    fun saveInterval() {
-        val n = SyncModel.clampInterval(intervalText)
-        val f = SyncModel.intervalChange(saved, n.toDouble())
-        intervalText = n.toString()
-        if (f == null) return
+    fun saveInterval(text: String) {
+        val f = SyncModel.intervalChange(saved, SyncModel.clampInterval(text).toDouble()) ?: return
         saved = f
         runSimple("保存同步间隔", listOf(Step.SetSettings(f.toSettingsJson())), "")
     }
@@ -1173,9 +1307,9 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         runSimple("统计空间占用", listOf(Step.Command("refresh_usage")), "")
     }
 
-    fun openPurge() = open(Flow.PURGE)
+    fun openPurge() = open(SyncFlow.PURGE)
 
-    fun openUsage() = open(Flow.USAGE)
+    fun openUsage() = open(SyncFlow.USAGE)
 
     fun confirmPurge() {
         val devs = status.removedWithData
@@ -1184,8 +1318,8 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         run(SyncModel.purgeSteps(devs)) { r ->
             when (r) {
                 is StepsResult.Ok -> {
-                    showMessage("已清除")
-                    if (flow == Flow.PURGE) flow = null
+                    if (flow == SyncFlow.PURGE) nav.up()
+                    toast("已清除")
                 }
                 is StepsResult.Failed -> failed("清除已移除设备的数据", SyncModel.purgeFailure(r.at, devs, r.error))
             }
@@ -1195,8 +1329,9 @@ private class SyncUiState(private val context: Context, private val scope: Corou
     fun confirmMassDelete() =
         runSimple("确认删除", listOf(Step.Command("confirm_mass_delete")), "已确认，将把这些删除同步到所有设备")
 
+    /** 移除按钮在设备区，页内提示在状态卡下面可能看不到：成功用 Toast */
     fun removeDevice(id: String) =
-        runSimple("移除设备", listOf(Step.Command("remove_device", SyncModel.removeDeviceArgs(id))), "已移除该设备")
+        runSimple("移除设备", listOf(Step.Command("remove_device", SyncModel.removeDeviceArgs(id))), "") { toast("已移除该设备") }
 
     // ── 流程开关 ──
 
@@ -1215,7 +1350,10 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         keyAck = false
     }
 
-    /** 关流程（取消、返回键、完成）：已完成的步骤不回滚，输入的机密与读到的密钥清掉 */
+    /** 子页现在关不得：导入、生成密钥在途，新密钥没确认保存，重置在途（新密钥还没回来，回来没处显示） */
+    val closeBlocked: Boolean get() = importing || keyPending || keyUnacked() || (flow == SyncFlow.RESET && busy)
+
+    /** 关子页（取消、返回键、完成）回上一层；关不得时说明原因 */
     fun closeFlow() {
         if (importing) {
             showMessage("正在导入配置文本，请稍候")
@@ -1229,9 +1367,13 @@ private class SyncUiState(private val context: Context, private val scope: Corou
             showMessage("请先保存同步密钥并勾选「${SyncModel.KEY_ACK}」", error = true)
             return
         }
-        // 重置在途（新密钥还没回来）时不关，免得密钥回来没处显示
-        if (flow == Flow.RESET && busy) return
-        flow = null
+        if (closeBlocked) return
+        nav.up()
+    }
+
+    /** 离开了某个子页（含侧滑返回）：已完成的步骤不回滚，输入的机密与读到的密钥清掉 */
+    fun flowLeft() {
+        message = null
         clearSecrets()
         clearNewKey()
         linkPreview = null
@@ -1243,10 +1385,12 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         resetStorageForm()
     }
 
-    private fun open(f: Flow) {
+    private fun open(f: SyncFlow) {
         message = null
-        flow = f
+        nav.open(f)
     }
+
+    fun openMore() = open(SyncFlow.MORE)
 
     /** 开始配置 / 重新配置：同一个向导，表单预填已保存的存储 */
     fun openWizard() {
@@ -1264,7 +1408,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         wizErr = ""
         wizDone = ""
         resetIdentity()
-        open(Flow.WIZARD)
+        open(SyncFlow.WIZARD)
     }
 
     fun openLinkImport() {
@@ -1272,18 +1416,18 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         linkErr = ""
         linkPreview = null
         linkNeedPass = false
-        open(Flow.LINK_IMPORT)
+        open(SyncFlow.LINK_IMPORT)
     }
 
     fun openLinkExport() {
         linkPass = ""
         exportErr = ""
-        open(Flow.LINK_EXPORT)
+        open(SyncFlow.LINK_EXPORT)
     }
 
     fun openIdentity() {
         resetIdentity()
-        open(Flow.IDENTITY)
+        open(SyncFlow.IDENTITY)
         loadIdentity()
     }
 
@@ -1291,7 +1435,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         renameId = status.device
         renameName = saved.deviceName
         renameErr = ""
-        open(Flow.RENAME)
+        open(SyncFlow.RENAME)
     }
 
     /** 列出同类设备所在的其他组；没有可加入的就默认「新建独立组」 */
@@ -1303,24 +1447,24 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         groupNewName = ""
         groupRename = status.groupName
         groupErr = ""
-        open(Flow.GROUP)
+        open(SyncFlow.GROUP)
     }
 
     /** 先进页（显示「正在读取…」），密钥回来再填进去；失败就退回 */
     fun openKeyView() {
         exportedKey = ""
-        open(Flow.KEY_VIEW)
+        open(SyncFlow.KEY_VIEW)
         run(listOf(Step.Command("export_key")), refresh = false) { r ->
-            if (flow != Flow.KEY_VIEW) return@run
+            if (flow != SyncFlow.KEY_VIEW) return@run
             val key = (r as? StepsResult.Ok)?.let { SyncModel.keyFromReply(it.replies.first()) }
             when {
                 key != null -> exportedKey = key
                 r is StepsResult.Failed -> {
-                    flow = null
+                    nav.up()
                     failed("读取同步密钥", r.error)
                 }
                 else -> {
-                    flow = null
+                    nav.up()
                     showMessage("同步线程没有返回同步密钥", error = true)
                 }
             }
@@ -1330,23 +1474,23 @@ private class SyncUiState(private val context: Context, private val scope: Corou
     fun openReset() {
         resetTyped = ""
         clearNewKey()
-        open(Flow.RESET)
+        open(SyncFlow.RESET)
     }
 
     fun confirmReset() {
         if (!SyncModel.resetWordOk(resetTyped)) return
         run(listOf(Step.Command("reset_remote", SyncModel.resetArgs()))) { r ->
             when (r) {
-                is StepsResult.Failed -> if (flow == Flow.RESET) failed("重置远端", r.error)
+                is StepsResult.Failed -> if (flow == SyncFlow.RESET) failed("重置远端", r.error)
                 is StepsResult.Ok -> {
                     val key = SyncModel.keyFromReply(r.replies.first())
-                    if (flow == Flow.RESET && key != null) {
+                    if (flow == SyncFlow.RESET && key != null) {
                         keyAck = false
                         newKey = key
                     } else {
                         // 没拿到新密钥就不留页（可在「查看…」里看）
-                        if (flow == Flow.RESET) flow = null
-                        showMessage("远端已重置，将以本机数据为准重新上传")
+                        if (flow == SyncFlow.RESET) nav.up()
+                        toast("远端已重置，将以本机数据为准重新上传")
                     }
                 }
             }
@@ -1382,7 +1526,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
                     }
                     r is StepsResult.Failed -> {
                         val (t, notice) = SyncModel.failureText("导出配置文本", r.error)
-                        if (notice || flow != Flow.LINK_EXPORT) showMessage(t, error = !notice) else exportErr = t
+                        if (notice || flow != SyncFlow.LINK_EXPORT) showMessage(t, error = !notice) else exportErr = t
                     }
                     else -> exportErr = "同步线程没有返回配置文本"
                 }
@@ -1399,6 +1543,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
             when (r) {
                 is StepsResult.Ok -> {
                     afterClear()
+                    if (flow == SyncFlow.MORE) nav.up()
                     showMessage("已清除同步配置")
                 }
                 is StepsResult.Failed -> {
@@ -1442,7 +1587,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
             is Plan.Run -> {
                 linkErr = ""
                 run(p.steps, refresh = false) { r ->
-                    if (flow != Flow.LINK_IMPORT) return@run
+                    if (flow != SyncFlow.LINK_IMPORT) return@run
                     when (r) {
                         is StepsResult.Failed -> linkErr = SyncModel.importLinkFailure(r.error).first
                         is StepsResult.Ok -> when (val v = SyncModel.parseInspect(r.replies.first())) {
@@ -1470,13 +1615,17 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         val pass = if (linkPassVisible) linkPass else ""
         run(SyncModel.importLinkSteps(linkText, pass)) { r ->
             importing = false
-            if (flow != Flow.LINK_IMPORT) return@run
+            if (flow != SyncFlow.LINK_IMPORT) return@run
             when (r) {
                 is StepsResult.Ok -> {
                     val st = SyncModel.parseStatus(r.replies.last())
                     status = st
-                    closeFlow()
-                    if (st.needsIdentity) openIdentity() else showMessage("已导入配置文本，同步会在后台开始")
+                    if (st.needsIdentity) {
+                        openIdentity()
+                    } else {
+                        nav.up()
+                        toast("已导入配置文本，同步会在后台开始")
+                    }
                 }
                 is StepsResult.Failed -> {
                     val (t, notice) = SyncModel.importLinkFailure(r.error)
@@ -1497,18 +1646,18 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         when (val p = SyncModel.renameSteps(status.device, renameId, saved, renameName)) {
             is Plan.Invalid -> renameErr = p.reason
             is Plan.Run -> if (p.steps.isEmpty()) {
-                flow = null
+                nav.up()
             } else {
                 renameErr = ""
                 run(p.steps) { r ->
                     when (r) {
                         is StepsResult.Ok -> {
-                            if (flow == Flow.RENAME) flow = null
-                            showMessage("修改设备信息成功")
+                            if (flow == SyncFlow.RENAME) nav.up()
+                            toast("修改设备信息成功")
                         }
                         is StepsResult.Failed -> {
                             val t = SyncModel.failureText("修改设备信息", SyncModel.renameFailure(r.at, r.error)).first
-                            if (flow == Flow.RENAME) renameErr = t else showMessage(t, error = true)
+                            if (flow == SyncFlow.RENAME) renameErr = t else showMessage(t, error = true)
                         }
                     }
                 }
@@ -1534,12 +1683,12 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         run(SyncModel.groupChangeCommands(change)) { r ->
             when (r) {
                 is StepsResult.Ok -> {
-                    if (flow == Flow.GROUP) flow = null
-                    showMessage("修改同步组成功")
+                    if (flow == SyncFlow.GROUP) nav.up()
+                    toast("修改同步组成功")
                 }
                 is StepsResult.Failed -> {
                     val t = SyncModel.failureText("修改同步组", r.error).first
-                    if (flow == Flow.GROUP) groupErr = t else showMessage(t, error = true)
+                    if (flow == SyncFlow.GROUP) groupErr = t else showMessage(t, error = true)
                 }
             }
         }
@@ -1607,6 +1756,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
 
     private fun go(step: WizStep, from: WizStep, mode: String) {
         wizErr = ""
+        message = null
         if (step == WizStep.DONE) wizDone = SyncModel.doneText(from, mode)
         wizStep = step
         if (step == WizStep.IDENTITY) {
@@ -1617,7 +1767,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
 
     private fun runWizardTest(steps: List<Step>) {
         run(steps) { r ->
-            if (flow != Flow.WIZARD) return@run
+            if (flow != SyncFlow.WIZARD) return@run
             when (r) {
                 is StepsResult.Ok -> {
                     // 最后一步是读状态，倒数第二步是测试连接
@@ -1643,7 +1793,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
 
     private fun runWizardCreate(steps: List<Step>) {
         run(steps, yieldsKey = true) { r ->
-            if (flow != Flow.WIZARD) return@run
+            if (flow != SyncFlow.WIZARD) return@run
             when (r) {
                 // 库已建好但没拿到密钥：直接完成，可在「安全」里查看
                 is StepsResult.Ok -> SyncModel.keyFromReply(r.replies.first())?.let { showNewKey(it) }
@@ -1655,7 +1805,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
 
     private fun runWizardImport(steps: List<Step>) {
         run(steps) { r ->
-            if (flow != Flow.WIZARD) return@run
+            if (flow != SyncFlow.WIZARD) return@run
             when (r) {
                 is StepsResult.Ok -> {
                     val st = SyncModel.parseStatus(r.replies.last())
@@ -1683,7 +1833,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
             return
         }
         run(listOf(Step.Command("test_connection")), yieldsKey = true) { r ->
-            if (flow != Flow.WIZARD) return@run
+            if (flow != SyncFlow.WIZARD) return@run
             val joined = r is StepsResult.Ok && runCatching { JSONObject(r.replies.first()).optBoolean("joined") }.getOrDefault(false)
             if (r is StepsResult.Failed) {
                 wizErr = SyncModel.keyErrorText("测试连接", r.error)
@@ -1691,7 +1841,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
                 keyForm(join = true, why = SyncModel.REMOTE_TAKEN_MSG)
             } else {
                 run(listOf(Step.Command("export_key")), yieldsKey = true) { x ->
-                    if (flow != Flow.WIZARD) return@run
+                    if (flow != SyncFlow.WIZARD) return@run
                     val key = (x as? StepsResult.Ok)?.let { SyncModel.keyFromReply(it.replies.first()) }
                     if (key != null) showNewKey(key) else keyForm(join = true, why = SyncModel.REMOTE_TAKEN_MSG)
                 }
@@ -1728,7 +1878,7 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         idLoaded = false
         idErr = ""
         run(listOf(Step.Command("list_devices")), refresh = false) { r ->
-            if (flow != Flow.WIZARD && flow != Flow.IDENTITY) return@run
+            if (flow != SyncFlow.WIZARD && flow != SyncFlow.IDENTITY) return@run
             when (r) {
                 is StepsResult.Ok -> {
                     val devs = SyncModel.parseDevices(r.replies.first())
@@ -1756,13 +1906,13 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         }
         idErr = ""
         run(SyncModel.identityCommands(pick)) { r ->
-            if (flow != Flow.WIZARD && flow != Flow.IDENTITY) return@run
+            if (flow != SyncFlow.WIZARD && flow != SyncFlow.IDENTITY) return@run
             when (r) {
-                is StepsResult.Ok -> if (flow == Flow.WIZARD) {
+                is StepsResult.Ok -> if (flow == SyncFlow.WIZARD) {
                     go(WizStep.DONE, WizStep.IDENTITY, "")
                 } else {
-                    flow = null
-                    showMessage("已确认本机身份，同步会在后台开始")
+                    nav.up()
+                    toast("已确认本机身份，同步会在后台开始")
                 }
                 is StepsResult.Failed -> idErr = SyncModel.keyErrorText("确认身份", r.error)
             }

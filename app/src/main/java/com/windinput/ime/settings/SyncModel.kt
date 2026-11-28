@@ -562,8 +562,10 @@ internal object SyncModel {
         return groups.take(7).joinToString("-") + "\n" + groups.drop(7).joinToString("-")
     }
 
-    /** 遮住的同步密钥：保留分组与换行，字符换成圆点 */
-    fun maskKey(key: String): String = keyLines(key).map { if (it == '-' || it == '\n') it else '•' }.joinToString("")
+    /** 遮住的同步密钥：固定一串圆点，不透露长度与分组 */
+    fun maskKey(@Suppress("UNUSED_PARAMETER") key: String): String = KEY_MASK
+
+    private const val KEY_MASK = "••••••••••••••••••••"
 
     /** 核心在建库时远端已有同步库的报错（片段与整句） */
     const val REMOTE_TAKEN = "远端已有同步库"
@@ -1139,8 +1141,37 @@ internal object SyncModel {
 
     const val LINK_WARN = "配置文本含存储密码和同步密钥，拿到的人能读写你的同步数据。不设口令时别发到公开场合。"
     const val LINK_PASS_HINT = "导入口令（至少 8 位，留空则不加密）"
-    const val LINK_EXPORT_LEAD = "配置文本含存储设置与同步密钥。在其他设备的同步页点「从配置文本导入…」，粘贴即可加入。"
-    const val LINK_IMPORT_LEAD = "粘贴在另一台设备上复制的配置文本（同步页「向导」→「导出配置文本…」），存储设置与同步密钥一次填好。"
+    const val LINK_EXPORT_LEAD = "配置文本含存储设置与同步密钥。在其他设备的同步页点「从配置文本导入」，粘贴即可加入。"
+    const val LINK_IMPORT_LEAD = "粘贴在另一台设备上复制的配置文本（同步页的「导出配置文本」），存储设置与同步密钥一次填好。"
     const val LINK_TRUST_WARN = "只导入你自己导出的配置文本。导入后本机词库与设置会上传到这个存储。"
     const val LINK_REPLACE_WARN = "将替换当前存储与同步密钥；原存储里的冲突副本与其他设备的统计不会清理。"
+}
+
+/** 同步页的子页：[title] 即路由名与标题栏文字，走设置页统一的导航（进出动画、返回保留滚动位置） */
+internal enum class SyncFlow(val title: String) {
+    WIZARD("配置向导"),
+    MORE("更多操作"),
+    LINK_IMPORT("从配置文本导入"),
+    LINK_EXPORT("导出配置文本"),
+    IDENTITY("确认本机身份"),
+    RENAME("名称与设备号"),
+    GROUP("修改同步组"),
+    KEY_VIEW("同步密钥"),
+    RESET("重置远端"),
+    PURGE("清除已移除设备的数据"),
+    USAGE("空间占用");
+
+    companion object {
+        fun of(title: String?): SyncFlow? = entries.firstOrNull { it.title == title }
+
+        /** 当前子页：三层路由时取最深一层 */
+        fun current(sub: String?, detail: String?): SyncFlow? = of(detail ?: sub)
+
+        /** 从当前位置打开 [f] 后的 (sub, detail)：「更多操作」里打开的导入导出叠在它下面，其余都是一级子页 */
+        fun openFrom(sub: String?, f: SyncFlow): Pair<String, String?> =
+            if (sub == MORE.title && (f == LINK_IMPORT || f == LINK_EXPORT)) MORE.title to f.title else f.title to null
+
+        /** 关闭当前子页后的 (sub, detail)：回上一层 */
+        fun up(sub: String?, detail: String?): Pair<String?, String?> = if (detail != null) sub to null else null to null
+    }
 }

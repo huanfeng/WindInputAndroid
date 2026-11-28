@@ -22,6 +22,7 @@ import top.yukonga.miuix.kmp.icon.extended.Lock
 import top.yukonga.miuix.kmp.icon.extended.Merge
 import top.yukonga.miuix.kmp.icon.extended.Messages
 import top.yukonga.miuix.kmp.icon.extended.Months
+import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Notes
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Paste
@@ -111,6 +112,7 @@ object SettingsIcons {
     val import: ImageVector get() = MiuixIcons.Import
     val refresh: ImageVector get() = MiuixIcons.Refresh
     val export: ImageVector get() = MiuixIcons.Send
+    val more: ImageVector get() = MiuixIcons.More
     val licenses: ImageVector get() = MiuixIcons.Share
 
     // 「关于」与「高级」里代码画的行

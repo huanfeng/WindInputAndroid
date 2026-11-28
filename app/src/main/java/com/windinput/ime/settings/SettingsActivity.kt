@@ -345,15 +345,26 @@ private fun SettingsApp(
     var routePage by rememberSaveable { mutableStateOf(initialRoute.page) }
     var routeSub by rememberSaveable { mutableStateOf(initialRoute.sub) }
     var routeDetail by rememberSaveable { mutableStateOf(initialRoute.detail) }
+    // 同步页子页的草稿不跨重建：直达或恢复到子页时回到同步页主页面（只在首次组合时看一次）
+    remember {
+        if (routePage == PAGE_SYNC) {
+            routeSub = null
+            routeDetail = null
+        }
+    }
     val route = Route(routePage, routeSub, routeDetail)
     // 详情页标题（方案名）：进页前由入口填上，页内读到核心的方案名后再校正；转屏丢了就先显示 id
     val detailTitles = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     // 每一层的可保存状态（滚动位置、标题栏收起、搜索词…）按路由存住：进下一级再返回，
     // 上一级停在离开时的位置，而不是回到顶上
     val stateHolder = rememberSaveableStateHolder()
+    val appScope = rememberCoroutineScope()
+    // 同步页的界面状态跨它的主页面与各子页，挂在这一层（进同步页时建、离开时丢）
+    lateinit var syncHolder: SyncHolder
     fun go(r: Route) {
+        val old = Route(routePage, routeSub, routeDetail)
         // 退出的各层不再留状态：下次进来从顶上开始，只有「还在栈里」的上级保持原位
-        var popped = route
+        var popped = old
         while (popped.depth > r.depth) {
             stateHolder.removeState(popped.key)
             popped = popped.up()
@@ -361,7 +372,19 @@ private fun SettingsApp(
         routePage = r.page
         routeSub = r.sub
         routeDetail = r.detail
+        syncHolder.onRoute(old.page, SyncFlow.current(old.sub, old.detail), r.page, SyncFlow.current(r.sub, r.detail))
     }
+    syncHolder = remember {
+        val nav = SyncNav(
+            sub = { routeSub.takeIf { routePage == PAGE_SYNC } },
+            detail = { routeDetail.takeIf { routePage == PAGE_SYNC } },
+            go = { s, d -> go(Route(PAGE_SYNC, s, d)) },
+        )
+        SyncHolder(context.applicationContext, appScope, nav).also {
+            if (routePage == PAGE_SYNC) it.onRoute(null, null, PAGE_SYNC, null)
+        }
+    }
+    LaunchedEffect(syncHolder.ui) { syncHolder.ui?.pollLoop() }
 
     // 核心构造在后台线程（首次约 1 秒）。未就绪时键盘项照常可改，引擎项先不显示
     LaunchedEffect(Unit) {
@@ -373,7 +396,6 @@ private fun SettingsApp(
         values = v
     }
 
-    val appScope = rememberCoroutineScope()
     val schemaState = remember(session) { session?.let { SchemaState(it, appScope) } }
     LaunchedEffect(schemaState) { schemaState?.refresh() }
 
@@ -456,6 +478,8 @@ private fun SettingsApp(
             slide using null // 整页同尺寸，不要尺寸动画（默认弹簧，时长不定，会改过渡总时长）
         },
     ) { r ->
+        // 各屏记住进来时的同步页状态：离开同步页的动画里，滑出的那一屏照样画得出来
+        val syncUi = if (r.page == PAGE_SYNC) remember { syncHolder.ui } else null
         stateHolder.SaveableStateProvider(r.key) {
         Screen(
             route = r,
@@ -470,7 +494,8 @@ private fun SettingsApp(
             }
             when {
                 page == null -> HomeScreen(setup, manifest, values, schemaState, versionName, actions) { go(Route(it)) }
-                r.sub == null -> PageScreen(manifest, page, values, session, schemaState, versionName, ::openScheme) { go(r.copy(sub = it)) }
+                r.sub == null -> PageScreen(manifest, page, values, session, schemaState, versionName, syncUi, ::openScheme) { go(r.copy(sub = it)) }
+                r.page == PAGE_SYNC -> SyncFlow.current(r.sub, r.detail)?.let { f -> syncUi?.let { SyncFlowScreen(it, f) } }
                 schemeId != null -> SchemeSettingsScreen(
                     schemeId = schemeId,
                     group = r.detail,
@@ -691,6 +716,7 @@ private fun PageScreen(
     session: ImeSession?,
     schemaState: SchemaState?,
     versionName: String,
+    syncUi: SyncUiState?,
     onOpenScheme: (id: String, name: String) -> Unit,
     onOpenSub: (String) -> Unit,
 ) {
@@ -698,7 +724,7 @@ private fun PageScreen(
         "schema" -> SchemaSection(schemaState, onOpenScheme)
         "stats" -> StatsSection()
         "dict" -> DictOverview(session, onOpen = onOpenSub)
-        "sync" -> SyncSection()
+        PAGE_SYNC -> syncUi?.let { SyncSection(it) }
         "about" -> AboutSection(versionName, onOpenSub)
     }
     @Suppress("UNUSED_EXPRESSION") values.version // 开关变了，依赖它的项跟着显示 / 隐藏
