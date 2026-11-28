@@ -59,10 +59,13 @@ internal object SyncModel {
 
     /** 命令失败的文案与是否只是提示（「正在同步，请稍后再试」不算故障） */
     fun failureText(label: String, e: String): Pair<String, Boolean> =
-        if (BUSY_MSG in e || e.trim() == LINK_IMPORT_BUSY) e.trim() to true else "${label}失败：$e" to false
+        if (BUSY_MSG in e || e.trim() == LINK_IMPORT_BUSY || e.trim() == CLEAR_BUSY) e.trim() to true else "${label}失败：$e" to false
 
     /** 导入配置文本进行中，核心拒绝改配置的回绝（wind_sync_ipc::LINK_IMPORT_BUSY，整串比对；对照测试见 sync_link_consts.rs） */
     const val LINK_IMPORT_BUSY = "正在导入配置文本，请稍后"
+
+    /** 清除同步配置进行中，核心拒绝其他命令的回绝（wind_sync_ipc::CLEAR_BUSY，整串比对） */
+    const val CLEAR_BUSY = "正在清除同步配置，请稍后"
 
     data class Status(
         val installed: Boolean = true,
@@ -398,22 +401,50 @@ internal object SyncModel {
         Form()
     }
 
-    /** 存储位置（后端类型与定位字段）是否变了。核心在位置变化时会清掉已存的密码；旧位置全空不算 */
+    /** 存储地址的规范写法（同核心 normalize_url）：去首尾空白与末尾的 `/` */
+    fun normalizeUrl(url: String): String = url.trim().trimEnd('/')
+
+    /** 存储位置（后端类型与定位字段）是否变了。核心在位置变化时会清掉已存的密码；旧位置全空不算，地址末尾的 `/` 不算 */
     fun backendLocationChanged(old: Form, new: Form): Boolean {
         if (old.backendBlank) return false
         if (old.s3 != new.s3) return true
+        val s3Key = { f: Form -> listOf(normalizeUrl(f.s3Endpoint), f.s3Region.trim(), f.s3Bucket.trim(), f.s3Prefix.trim(), f.s3AccessKeyId.trim()) }
         return if (new.s3) {
-            listOf(old.s3Endpoint, old.s3Region, old.s3Bucket, old.s3Prefix, old.s3AccessKeyId) !=
-                listOf(new.s3Endpoint, new.s3Region, new.s3Bucket, new.s3Prefix, new.s3AccessKeyId)
+            s3Key(old) != s3Key(new)
         } else {
-            old.wdUrl.trim() != new.wdUrl.trim() || old.wdUser.trim() != new.wdUser.trim()
+            normalizeUrl(old.wdUrl) != normalizeUrl(new.wdUrl) || old.wdUser.trim() != new.wdUser.trim()
         }
     }
+
+    /** 向导里改了存储位置时，密码框下的提示 */
+    const val RELOCATED_HINT = "已更换存储位置，需重新填写密码"
+
+    /** 同上时密码框的占位 */
+    const val RELOCATED_PLACEHOLDER = "新位置的密码"
+
+    /** 改了已保存的存储位置、密码框还空着：显示 [RELOCATED_HINT] */
+    fun relocatedWithoutSecret(saved: Form, new: Form, secret: String): Boolean =
+        secret.isEmpty() && backendLocationChanged(saved, new)
 
     const val SKIP_CERT_LABEL = "跳过证书验证（自签名证书的自建服务）"
 
     /** 勾选「跳过证书验证」后的提示 */
     const val SKIP_CERT_WARN = "跳过后无法确认连到的是不是你的服务器，存储密码可能被冒充者截获；同步内容仍在本机加密。只在自建服务用自签名证书时打开。"
+
+    /** 向导区的存储摘要：类型与主机（S3 另带桶名），不含路径与用户名 */
+    fun storageBrief(f: Form): String = when {
+        f.backendBlank -> "未设置"
+        f.s3 -> "S3 · ${urlHost(f.s3Endpoint)} · ${f.s3Bucket.trim()}"
+        else -> "WebDAV · ${urlHost(f.wdUrl)}"
+    }
+
+    /** 地址里的主机（含端口）；不像地址的原样返回 */
+    fun urlHost(url: String): String {
+        val u = url.trim()
+        val rest = u.substringAfter("://", u)
+        val host = rest.split('/', '?', '#').first()
+        return host.substringAfterLast('@')
+    }
 
     /** 存储区的摘要：类型与地址；跳过证书验证时标出来 */
     fun storageSummary(f: Form): String {
@@ -479,45 +510,10 @@ internal object SyncModel {
     /** 总开关：只改启用开关，存储设置、密钥与远端数据都保留 */
     fun masterSwitchSteps(saved: Form, on: Boolean): List<Step> = listOf(Step.SetSettings(saved.copy(enabled = on).toSettingsJson()))
 
-    /**
-     * 「更换存储」：存设置 → 存密码 → 测试连接。位置变了要重填密码（核心会清掉旧的）；只切换证书校验不要求。
-     * 测试回执决定下一步，见 [storageStageAfterTest]。
-     */
-    fun storageChangeSteps(saved: Form, new: Form, secret: String): Plan {
-        val secretArgs = secretArgs(secret)
-        if (backendLocationChanged(saved, new) && secretArgs == null) {
-            return Plan.Invalid("更换了存储位置，请填写新位置的密码")
-        }
-        val cmds = listOfNotNull(secretArgs?.let { Step.Command("set_secret", it) }) + Step.Command("test_connection")
-        return Plan.Run(saveSteps(new, cmds))
-    }
-
-    /** 「更换存储」所处的阶段 */
-    enum class StorageStage {
-        /** 填存储参数 */
-        FORM,
-
-        /** 新位置还没有同步库：给「在新位置创建同步库」 */
-        CREATE,
-
-        /** 新位置已有同步库：粘贴同步密钥加入 */
-        JOIN,
-
-        /** 已在新位置建库：显示新密钥，勾选已保存才能关 */
-        CREATED,
-    }
-
     private fun flag(json: String, key: String): Boolean = try {
         JSONObject(json).optBoolean(key)
     } catch (e: JSONException) {
         false
-    }
-
-    /** 测试连接回执 → 下一阶段；null = 本机已加入该位置的同步库，直接完成 */
-    fun storageStageAfterTest(reply: String): StorageStage? = when {
-        !flag(reply, "remote_initialized") -> StorageStage.CREATE
-        flag(reply, "joined") -> null
-        else -> StorageStage.JOIN
     }
 
     /** 测试连接回执的提示 */
@@ -555,6 +551,9 @@ internal object SyncModel {
         return groups.take(7).joinToString("-") + "\n" + groups.drop(7).joinToString("-")
     }
 
+    /** 遮住的同步密钥：保留分组与换行，字符换成圆点 */
+    fun maskKey(key: String): String = keyLines(key).map { if (it == '-' || it == '\n') it else '•' }.joinToString("")
+
     /** 核心在建库时远端已有同步库的报错（片段与整句） */
     const val REMOTE_TAKEN = "远端已有同步库"
     const val REMOTE_TAKEN_MSG = "远端已有同步库，请粘贴同步密钥加入"
@@ -577,6 +576,18 @@ internal object SyncModel {
     fun removeDeviceArgs(id: String): String = JSONObject().put("dev", id).put("confirm", true).toString()
 
     fun resetArgs(): String = JSONObject().put("confirm", true).toString()
+
+    /** 「重置远端」要照打的文字 */
+    const val RESET_CONFIRM_WORD = "重置远端"
+
+    /** 照打的文字对上了才放行重置（忽略首尾空白） */
+    fun resetWordOk(typed: String): Boolean = typed.trim() == RESET_CONFIRM_WORD
+
+    /** 清除同步配置：本机回到未配置，不动词库、学习数据与远端 */
+    fun clearConfigSteps(): List<Step> = listOf(Step.Command("clear_config", JSONObject().put("confirm", true).toString()))
+
+    const val CLEAR_WHAT = "将清除本机的同步设置、存储密码、同步密钥、设备号与同步状态，恢复到未配置。"
+    const val CLEAR_KEEP = "本机词库与学习数据、远端存储里的数据都不会动；之后可重新配置或从配置文本导入。"
 
     // ───────────────────────────── 向导 ─────────────────────────────
 
@@ -1089,9 +1100,6 @@ internal object SyncModel {
         return lines.joinToString("\n")
     }
 
-    /** 导入成功后向导去哪一步：要确认身份就去第 4 步，否则（重复导入同一份）直接完成 */
-    fun stepAfterImport(needsIdentity: Boolean): WizStep = if (needsIdentity) WizStep.IDENTITY else WizStep.DONE
-
     // 核心的错误原文副本（wind_sync_ipc::LINK_ERR_* / LINK_IMPORT_*），整串比对；
     // 由 rust/wind-android/tests/sync_link_consts.rs 对照核心常量钉住
     const val LINK_ERR_BROKEN = "配置文本不完整或已损坏，请重新复制完整内容"
@@ -1112,8 +1120,9 @@ internal object SyncModel {
     const val LINK_IMPORT_ADOPT_FAILED = "配置已导入，但读取同步设置失败"
 
     const val LINK_WARN = "配置文本含存储密码和同步密钥，拿到的人能读写你的同步数据。不设口令时别发到公开场合。"
-    const val LINK_PASS_HINT = "口令（可留空；至少 8 个字符，导入时要输入）"
-    const val LINK_IMPORT_LEAD = "粘贴在另一台设备上复制的配置文本（「安全」→「同步密钥 / 查看…」→「复制配置文本」），存储设置与同步密钥一次填好。"
+    const val LINK_PASS_HINT = "导入口令（至少 8 位，留空则不加密）"
+    const val LINK_EXPORT_LEAD = "配置文本含存储设置与同步密钥。在其他设备的同步页点「从配置文本导入…」，粘贴即可加入。"
+    const val LINK_IMPORT_LEAD = "粘贴在另一台设备上复制的配置文本（同步页「向导」→「导出配置文本…」），存储设置与同步密钥一次填好。"
     const val LINK_TRUST_WARN = "只导入你自己导出的配置文本。导入后本机词库与设置会上传到这个存储。"
     const val LINK_REPLACE_WARN = "将替换当前存储与同步密钥；原存储里的冲突副本与其他设备的统计不会清理。"
 }

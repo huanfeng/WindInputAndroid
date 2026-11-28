@@ -7,7 +7,6 @@ import com.windinput.ime.settings.SyncModel.GroupChange
 import com.windinput.ime.settings.SyncModel.IdentityChoice
 import com.windinput.ime.settings.SyncModel.Plan
 import com.windinput.ime.settings.SyncModel.Step
-import com.windinput.ime.settings.SyncModel.StorageStage
 import com.windinput.ime.settings.SyncModel.WizStep
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -156,44 +155,66 @@ class SyncModelTest {
         assertEquals("未设置", SyncModel.secretPlaceholder(false, false))
     }
 
-    // ── 更换存储 ──
+    // ── 存储位置 ──
 
     @Test
-    fun storageChangeToNewLocationRequiresPassword() {
-        val moved = webdav.copy(wdUrl = "https://other.example.com/w")
-        assertEquals(
-            Plan.Invalid("更换了存储位置，请填写新位置的密码"),
-            SyncModel.storageChangeSteps(webdav, moved, ""),
-        )
+    fun storageBriefShowsTypeHostAndBucket() {
+        assertEquals("WebDAV · dav.example.com", SyncModel.storageBrief(webdav))
+        assertEquals("WebDAV · h:8080", SyncModel.storageBrief(Form(wdUrl = "https://me@h:8080/dav/?x", wdUser = "u")))
+        assertEquals("S3 · s3.example.com · b", SyncModel.storageBrief(Form(s3 = true, s3Endpoint = "https://s3.example.com/", s3Bucket = " b ")))
+        assertEquals("未设置", SyncModel.storageBrief(Form()))
+    }
+
+    @Test
+    fun trailingSlashIsSameLocation() {
+        assertFalse(SyncModel.backendLocationChanged(webdav, webdav.copy(wdUrl = "https://dav.example.com/w/")))
+        val s3 = Form(s3 = true, s3Endpoint = "https://h:9000", s3Bucket = "b", s3AccessKeyId = "k")
+        assertFalse(SyncModel.backendLocationChanged(s3, s3.copy(s3Endpoint = "https://h:9000//")))
+        assertTrue(SyncModel.backendLocationChanged(s3, s3.copy(s3Bucket = "c")))
         // 切换后端类型也算换位置
-        assertTrue(SyncModel.storageChangeSteps(webdav, webdav.copy(s3 = true, s3Endpoint = "https://s3"), "") is Plan.Invalid)
+        assertTrue(SyncModel.backendLocationChanged(webdav, webdav.copy(s3 = true, s3Endpoint = "https://s3")))
     }
 
     @Test
-    fun storageChangeOrderIsSettingsThenSecretThenTest() {
+    fun relocatedHintOnlyWhenMovedWithoutSecret() {
         val moved = webdav.copy(wdUrl = "https://other.example.com/w")
-        val steps = runSteps(SyncModel.storageChangeSteps(webdav, moved, "pw"))
-        assertEquals(3, steps.size)
-        assertEquals("https://other.example.com/w", JSONObject((steps[0] as Step.SetSettings).json).getJSONObject("backend").getString("url"))
-        assertEquals("set_secret", cmd(steps[1]).op)
-        assertEquals("pw", args(steps[1]).getString("password"))
-        assertEquals("test_connection", cmd(steps[2]).op)
+        assertTrue(SyncModel.relocatedWithoutSecret(webdav, moved, ""))
+        assertFalse(SyncModel.relocatedWithoutSecret(webdav, moved, "pw"))
+        // 只切换证书校验、首次配置都不算
+        assertFalse(SyncModel.relocatedWithoutSecret(webdav, webdav.copy(skipCertVerify = true), ""))
+        assertFalse(SyncModel.relocatedWithoutSecret(Form(), webdav, ""))
+        assertEquals("请填写密码", SyncModel.checkWizardStorage(webdav, moved, true, ""))
     }
 
     @Test
-    fun storageChangeOnlySkipCertNeedsNoPassword() {
-        val steps = runSteps(SyncModel.storageChangeSteps(webdav, webdav.copy(skipCertVerify = true), ""))
-        assertEquals(2, steps.size)
-        assertTrue(JSONObject((steps[0] as Step.SetSettings).json).getBoolean("skip_cert_verify"))
-        assertEquals("test_connection", cmd(steps[1]).op)
-    }
-
-    @Test
-    fun testReplyDecidesStorageStage() {
-        assertEquals(StorageStage.CREATE, SyncModel.storageStageAfterTest("""{"ok":true,"remote_initialized":false,"joined":false}"""))
-        assertEquals(StorageStage.JOIN, SyncModel.storageStageAfterTest("""{"ok":true,"remote_initialized":true,"joined":false}"""))
-        assertNull(SyncModel.storageStageAfterTest("""{"ok":true,"remote_initialized":true,"joined":true}"""))
+    fun connectionTextFollowsTestReply() {
         assertEquals("连接成功，本机已加入", SyncModel.connectionText("""{"remote_initialized":true,"joined":true}"""))
+        assertEquals("连接成功，存储里还没有同步库，下一步生成同步密钥", SyncModel.connectionText("""{"remote_initialized":false}"""))
+    }
+
+    // ── 清除配置与重置远端 ──
+
+    @Test
+    fun clearConfigSendsConfirm() {
+        val steps = SyncModel.clearConfigSteps()
+        assertEquals(1, steps.size)
+        assertEquals("clear_config", cmd(steps[0]).op)
+        assertTrue(args(steps[0]).getBoolean("confirm"))
+        // 正在清除时其他命令被拒：只是提示
+        assertEquals("正在清除同步配置，请稍后" to true, SyncModel.failureText("立即同步", "正在清除同步配置，请稍后"))
+    }
+
+    @Test
+    fun resetNeedsTypedWord() {
+        assertTrue(SyncModel.resetWordOk(" 重置远端 "))
+        assertFalse(SyncModel.resetWordOk("重置"))
+        assertFalse(SyncModel.resetWordOk(""))
+    }
+
+    @Test
+    fun maskedKeyKeepsGroupsOnly() {
+        assertEquals("••-••", SyncModel.maskKey("ab-cd"))
+        assertEquals("•-•-•-•-•-•-•\n•-•", SyncModel.maskKey("a-b-c-d-e-f-g-h-i"))
     }
 
     // ── 同步密钥 ──
@@ -739,11 +760,5 @@ class SyncModelTest {
         assertEquals("导入配置文本失败：认证失败：401" to false, SyncModel.importLinkFailure("认证失败：401"))
         val adopt = "配置已导入，但读取同步设置失败：权限不足"
         assertEquals(adopt to false, SyncModel.importLinkFailure(adopt))
-    }
-
-    @Test
-    fun importGoesToIdentityUnlessAlreadyConfirmed() {
-        assertEquals(WizStep.IDENTITY, SyncModel.stepAfterImport(needsIdentity = true))
-        assertEquals(WizStep.DONE, SyncModel.stepAfterImport(needsIdentity = false))
     }
 }
