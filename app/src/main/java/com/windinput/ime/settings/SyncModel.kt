@@ -98,6 +98,10 @@ internal object SyncModel {
         val usageBusy: Boolean = false,
         /** 上次统计失败的原因 */
         val usageError: String? = null,
+        /** 官方同步的账号状态；存储不是官方同步或还没取到时为 null */
+        val official: Official? = null,
+        /** 进行中或刚结束的登录 */
+        val login: Login? = null,
     ) {
         val errorKind: ErrorKind get() = classifyError(phase, lastError)
 
@@ -130,6 +134,8 @@ internal object SyncModel {
                 (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() }
             } ?: emptyList(),
             usage = o.optJSONObject("usage")?.let(::parseUsage),
+            official = o.optJSONObject("official")?.let(::parseOfficial),
+            login = o.optJSONObject("login")?.let(::parseLogin),
             usageBusy = o.optBoolean("usage_busy"),
             usageError = if (o.isNull("usage_error")) null else o.optString("usage_error").ifEmpty { null },
         )
@@ -182,6 +188,93 @@ internal object SyncModel {
             },
         )
     }
+
+    /** 官方同步的账号状态，时间为 Unix 秒；[state] 为 `active` / `read_only` / `purged` / `none` */
+    data class Official(
+        val account: String = "",
+        val used: Long = 0,
+        val quota: Long = 0,
+        val state: String = "",
+        val expiresAt: Long? = null,
+        val purgeAt: Long? = null,
+        val manageUrl: String = "",
+    )
+
+    /** 登录进度；[state] 为 `waiting` / `ok` / `error`，[method] 为 `browser` / `device` / `app` */
+    data class Login(
+        val state: String = "",
+        val method: String = "",
+        val url: String = "",
+        val userCode: String = "",
+        val verificationUri: String = "",
+        val accountId: String = "",
+        val account: String = "",
+        val error: String = "",
+    )
+
+    private fun parseOfficial(o: JSONObject) = Official(
+        account = o.optString("account"),
+        used = o.optLong("used"),
+        quota = o.optLong("quota"),
+        state = o.optString("state"),
+        expiresAt = o.optLongOrNull("expires_at"),
+        purgeAt = o.optLongOrNull("purge_at"),
+        manageUrl = o.optString("manage_url"),
+    )
+
+    private fun parseLogin(o: JSONObject) = Login(
+        state = o.optString("state"),
+        method = o.optString("method"),
+        url = o.optString("url"),
+        userCode = o.optString("user_code"),
+        verificationUri = o.optString("verification_uri"),
+        accountId = o.optString("account_id"),
+        account = o.optString("account"),
+        error = o.optString("error"),
+    )
+
+    /** 官方同步还没取到账号状态时「已用空间」的值 */
+    const val OFFICIAL_USAGE_NONE = "暂无"
+
+    /** 官方同步「已用空间」行的值：`已用 / 总量` */
+    fun officialUsageLine(o: Official): String = "${usageSize(o.used)} / ${usageSize(o.quota)}"
+
+    /** 官方同步「已用空间」行的说明：按账号状态给出到期、已满或只读提示；日期按 [zone] */
+    @Suppress("UNUSED_PARAMETER")
+    fun officialUsageDesc(o: Official, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): String {
+        val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+        fun date(ts: Long?): String? = ts?.let { fmt.format(Instant.ofEpochSecond(it).atZone(zone)) }
+        return when (o.state) {
+            "none" -> "尚未开通官方同步，请到账号中心查看"
+            "read_only" -> date(o.purgeAt)?.let { "官方同步已到期，云端数据只读，$it 删除" } ?: "官方同步已到期，云端数据只读"
+            "active" ->
+                if (o.quota > 0 && o.used >= o.quota) "云端空间已满，新改动暂不上传"
+                else date(o.expiresAt)?.let { "到期日 $it" } ?: ""
+            else -> ""
+        }
+    }
+
+    /** 「已用空间」的说明要用警示色：云端只读，或空间已满 */
+    fun officialUsageWarns(o: Official): Boolean = o.state == "read_only" || (o.state == "active" && o.quota > 0 && o.used >= o.quota)
+
+    /** 云端能写（重置远端等）：只读、已删除、未开通时不能 */
+    fun officialWritable(o: Official): Boolean = o.state != "read_only" && o.state != "purged" && o.state != "none"
+
+    /** 向导第 1 步选官方同步时的说明（没有地址与密码要填） */
+    const val OFFICIAL_LEAD = "点「下一步」会在浏览器打开清风账号的授权页，登录后回到这里继续。"
+
+    /** 登录失效（wind_sync_ipc::RELOGIN，整串比对） */
+    const val RELOGIN = "登录已失效，请重新登录"
+
+    /** 导入官方账号的配置文本、本机却没登录（wind_sync_ipc::LINK_NEED_LOGIN） */
+    const val LINK_NEED_LOGIN = "请先登录配置文本里的清风账号"
+
+    /** 登录到的账号与配置文本、已保存的账号不是同一个（wind_sync_ipc::LINK_ERR_OTHER_ACCOUNT） */
+    const val LINK_ERR_OTHER_ACCOUNT = "配置文本属于另一个账号"
+
+    /** 官方同步需要（重新）登录：从没登录过（没有令牌），或同步进程报令牌失效 */
+    fun needsLogin(saved: Form, s: Status): Boolean =
+        saved.kind == BackendKind.OFFICIAL && (!s.hasSecret || s.lastError.trim() == RELOGIN)
 
     /** 等待回收量无法确定时的显示 */
     const val UNREFERENCED_UNKNOWN = "无法确定（有设备清单解不开）"
@@ -311,18 +404,20 @@ internal object SyncModel {
      * 本机不认识它的参数，只读，只能重新配置或清除。
      */
     enum class BackendKind(val type: String, val label: String, val desc: String) {
+        OFFICIAL("official", "官方同步", "用清风账号登录，空间由清风托管"),
         WEBDAV("webdav", "WebDAV", "坚果云、群晖、Nextcloud 等网盘或自建服务"),
         S3("s3", "S3 兼容存储", "Cloudflare R2、阿里云 OSS、腾讯云 COS、MinIO 等对象存储"),
         UNKNOWN("", "未知存储类型", UNKNOWN_BACKEND_TEXT);
 
         companion object {
             /** 向导里可选的类型，按显示顺序 */
-            val selectable: List<BackendKind> = listOf(WEBDAV, S3)
+            val selectable: List<BackendKind> = listOf(OFFICIAL, WEBDAV, S3)
 
             /** 设置或配置文本里的 `type`；核心读不懂的类型报成 `unknown`，其余不认识的同样算 [UNKNOWN]；缺失按未设置的 WebDAV */
             fun of(type: String): BackendKind = when (type) {
                 "", WEBDAV.type -> WEBDAV
                 S3.type -> S3
+                OFFICIAL.type -> OFFICIAL
                 else -> UNKNOWN
             }
         }
@@ -367,6 +462,9 @@ internal object SyncModel {
         val deviceName: String = "",
         /** 各类内容是否参与同步 */
         val content: Content = Content(),
+        /** 官方同步的账号号与显示用的打码邮箱 */
+        val officialAccountId: String = "",
+        val officialAccount: String = "",
         val raw: String = "{}",
     ) {
         val s3: Boolean get() = kind == BackendKind.S3
@@ -376,6 +474,7 @@ internal object SyncModel {
             get() = when (kind) {
                 BackendKind.S3 -> listOf(s3Endpoint, s3Bucket, s3AccessKeyId).all { it.isBlank() }
                 BackendKind.WEBDAV -> wdUrl.isBlank() && wdUser.isBlank()
+                BackendKind.OFFICIAL -> officialAccountId.isBlank()
                 BackendKind.UNKNOWN -> false
             }
 
@@ -400,7 +499,11 @@ internal object SyncModel {
             } else if (enabled || !backendBlank) {
                 s.put(
                     "backend",
-                    if (s3) {
+                    if (kind == BackendKind.OFFICIAL) {
+                        JSONObject().put("type", "official")
+                            .put("account_id", officialAccountId.trim())
+                            .put("account", officialAccount.trim())
+                    } else if (s3) {
                         JSONObject().put("type", "s3")
                             .put("endpoint", s3Endpoint.trim())
                             .put("region", s3Region.trim())
@@ -439,6 +542,11 @@ internal object SyncModel {
             null -> {}
             BackendKind.WEBDAV -> f = f.copy(wdUrl = b.optString("url"), wdUser = b.optString("user"))
             BackendKind.UNKNOWN -> f = f.copy(kind = BackendKind.UNKNOWN)
+            BackendKind.OFFICIAL -> f = f.copy(
+                kind = BackendKind.OFFICIAL,
+                officialAccountId = b.optString("account_id"),
+                officialAccount = b.optString("account"),
+            )
             BackendKind.S3 -> f = f.copy(
                 kind = BackendKind.S3,
                 s3Endpoint = b.optString("endpoint"),
@@ -464,6 +572,7 @@ internal object SyncModel {
     fun backendLocationChanged(old: Form, new: Form): Boolean = !old.backendBlank && backendFingerprint(old) != backendFingerprint(new)
 
     private fun backendFingerprint(f: Form): List<String> = when (f.kind) {
+        BackendKind.OFFICIAL -> listOf("official", f.officialAccountId.trim())
         BackendKind.S3 -> listOf("s3", normalizeUrl(f.s3Endpoint), f.s3Bucket.trim(), f.s3AccessKeyId.trim())
         BackendKind.WEBDAV -> listOf("webdav", normalizeUrl(f.wdUrl), f.wdUser.trim())
         BackendKind.UNKNOWN -> listOf("unknown")
@@ -502,9 +611,12 @@ internal object SyncModel {
     fun storageBrief(f: Form): String = when {
         f.kind == BackendKind.UNKNOWN -> UNKNOWN_BACKEND_TEXT
         f.backendBlank -> "未设置"
+        f.kind == BackendKind.OFFICIAL -> officialLabel(f)
         f.s3 -> "S3 · ${urlHost(f.s3Endpoint)} · ${f.s3Bucket.trim()}"
         else -> "WebDAV · ${urlHost(f.wdUrl)}"
     }
+
+    private fun officialLabel(f: Form): String = f.officialAccount.trim().let { if (it.isEmpty()) "官方同步" else "官方同步 · $it" }
 
     /** 地址里的主机（含端口）；不像地址的原样返回 */
     fun urlHost(url: String): String {
@@ -519,6 +631,7 @@ internal object SyncModel {
         val base = when {
             f.kind == BackendKind.UNKNOWN -> return UNKNOWN_BACKEND_TEXT
             f.backendBlank -> "未设置"
+            f.kind == BackendKind.OFFICIAL -> officialLabel(f)
             f.s3 -> "S3 · ${f.s3Endpoint.trim()} · ${f.s3Bucket.trim()}" +
                 f.s3Prefix.trim().let { if (it.isEmpty()) "" else "/$it" }
             else -> "WebDAV · ${f.wdUrl.trim()} · 用户 ${f.wdUser.trim()}"
@@ -575,6 +688,27 @@ internal object SyncModel {
 
     /** 保存序列：**先写设置，再 `set_secret` / `test_connection`**。核心在位置变化时会清掉已存密码，顺序反了新密码会被清掉 */
     fun saveSteps(settings: Form, cmds: List<Step.Command>): List<Step> = listOf(Step.SetSettings(settings.toSettingsJson())) + cmds
+
+    /** 官方同步登录：[expect] 是要求登录的账号（重新登录、导入配置文本）。安卓固定走 `app` 方式（回跳 App） */
+    fun loginStartSteps(expect: String?): List<Step> {
+        val args = JSONObject().put("method", "app")
+        expect?.takeIf { it.isNotEmpty() }?.let { args.put("expect_account", it) }
+        return listOf(Step.Command("login_start", args.toString()))
+    }
+
+    /**
+     * 登录成功后：存设置（启用、切到这个账号）→ 测试连接 → 读状态。
+     * [keepEnabled]（重新登录而总开关是关的）只把新账号写回，开关原样、不测连接，同步保持关闭
+     */
+    fun bindSteps(form: Form, accountId: String, account: String, keepEnabled: Boolean = false): List<Step> {
+        val f = form.copy(
+            kind = BackendKind.OFFICIAL,
+            officialAccountId = accountId,
+            officialAccount = account,
+            enabled = if (keepEnabled) form.enabled else true,
+        )
+        return if (keepEnabled) listOf(Step.SetSettings(f.toSettingsJson())) else saveSteps(f, listOf(Step.Command("test_connection"))) + Step.ReadStatus
+    }
 
     /** 总开关：只改启用开关，存储设置、密钥与远端数据都保留 */
     fun masterSwitchSteps(saved: Form, on: Boolean): List<Step> = listOf(Step.SetSettings(saved.copy(enabled = on).toSettingsJson()))
@@ -1151,16 +1285,19 @@ internal object SyncModel {
                 val b = o.optJSONObject("backend") ?: JSONObject()
                 val kind = BackendKind.of(b.optString("type"))
                 val s3 = kind == BackendKind.S3
+                val official = kind == BackendKind.OFFICIAL
                 // 核心会把未知类型报成 too_new；万一没报，同样按版本过新提示
                 if (kind == BackendKind.UNKNOWN) LinkInspect.Bad(LINK_ERR_TOO_NEW) else LinkInspect.Ok(
                     encrypted = o.optBoolean("encrypted"),
                     kind = kind,
-                    location = if (s3) {
+                    location = if (official) {
+                        b.optString("account")
+                    } else if (s3) {
                         "${b.optString("endpoint")} · ${b.optString("bucket")}" + b.optString("prefix").let { if (it.isEmpty()) "" else "/$it" }
                     } else {
                         b.optString("url")
                     },
-                    account = if (s3) b.optString("access_key_id") else b.optString("user"),
+                    account = if (official) "" else if (s3) b.optString("access_key_id") else b.optString("user"),
                     skipCertVerify = o.optBoolean("skip_cert_verify"),
                 )
             }
