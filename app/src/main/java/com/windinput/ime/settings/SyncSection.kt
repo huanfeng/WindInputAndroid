@@ -167,6 +167,19 @@ private fun MainPage(ui: SyncUiState) {
         MessageLine(ui)
         return
     }
+    if (!st.configured && ui.saved.kind == SyncModel.BackendKind.UNKNOWN) {
+        // 已保存的是更新版本才有的存储类型（核心不加入、只读）：只能重新配置或清除
+        Card(modifier = Modifier.fillMaxWidth()) {
+            NavRow("需要更新版本", SyncModel.UNKNOWN_BACKEND_HINT, highlight = true)
+            NavRow("重新配置", "改用 WebDAV 或 S3 兼容存储", icon = SettingsIcons.backup) {
+                if (!ui.busy) ui.openWizard()
+            }
+            ClearRow(ui)
+        }
+        MessageLine(ui)
+        ConfirmPrompt(ui)
+        return
+    }
     if (!st.configured) {
         // 没加入但留有配置（向导中途放弃、清除没清完、远端被重置）：也给清除
         val residue = SyncModel.hasResidue(st.hasSecret, ui.saved)
@@ -191,12 +204,6 @@ private fun MainPage(ui: SyncUiState) {
             if (!ui.busy) ui.openWizard()
         }
         NavRow(SyncFlow.MORE.title, MORE_SUMMARY, icon = SettingsIcons.more) { ui.openMore() }
-    }
-    if (ui.saved.kind == SyncModel.BackendKind.UNKNOWN) {
-        // 本机不认识这种存储：只能更新版本、重新配置或清除，其余区块都用不了
-        Card(modifier = Modifier.fillMaxWidth()) { NavRow("需要更新版本", SyncModel.UNKNOWN_BACKEND_HINT, highlight = true) }
-        MessageLine(ui)
-        return
     }
 
     // ── 状态 ──
@@ -350,11 +357,8 @@ private fun MoreFlow(ui: SyncUiState) {
         NavRow(SyncFlow.LINK_IMPORT.title, "换成另一台设备的存储与同步密钥", icon = SettingsIcons.import) {
             if (!ui.busy) ui.openLinkImport()
         }
-        // 未知存储类型导不出本机认识的配置文本
-        if (ui.saved.kind != SyncModel.BackendKind.UNKNOWN) {
-            NavRow(SyncFlow.LINK_EXPORT.title, "其他设备导入后即可加入同步", icon = SettingsIcons.export) {
-                if (!ui.busy) ui.openLinkExport()
-            }
+        NavRow(SyncFlow.LINK_EXPORT.title, "其他设备导入后即可加入同步", icon = SettingsIcons.export) {
+            if (!ui.busy) ui.openLinkExport()
         }
         ClearRow(ui)
     }
@@ -448,7 +452,7 @@ private fun WizardFlow(ui: SyncUiState) {
         Body {
             when (step) {
                 WizStep.STORAGE -> {
-                    Head("连接存储$n", "同步数据加密后存放在你自己的 WebDAV 或 S3 兼容存储里。")
+                    Head("连接存储$n", "同步数据在本机加密后，存放到你选的存储里。")
                 }
                 WizStep.TEST -> {
                     Head("测试连接$n", "保存存储设置，并检查能否连上、存储里有没有同步数据。")

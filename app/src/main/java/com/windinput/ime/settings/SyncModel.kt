@@ -59,7 +59,11 @@ internal object SyncModel {
 
     /** 命令失败的文案与是否只是提示（「正在同步，请稍后再试」不算故障） */
     fun failureText(label: String, e: String): Pair<String, Boolean> =
-        if (BUSY_MSG in e || e.trim() == LINK_IMPORT_BUSY || e.trim() == CLEAR_BUSY) e.trim() to true else "${label}失败：$e" to false
+        when {
+            BUSY_MSG in e || e.trim() == LINK_IMPORT_BUSY || e.trim() == CLEAR_BUSY -> e.trim() to true
+            e.trim() == BACKEND_UNKNOWN -> e.trim() to false
+            else -> "${label}失败：$e" to false
+        }
 
     /** 导入配置文本进行中，核心拒绝改配置的回绝（wind_sync_ipc::LINK_IMPORT_BUSY，整串比对；对照测试见 sync_link_consts.rs） */
     const val LINK_IMPORT_BUSY = "正在导入配置文本，请稍后"
@@ -307,15 +311,15 @@ internal object SyncModel {
      * 本机不认识它的参数，只读，只能重新配置或清除。
      */
     enum class BackendKind(val type: String, val label: String, val desc: String) {
-        WEBDAV("webdav", "WebDAV", "坚果云、Nextcloud、群晖等支持 WebDAV 的网盘或自建服务"),
-        S3("s3", "S3 兼容存储", "Cloudflare R2、MinIO 及各家对象存储"),
+        WEBDAV("webdav", "WebDAV", "坚果云、群晖、Nextcloud 等网盘或自建服务"),
+        S3("s3", "S3 兼容存储", "Cloudflare R2、阿里云 OSS、腾讯云 COS、MinIO 等对象存储"),
         UNKNOWN("", "未知存储类型", UNKNOWN_BACKEND_TEXT);
 
         companion object {
             /** 向导里可选的类型，按显示顺序 */
             val selectable: List<BackendKind> = listOf(WEBDAV, S3)
 
-            /** 设置或配置文本里的 `type`；不认识的非空值算 [UNKNOWN]，缺省按 WebDAV */
+            /** 设置或配置文本里的 `type`；核心读不懂的类型报成 `unknown`，其余不认识的同样算 [UNKNOWN]；缺失按未设置的 WebDAV */
             fun of(type: String): BackendKind = when (type) {
                 "", WEBDAV.type -> WEBDAV
                 S3.type -> S3
@@ -328,7 +332,10 @@ internal object SyncModel {
     const val UNKNOWN_BACKEND_TEXT = "未知存储类型（需要更新版本）"
 
     /** 未知存储类型时主页面的说明 */
-    const val UNKNOWN_BACKEND_HINT = "这个存储类型来自更新版本的清风输入法，本机无法同步。请升级本机，或重新配置、清除同步配置"
+    const val UNKNOWN_BACKEND_HINT = "此版本不认识已保存的存储类型，可升级，或重新配置、清除"
+
+    /** 未知存储类型时核心拒绝只改设置的回绝（wind_sync_ipc::BACKEND_UNKNOWN，整串比对、原文显示） */
+    const val BACKEND_UNKNOWN = "这种存储类型需要更新版本的清风输入法，请升级，或重新配置存储"
 
     data class Form(
         val enabled: Boolean = false,
@@ -376,7 +383,8 @@ internal object SyncModel {
             // 旧版安卓页写过的范围开关，核心已不认
             s.remove("scope")
             if (kind == BackendKind.UNKNOWN) {
-                // 只读：原样留着读到的后端
+                // 只读：写回 unknown，核心会拒绝（BACKEND_UNKNOWN），不会落成空白 WebDAV
+                s.put("backend", JSONObject().put("type", "unknown"))
             } else if (enabled || !backendBlank) {
                 s.put(
                     "backend",
@@ -688,7 +696,9 @@ internal object SyncModel {
 
     /** 第 2 步：存设置（启用）→ 存密码 → 测试连接 → 读状态（看是否待确认身份） */
     fun wizardTestSteps(form: Form, secret: String): List<Step> {
-        val cmds = listOfNotNull(secretArgs(secret)?.let { Step.Command("set_secret", it) }) + Step.Command("test_connection")
+        // 未知存储类型不发机密：本机不知道它要什么凭据
+        val sec = if (form.kind == BackendKind.UNKNOWN) null else secretArgs(secret)
+        val cmds = listOfNotNull(sec?.let { Step.Command("set_secret", it) }) + Step.Command("test_connection")
         return saveSteps(form.copy(enabled = true), cmds) + Step.ReadStatus
     }
 

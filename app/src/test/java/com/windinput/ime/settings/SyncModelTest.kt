@@ -106,16 +106,24 @@ class SyncModelTest {
 
     @Test
     fun unknownBackendIsReadOnlyAndKeptOnWrite() {
-        val json = """{"settings":{"enabled":true,"backend":{"type":"official","token_ref":"x"},"interval_min":20}}"""
+        val json = """{"settings":{"enabled":false,"backend":{"type":"unknown"},"interval_min":20},"has_secret":true}"""
         val f = SyncModel.parseForm(json)
         assertEquals(BackendKind.UNKNOWN, f.kind)
+        // 核心以外的写法（如直接读到 official）同样算未知，不能落成空白 WebDAV
+        assertEquals(BackendKind.UNKNOWN, SyncModel.parseForm("""{"settings":{"backend":{"type":"official"}}}""").kind)
+        assertTrue(SyncModel.hasResidue(false, f))
+        // 未知类型不发机密
+        val steps = SyncModel.wizardTestSteps(f, "pw")
+        assertFalse(steps.any { it is Step.Command && it.op == "set_secret" })
+        // 核心拒绝只改设置的回绝原文显示
+        assertEquals(SyncModel.BACKEND_UNKNOWN to false, SyncModel.failureText("保存同步间隔", SyncModel.BACKEND_UNKNOWN))
         assertFalse(f.backendBlank)
         assertEquals(SyncModel.UNKNOWN_BACKEND_TEXT, SyncModel.storageBrief(f))
         assertEquals(SyncModel.UNKNOWN_BACKEND_TEXT, SyncModel.storageSummary(f))
-        // 改别的设置时后端原样写回
-        val b = JSONObject(f.copy(enabled = false, intervalMin = 30).toSettingsJson()).getJSONObject("backend")
-        assertEquals("official", b.getString("type"))
-        assertEquals("x", b.getString("token_ref"))
+        // 改别的设置时后端写 unknown（核心会拒绝），不落成 WebDAV
+        val b = JSONObject(f.copy(intervalMin = 30).toSettingsJson()).getJSONObject("backend")
+        assertEquals("unknown", b.getString("type"))
+        assertEquals(1, b.length())
         // 向导从空的 WebDAV 开始，算换了位置，要填密码
         val w = SyncModel.wizardForm(f)
         assertEquals(BackendKind.WEBDAV, w.kind)
