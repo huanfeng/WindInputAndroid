@@ -64,6 +64,9 @@ import uniffi.wind_android.SyncException
 /** 状态刷新间隔：同步线程在后台推进，页面开着时轮询一次状态快照（很轻） */
 private const val POLL_MS = 2000L
 
+/** 清除结果未知后连设置一起轮询的次数（约 1 分钟） */
+private const val CLEAR_POLLS = 30
+
 /**
  * 数据同步页：与电脑版「数据同步」同一套流程与文案（`wind-setting/src/pages/sync/`），纯逻辑在 [SyncModel]。
  *
@@ -86,8 +89,8 @@ internal fun SyncSection() {
         ui.reload()
         while (isActive) {
             delay(POLL_MS)
-            // 首次读取失败（核心还没就绪）时接着重试，别一直停在「读取中…」
-            if (ui.loaded) ui.refreshStatus() else ui.reload()
+            // 首次读取失败（核心还没就绪）时接着重试，别一直停在「读取中…」；清除结果未知时连设置一起读
+            if (ui.loaded && !ui.clearPending()) ui.refreshStatus() else ui.reload()
         }
     }
     BackHandler(enabled = ui.flow != null) { ui.closeFlow() }
@@ -121,15 +124,23 @@ private fun MainPage(ui: SyncUiState) {
         return
     }
     if (!st.configured) {
+        // 没加入但留有配置（向导中途放弃、清除没清完、远端被重置）：也给清除
+        val residue = SyncModel.hasResidue(st.hasSecret, ui.saved)
         Card(modifier = Modifier.fillMaxWidth()) {
-            NavRow("开始配置…", SyncModel.INTRO, icon = SettingsIcons.backup) {
+            NavRow("开始配置…", if (residue) SyncModel.residueText(ui.saved) else SyncModel.INTRO, icon = SettingsIcons.backup) {
                 if (!ui.busy) ui.openWizard()
             }
             NavRow("从配置文本导入…", "粘贴另一台设备复制的配置文本，存储与同步密钥一次填好", icon = SettingsIcons.import) {
                 if (!ui.busy) ui.openLinkImport()
             }
+            if (residue) {
+                DangerRow("清除同步配置…", "本机回到未配置；不动词库与远端数据") {
+                    if (!ui.busy) ui.confirmKey = CONFIRM_CLEAR
+                }
+            }
         }
         MessageLine(ui)
+        ConfirmPrompt(ui)
         return
     }
 
@@ -1004,6 +1015,14 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         if (!busy) applyForm(SyncModel.parseForm(got.first))
         applyStatus(SyncModel.parseStatus(got.second))
         loaded = true
+        if (clearPolls > 0 && !busy) {
+            clearPolls--
+            if (!status.configured && !SyncModel.hasResidue(status.hasSecret, saved)) {
+                clearPolls = 0
+                afterClear()
+                showMessage("已清除同步配置")
+            }
+        }
     }
 
     suspend fun refreshStatus() {
@@ -1379,15 +1398,31 @@ private class SyncUiState(private val context: Context, private val scope: Corou
         run(SyncModel.clearConfigSteps()) { r ->
             when (r) {
                 is StepsResult.Ok -> {
-                    devices = emptyList()
-                    devicesErr = ""
-                    devicesLoaded = false
-                    status = SyncModel.Status(installed = status.installed)
+                    afterClear()
                     showMessage("已清除同步配置")
                 }
-                is StepsResult.Failed -> failed("清除同步配置", r.error)
+                is StepsResult.Failed -> {
+                    val (t, notice) = SyncModel.clearFailure(r.error)
+                    showMessage(t, error = !notice)
+                    // 结果未知：之后的轮询连设置一起读，清完了就回到未配置
+                    if (r.error.trim() == SyncModel.CLEAR_UNKNOWN) clearPolls = CLEAR_POLLS
+                }
             }
         }
+    }
+
+    /** 清除结果未知后还要连设置一起轮询的次数 */
+    private var clearPolls = 0
+
+    fun clearPending(): Boolean = clearPolls > 0
+
+    /** 本地先回到未配置，不等刷新：期间点「开始配置…」不会预填旧存储、也不会因旧的 has_secret 免填密码 */
+    private fun afterClear() {
+        devices = emptyList()
+        devicesErr = ""
+        devicesLoaded = false
+        status = SyncModel.Status(installed = status.installed)
+        applyForm(Form())
     }
 
     // ── 从配置文本导入 ──

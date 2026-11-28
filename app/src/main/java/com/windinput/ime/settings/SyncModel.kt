@@ -404,17 +404,28 @@ internal object SyncModel {
     /** 存储地址的规范写法（同核心 normalize_url）：去首尾空白与末尾的 `/` */
     fun normalizeUrl(url: String): String = url.trim().trimEnd('/')
 
-    /** 存储位置（后端类型与定位字段）是否变了。核心在位置变化时会清掉已存的密码；旧位置全空不算，地址末尾的 `/` 不算 */
-    fun backendLocationChanged(old: Form, new: Form): Boolean {
-        if (old.backendBlank) return false
-        if (old.s3 != new.s3) return true
-        val s3Key = { f: Form -> listOf(normalizeUrl(f.s3Endpoint), f.s3Region.trim(), f.s3Bucket.trim(), f.s3Prefix.trim(), f.s3AccessKeyId.trim()) }
-        return if (new.s3) {
-            s3Key(old) != s3Key(new)
+    /**
+     * 存储位置是否变了，与核心 runner.rs 的 backend_fingerprint 同一规则：比类型、地址（去末尾 `/`）与账号
+     * （WebDAV 用户名；S3 桶与 Access Key ID），区域、前缀、寻址方式不算。核心在位置变化时会清掉已存的密码；旧位置全空不算
+     */
+    fun backendLocationChanged(old: Form, new: Form): Boolean = !old.backendBlank && backendFingerprint(old) != backendFingerprint(new)
+
+    private fun backendFingerprint(f: Form): List<String> =
+        if (f.s3) {
+            listOf("s3", normalizeUrl(f.s3Endpoint), f.s3Bucket.trim(), f.s3AccessKeyId.trim())
         } else {
-            normalizeUrl(old.wdUrl) != normalizeUrl(new.wdUrl) || old.wdUser.trim() != new.wdUser.trim()
+            listOf("webdav", normalizeUrl(f.wdUrl), f.wdUser.trim())
         }
-    }
+
+    /**
+     * 本机留有可清除的同步配置：机密或已存的存储设置。不看设备号：手机端核心在从未配置时也会按型号派生设备号
+     * （wind-mobile 的 same_model_phones_get_readable_ids 加入前就断言了它）
+     */
+    fun hasResidue(hasSecret: Boolean, saved: Form): Boolean = hasSecret || !saved.backendBlank
+
+    /** 未加入但留有配置时，向导区首行的说明 */
+    fun residueText(saved: Form): String =
+        if (saved.backendBlank) "本机留有部分同步配置，可重新配置或清除" else "${storageBrief(saved)} · 未加入同步"
 
     /** 向导里改了存储位置时，密码框下的提示 */
     const val RELOCATED_HINT = "已更换存储位置，需重新填写密码"
@@ -585,6 +596,13 @@ internal object SyncModel {
 
     /** 清除同步配置：本机回到未配置，不动词库、学习数据与远端 */
     fun clearConfigSteps(): List<Step> = listOf(Step.Command("clear_config", JSONObject().put("confirm", true).toString()))
+
+    /** 清除超时：核心仍在清除，结果未知（wind_sync_ipc::CLEAR_UNKNOWN，整串比对） */
+    const val CLEAR_UNKNOWN = "清除仍在进行，结果未知，请稍后刷新同步状态"
+
+    /** 清除失败的文案与是否只是提示：结果未知、正忙不算失败 */
+    fun clearFailure(e: String): Pair<String, Boolean> =
+        if (e.trim() == CLEAR_UNKNOWN) CLEAR_UNKNOWN to true else failureText("清除同步配置", e)
 
     const val CLEAR_WHAT = "将清除本机的同步设置、存储密码、同步密钥、设备号与同步状态，恢复到未配置。"
     const val CLEAR_KEEP = "本机词库与学习数据、远端存储里的数据都不会动；之后可重新配置或从配置文本导入。"

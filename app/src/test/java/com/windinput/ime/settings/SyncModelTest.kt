@@ -171,6 +171,10 @@ class SyncModelTest {
         val s3 = Form(s3 = true, s3Endpoint = "https://h:9000", s3Bucket = "b", s3AccessKeyId = "k")
         assertFalse(SyncModel.backendLocationChanged(s3, s3.copy(s3Endpoint = "https://h:9000//")))
         assertTrue(SyncModel.backendLocationChanged(s3, s3.copy(s3Bucket = "c")))
+        assertTrue(SyncModel.backendLocationChanged(s3, s3.copy(s3AccessKeyId = "k2")))
+        // 与核心指纹一致：区域、前缀、寻址方式不算换位置
+        assertFalse(SyncModel.backendLocationChanged(s3, s3.copy(s3Region = "auto", s3Prefix = "p", s3PathStyle = true)))
+        assertTrue(SyncModel.backendLocationChanged(webdav, webdav.copy(wdUser = "v")))
         // 切换后端类型也算换位置
         assertTrue(SyncModel.backendLocationChanged(webdav, webdav.copy(s3 = true, s3Endpoint = "https://s3")))
     }
@@ -202,6 +206,22 @@ class SyncModelTest {
         assertTrue(args(steps[0]).getBoolean("confirm"))
         // 正在清除时其他命令被拒：只是提示
         assertEquals("正在清除同步配置，请稍后" to true, SyncModel.failureText("立即同步", "正在清除同步配置，请稍后"))
+    }
+
+    @Test
+    fun clearUnknownIsNoticeOthersCarryLabel() {
+        assertEquals(SyncModel.CLEAR_UNKNOWN to true, SyncModel.clearFailure(" 清除仍在进行，结果未知，请稍后刷新同步状态 "))
+        assertEquals("正在同步，请稍后再试" to true, SyncModel.clearFailure("正在同步，请稍后再试"))
+        assertEquals("清除同步配置失败：删不掉" to false, SyncModel.clearFailure("删不掉"))
+    }
+
+    @Test
+    fun residueIsSecretOrSavedBackendNotDeviceId() {
+        assertFalse(SyncModel.hasResidue(false, Form()))
+        assertTrue(SyncModel.hasResidue(true, Form()))
+        assertTrue(SyncModel.hasResidue(false, webdav))
+        assertEquals("WebDAV · dav.example.com · 未加入同步", SyncModel.residueText(webdav))
+        assertEquals("本机留有部分同步配置，可重新配置或清除", SyncModel.residueText(Form()))
     }
 
     @Test
