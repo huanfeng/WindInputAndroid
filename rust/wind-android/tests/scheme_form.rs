@@ -30,12 +30,6 @@ fn scheme_form_roundtrip_on_bundled_data() {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let root = std::env::temp_dir().join("wind-android-test-scheme-form");
     let _ = std::fs::remove_dir_all(&root);
-    let conf = std::env::temp_dir().join("wind-android-test-scheme-form-datadir.conf");
-    let user = root.join("user");
-    std::fs::create_dir_all(&user).unwrap();
-    std::fs::write(&conf, user.to_string_lossy().as_bytes()).unwrap();
-    // SAFETY: 本测试进程内只有这一条测试，且持锁
-    unsafe { std::env::set_var("WIND_DATADIR_CONF", &conf) };
 
     let core = WindCore::new(
         assets().to_string_lossy().into_owned(),

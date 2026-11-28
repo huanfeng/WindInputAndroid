@@ -25,7 +25,7 @@ impl UiEventListener for Nop {
     fn on_toast(&self, _t: String) {}
 }
 
-/// WindCore 用进程级环境变量定位用户层，同一进程内的测试要串行。
+/// WindCore 注入的用户目录是进程级的，同一进程内的测试要串行。
 static LOCK: Mutex<()> = Mutex::new(());
 
 fn manifest() -> PathBuf {
@@ -51,14 +51,6 @@ fn sample98() -> Option<PathBuf> {
 }
 
 fn import98(src: &std::path::Path) -> Arc<WindCore> {
-    let layer = std::env::temp_dir().join("wind-android-append-userlayer");
-    let _ = std::fs::create_dir_all(&layer);
-    let conf = std::env::temp_dir().join("wind-android-append-datadir.conf");
-    std::fs::write(&conf, layer.to_string_lossy().as_bytes()).unwrap();
-    let _ = std::fs::remove_file(layer.join("config.toml"));
-    // SAFETY: 调用方持 LOCK
-    unsafe { std::env::set_var("WIND_DATADIR_CONF", &conf) };
-
     let root = std::env::temp_dir().join("wind-android-append-root");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();

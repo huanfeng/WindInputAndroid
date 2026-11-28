@@ -69,12 +69,8 @@ fn setup(tag: &str) -> Option<(Arc<WindCore>, Arc<Recorder>)> {
     Some((core, rec))
 }
 
-/// 进程级 XDG 环境变量的互斥。
-///
-/// `WindCore::new` 用 **进程级环境变量**（XDG_*）指定用户目录——那是骨架期的妥协，
-/// 本就有 TODO。并行构造时后一个 `set_var` 会盖掉前一个，于是「持久化到用户配置」
-/// 的测试（如模式开关）会写到别的测试的目录里，随调度随机失败。
-/// 上游支持显式目录注入后可去掉本锁。
+/// 用户目录注入的互斥：`WindCore::new` 经 `Config::set_dir_override` 注入的目录是进程级的，
+/// 并行构造时后一个会盖掉前一个，「持久化到用户配置」的测试会写到别的测试的目录里。
 static SETUP_LOCK: Mutex<()> = Mutex::new(());
 
 fn env_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -90,7 +86,7 @@ fn setup_no_focus(tag: &str) -> Option<(Arc<WindCore>, Arc<Recorder>)> {
 /// **持锁到测试结束**的构造：凡是会写用户配置的测试都必须用它。
 ///
 /// 只在构造期持锁是不够的：`Config::set_user_string`（方案选择、模式开关都会调）
-/// 写的是**当前进程** `XDG_CONFIG_HOME` 指向的目录，而那个值已经被后一个并行测试的
+/// 写的是**当前进程**注入的用户目录（`Config::set_dir_override`），而那个值已经被后一个并行测试的
 /// 构造改掉了。实测症状：本文件的「重建后仍是上次选的方案」读到的是隔壁测试选的
 /// `shuangpin`——看起来像持久化坏了，实际是写串了目录。
 ///
@@ -108,44 +104,14 @@ fn setup_exclusive(
     Some((core, rec, guard))
 }
 
-/// **把用户配置层钉到 temp**，整个测试二进制共用一份。
-///
-/// `WindCore::new` 里那套 XDG 环境变量挂载**只在类 unix 上生效**；测试跑在 Windows
-/// 宿主上，`dirs::config_dir()` 根本不看 XDG，于是 `Config::set_user_string`
-/// （方案选择、模式开关都会调）写的是开发者本机真实的
-/// `%APPDATA%\WindInput\config.toml`。后果有两层，第二层更严重：
-/// - 测试之间共用同一份用户配置，互相污染（实测：拼音测试写下的 `schema.active`
-///   让隔壁测试的编码栏变成 `a'a`，而那条测试与拼音毫无关系）；
-/// - 跑一次测试就把开发者自己桌面输入法的活跃方案改掉了。
-///
-/// `WIND_DATADIR_CONF` 指向一个 `datadir.conf`，其内容即用户数据目录绝对路径。
-/// 该值在 wind-config 里由 `OnceLock` 缓存，故**必须在任何 Config 调用之前**设好——
-/// 所有测试都经 [`build_core`] 进来，这里是唯一的入口。
-fn isolated_user_layer() -> &'static std::path::PathBuf {
-    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    DIR.get_or_init(|| {
-        let dir = std::env::temp_dir().join("wind-android-test-userlayer");
-        let _ = std::fs::create_dir_all(&dir);
-        let conf = std::env::temp_dir().join("wind-android-test-datadir.conf");
-        let _ = std::fs::write(&conf, dir.to_string_lossy().as_bytes());
-        // SAFETY: 调用方持 SETUP_LOCK，且本闭包全进程只跑一次
-        unsafe { std::env::set_var("WIND_DATADIR_CONF", &conf) };
-        dir
-    })
-}
-
 /// 构造内核，**不加锁**（调用方负责持锁）。
 ///
-/// `fresh=true` 先删掉共享用户层的 `config.toml`，让每个测试从出厂默认（五笔）起步。
+/// `fresh=true` 先清空本测试的用户目录，从出厂默认（五笔）起步。
 /// 只有「重建后仍是上次选的方案」那条要 `false`，它正是要复用上一次的落盘。
 fn build_core(tag: &str, fresh: bool) -> Option<(Arc<WindCore>, Arc<Recorder>)> {
     if !has_schemas() {
         eprintln!("跳过：缺少 build_dev/data 方案");
         return None;
-    }
-    let user_layer = isolated_user_layer();
-    if fresh {
-        let _ = std::fs::remove_file(user_layer.join("config.toml"));
     }
     let rec = Arc::new(Recorder::default());
     let user_root = std::env::temp_dir().join(format!("wind-android-test-{tag}"));
@@ -603,7 +569,7 @@ fn shuangpin_and_mixed_schemas_are_selectable() {
 fn active_schema_survives_reconstruction() {
     use wind_android::EngineCommand;
     let tag = "active_schema_survives_reconstruction";
-    // 两次构造之间必须一直持锁：中途放手会让别的测试改掉 XDG_CONFIG_HOME，
+    // 两次构造之间必须一直持锁：中途放手会让别的测试改掉注入的用户目录，
     // 第二个核心就从别人的用户目录里读方案（实测读到过隔壁的 shuangpin）。
     let _env = env_lock();
     let Some((core, _rec)) = build_core(tag, true) else {
@@ -1132,7 +1098,7 @@ fn schema_dict_toggle_roundtrips() {
 
 /// 单个方案的设置：FFI 投影接通（分组 / 形态 / 值 / 覆盖态），写、恢复、全部恢复、拒绝非法写。
 ///
-/// 用 `stroke`（笔画码表）：本文件别的测试不碰它，共享用户层上写它的覆盖不会串到别处。
+/// 用 `stroke`（笔画码表）：本文件别的测试不碰它，写它的覆盖不会串到别处。
 /// 覆盖合并、显隐、打字生效的细节在主仓 `wind-mobile` 的 `schema_settings` 用例里验。
 /// 写口末尾会重载配置，整段放进 8MB 栈的线程（理由见 [`reload_config`]）。
 #[test]
@@ -1721,17 +1687,17 @@ fn auto_pair_quotes_and_brackets_put_cursor_between() {
         eprintln!("跳过：缺少 build_dev/data 方案");
         return;
     }
-    // 出厂值写进用户层（与 app/src/main/assets/data/config.toml 的 [input.auto_pair] 一致），再构造核心
-    let user_layer = isolated_user_layer();
+    // 出厂值写进注入给核心的用户目录（与 app/src/main/assets/data/config.toml 的 [input.auto_pair] 一致），再构造核心
+    let user_root = std::env::temp_dir().join("wind-android-test-auto_pair_quotes");
+    let _ = std::fs::remove_dir_all(&user_root);
+    std::fs::create_dir_all(&user_root).unwrap();
     std::fs::write(
-        user_layer.join("config.toml"),
+        user_root.join("config.toml"),
         "[input.auto_pair]\nchinese = true\nenglish = true\n\
          chinese_pairs = [\"“”\", \"‘’\", \"（）\", \"【】\", \"《》\"]\n\
          english_pairs = [\"()\", \"[]\", \"{}\"]\n",
     )
     .unwrap();
-    let user_root = std::env::temp_dir().join("wind-android-test-auto_pair_quotes");
-    let _ = std::fs::remove_dir_all(&user_root);
     let rec = Arc::new(Recorder::default());
     let core = WindCore::new(
         data_dir().to_string_lossy().into_owned(),
