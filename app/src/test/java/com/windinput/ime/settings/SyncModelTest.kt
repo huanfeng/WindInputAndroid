@@ -1,5 +1,6 @@
 package com.windinput.ime.settings
 
+import com.windinput.ime.settings.SyncModel.BackendKind
 import com.windinput.ime.settings.SyncModel.Device
 import com.windinput.ime.settings.SyncModel.ErrorKind
 import com.windinput.ime.settings.SyncModel.Form
@@ -104,6 +105,53 @@ class SyncModelTest {
     }
 
     @Test
+    fun unknownBackendIsReadOnlyAndKeptOnWrite() {
+        val json = """{"settings":{"enabled":false,"backend":{"type":"unknown"},"interval_min":20},"has_secret":true}"""
+        val f = SyncModel.parseForm(json)
+        assertEquals(BackendKind.UNKNOWN, f.kind)
+        // 核心以外的写法（如直接读到 official）同样算未知，不能落成空白 WebDAV
+        assertEquals(BackendKind.UNKNOWN, SyncModel.parseForm("""{"settings":{"backend":{"type":"official"}}}""").kind)
+        assertTrue(SyncModel.hasResidue(false, f))
+        // 未知类型不发机密
+        val steps = SyncModel.wizardTestSteps(f, "pw")
+        assertFalse(steps.any { it is Step.Command && it.op == "set_secret" })
+        // 核心拒绝只改设置的回绝原文显示
+        assertEquals(SyncModel.BACKEND_UNKNOWN to false, SyncModel.failureText("保存同步间隔", SyncModel.BACKEND_UNKNOWN))
+        assertFalse(f.backendBlank)
+        assertEquals(SyncModel.UNKNOWN_BACKEND_TEXT, SyncModel.storageBrief(f))
+        assertEquals(SyncModel.UNKNOWN_BACKEND_TEXT, SyncModel.storageSummary(f))
+        // 改别的设置时后端写 unknown（核心会拒绝），不落成 WebDAV
+        val b = JSONObject(f.copy(intervalMin = 30).toSettingsJson()).getJSONObject("backend")
+        assertEquals("unknown", b.getString("type"))
+        assertEquals(1, b.length())
+        // 向导从空的 WebDAV 开始，算换了位置，要填密码
+        val w = SyncModel.wizardForm(f)
+        assertEquals(BackendKind.WEBDAV, w.kind)
+        assertTrue(w.backendBlank)
+        val filled = w.copy(wdUrl = "https://dav", wdUser = "u")
+        assertTrue(SyncModel.backendLocationChanged(f, filled))
+        assertEquals("请填写密码", SyncModel.checkWizardStorage(f, filled, true, ""))
+    }
+
+    @Test
+    fun unknownBackendOverridesStaleJoinedStatus() {
+        val unknown = SyncModel.parseForm("""{"settings":{"backend":{"type":"unknown"}}}""")
+        // 降级后快照里还留着 joined=true：仍走只读态
+        assertEquals(SyncModel.PageMode.UNKNOWN_BACKEND, SyncModel.pageMode(configured = true, saved = unknown))
+        assertEquals(SyncModel.PageMode.UNKNOWN_BACKEND, SyncModel.pageMode(configured = false, saved = unknown))
+        assertEquals(SyncModel.PageMode.CONFIGURED, SyncModel.pageMode(true, webdav))
+        assertEquals(SyncModel.PageMode.SETUP, SyncModel.pageMode(false, webdav))
+    }
+
+    @Test
+    fun backendKindFromType() {
+        assertEquals(BackendKind.WEBDAV, BackendKind.of("webdav"))
+        assertEquals(BackendKind.S3, BackendKind.of("s3"))
+        assertEquals(BackendKind.UNKNOWN, BackendKind.of("unknown"))
+        assertEquals(listOf(BackendKind.WEBDAV, BackendKind.S3), BackendKind.selectable)
+    }
+
+    @Test
     fun settingsDefaultsAndDropsLegacyScope() {
         val f = SyncModel.parseForm("""{"settings":{"enabled":false,"scope":{"config":true}}}""")
         assertEquals(15, f.intervalMin)
@@ -161,14 +209,14 @@ class SyncModelTest {
     fun storageBriefShowsTypeHostAndBucket() {
         assertEquals("WebDAV · dav.example.com", SyncModel.storageBrief(webdav))
         assertEquals("WebDAV · h:8080", SyncModel.storageBrief(Form(wdUrl = "https://me@h:8080/dav/?x", wdUser = "u")))
-        assertEquals("S3 · s3.example.com · b", SyncModel.storageBrief(Form(s3 = true, s3Endpoint = "https://s3.example.com/", s3Bucket = " b ")))
+        assertEquals("S3 · s3.example.com · b", SyncModel.storageBrief(Form(kind = BackendKind.S3, s3Endpoint = "https://s3.example.com/", s3Bucket = " b ")))
         assertEquals("未设置", SyncModel.storageBrief(Form()))
     }
 
     @Test
     fun trailingSlashIsSameLocation() {
         assertFalse(SyncModel.backendLocationChanged(webdav, webdav.copy(wdUrl = "https://dav.example.com/w/")))
-        val s3 = Form(s3 = true, s3Endpoint = "https://h:9000", s3Bucket = "b", s3AccessKeyId = "k")
+        val s3 = Form(kind = BackendKind.S3, s3Endpoint = "https://h:9000", s3Bucket = "b", s3AccessKeyId = "k")
         assertFalse(SyncModel.backendLocationChanged(s3, s3.copy(s3Endpoint = "https://h:9000//")))
         assertTrue(SyncModel.backendLocationChanged(s3, s3.copy(s3Bucket = "c")))
         assertTrue(SyncModel.backendLocationChanged(s3, s3.copy(s3AccessKeyId = "k2")))
@@ -176,7 +224,7 @@ class SyncModelTest {
         assertFalse(SyncModel.backendLocationChanged(s3, s3.copy(s3Region = "auto", s3Prefix = "p", s3PathStyle = true)))
         assertTrue(SyncModel.backendLocationChanged(webdav, webdav.copy(wdUser = "v")))
         // 切换后端类型也算换位置
-        assertTrue(SyncModel.backendLocationChanged(webdav, webdav.copy(s3 = true, s3Endpoint = "https://s3")))
+        assertTrue(SyncModel.backendLocationChanged(webdav, webdav.copy(kind = BackendKind.S3, s3Endpoint = "https://s3")))
     }
 
     @Test
@@ -298,7 +346,7 @@ class SyncModelTest {
     fun wizardStorageCheck() {
         assertEquals("请填写存储地址", SyncModel.checkWizardStorage(Form(), Form(), false, ""))
         assertEquals("请填写密码", SyncModel.checkWizardStorage(Form(), webdav, false, ""))
-        assertEquals("请填写 Secret", SyncModel.checkWizardStorage(Form(), Form(s3 = true, s3Endpoint = "https://s3"), false, ""))
+        assertEquals("请填写 Secret", SyncModel.checkWizardStorage(Form(), Form(kind = BackendKind.S3, s3Endpoint = "https://s3"), false, ""))
         // 已有存储参数、位置没变：可留空用已存密码
         assertNull(SyncModel.checkWizardStorage(webdav, webdav, false, ""))
         assertNull(SyncModel.checkWizardStorage(Form(), webdav, false, "pw"))
@@ -754,11 +802,16 @@ class SyncModelTest {
         )
         assertTrue(SyncModel.parseInspect("""{"encrypted":false,"error_code":"too_new","error":"x"}""") is SyncModel.LinkInspect.Bad)
         assertTrue(SyncModel.parseInspect("坏的") is SyncModel.LinkInspect.Bad)
+        // 核心没报 too_new 的未知类型也按版本过新提示
+        assertEquals(
+            SyncModel.LinkInspect.Bad(SyncModel.LINK_ERR_TOO_NEW),
+            SyncModel.parseInspect("""{"encrypted":false,"backend":{"type":"official"}}"""),
+        )
 
         val dav = SyncModel.parseInspect(
             """{"encrypted":true,"backend":{"type":"webdav","url":"https://dav.example.com/d/","user":"u1"},"skip_cert_verify":true}""",
         ) as SyncModel.LinkInspect.Ok
-        assertEquals(SyncModel.LinkInspect.Ok(true, false, "https://dav.example.com/d/", "u1", true), dav)
+        assertEquals(SyncModel.LinkInspect.Ok(true, BackendKind.WEBDAV, "https://dav.example.com/d/", "u1", true), dav)
         val s3 = SyncModel.parseInspect(
             """{"encrypted":false,"backend":{"type":"s3","endpoint":"https://s3.x","region":"","bucket":"b","prefix":"p","access_key_id":"AK","path_style":false},"skip_cert_verify":false}""",
         ) as SyncModel.LinkInspect.Ok
@@ -768,7 +821,7 @@ class SyncModelTest {
 
     @Test
     fun importConfirmShowsStorageAndWarnsWhenReplacing() {
-        val p = SyncModel.LinkInspect.Ok(true, false, "https://dav.example.com/d/", "u1", true)
+        val p = SyncModel.LinkInspect.Ok(true, BackendKind.WEBDAV, "https://dav.example.com/d/", "u1", true)
         val fresh = SyncModel.importConfirmText(p, configured = false)
         assertTrue("https://dav.example.com/d/" in fresh && "u1" in fresh && "跳过证书验证" in fresh)
         assertTrue(SyncModel.LINK_TRUST_WARN in fresh)

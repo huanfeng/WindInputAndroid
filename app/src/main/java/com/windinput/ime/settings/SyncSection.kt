@@ -167,7 +167,21 @@ private fun MainPage(ui: SyncUiState) {
         MessageLine(ui)
         return
     }
-    if (!st.configured) {
+    val mode = SyncModel.pageMode(st.configured, ui.saved)
+    if (mode == SyncModel.PageMode.UNKNOWN_BACKEND) {
+        // 已保存的是更新版本才有的存储类型（只读）：只能重新配置或清除
+        Card(modifier = Modifier.fillMaxWidth()) {
+            NavRow("需要更新版本", SyncModel.UNKNOWN_BACKEND_HINT, highlight = true)
+            NavRow("重新配置", "改用 WebDAV 或 S3 兼容存储", icon = SettingsIcons.backup) {
+                if (!ui.busy) ui.openWizard()
+            }
+            ClearRow(ui)
+        }
+        MessageLine(ui)
+        ConfirmPrompt(ui)
+        return
+    }
+    if (mode == SyncModel.PageMode.SETUP) {
         // 没加入但留有配置（向导中途放弃、清除没清完、远端被重置）：也给清除
         val residue = SyncModel.hasResidue(st.hasSecret, ui.saved)
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -433,14 +447,13 @@ private fun IntervalDialog(ui: SyncUiState) {
 private fun WizardFlow(ui: SyncUiState) {
     val step = ui.wizStep
     // 先说明这一页是什么：首次配置与重新配置是同一个向导
-    if (step == WizStep.STORAGE) Intro(if (ui.status.configured) WIZARD_LEAD_RECONFIGURE else WIZARD_LEAD_FIRST)
+    if (step == WizStep.STORAGE) Intro(if (ui.mode == SyncModel.PageMode.CONFIGURED) WIZARD_LEAD_RECONFIGURE else WIZARD_LEAD_FIRST)
     val n = step.number?.let { "（$it / 4）" } ?: ""
     Card(modifier = Modifier.fillMaxWidth()) {
         Body {
             when (step) {
                 WizStep.STORAGE -> {
-                    Head("连接存储$n", "同步数据加密后存放在你自己的 WebDAV 或 S3 兼容存储里。")
-                    StorageFields(ui)
+                    Head("连接存储$n", "同步数据在本机加密后，存放到你选的存储里。")
                 }
                 WizStep.TEST -> {
                     Head("测试连接$n", "保存存储设置，并检查能否连上、存储里有没有同步数据。")
@@ -475,6 +488,10 @@ private fun WizardFlow(ui: SyncUiState) {
                 }
                 WizStep.DONE -> Head("设置完成", ui.wizDone)
             }
+        }
+        if (step == WizStep.STORAGE) {
+            KindChoices(ui)
+            Body { StorageFields(ui) }
         }
         if (step == WizStep.KEY && !ui.wizRemoteInit && ui.newKey.isNotEmpty()) NewKeyBlock(ui)
         if (step == WizStep.IDENTITY) IdentityOptions(ui)
@@ -512,7 +529,7 @@ private fun LinkImportFlow(ui: SyncUiState) {
         Btn("导入", Modifier.weight(1f), enabled = !ui.busy) { ui.inspectLink() }
     }
     ui.linkPreview?.let { p ->
-        val configured = ui.status.configured
+        val configured = ui.mode == SyncModel.PageMode.CONFIGURED
         ConfirmDialog(
             title = "导入这个存储？",
             text = SyncModel.importConfirmText(p, configured),
@@ -959,19 +976,18 @@ private fun NewKeyBlock(ui: SyncUiState) {
     SwitchPreference(checked = ui.keyAck, onCheckedChange = { ui.keyAck = it }, title = SyncModel.KEY_ACK)
 }
 
-/** 向导第 1 步的存储类型与参数。改了已保存的存储位置又没填密码时，密码框下就地提示 */
+/** 向导第 1 步的存储类型：纵向单选，每项一行说明，加类型只需加一项 */
+@Composable
+private fun KindChoices(ui: SyncUiState) {
+    for (k in SyncModel.BackendKind.selectable) {
+        Choice(k.label, k.desc, ui.edit.kind == k) { ui.editStorage(ui.edit.copy(kind = k)) }
+    }
+}
+
+/** 向导第 1 步的存储参数。改了已保存的存储位置又没填密码时，密码框下就地提示 */
 @Composable
 private fun StorageFields(ui: SyncUiState) {
     val f = ui.edit
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("WebDAV" to false, "S3 兼容存储" to true).forEach { (label, s3) ->
-            TextButton(
-                text = if (f.s3 == s3) "✓ $label" else label,
-                modifier = Modifier.weight(1f),
-                onClick = { ui.editStorage(ui.edit.copy(s3 = s3)) },
-            )
-        }
-    }
     val relocated = SyncModel.backendLocationChanged(ui.saved, f)
     val hint = if (relocated) SyncModel.RELOCATED_PLACEHOLDER else SyncModel.secretPlaceholder(ui.status.hasSecret, !ui.saved.backendBlank)
     val relocatedHint = @Composable {
@@ -1049,6 +1065,9 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     var message by mutableStateOf<String?>(null)
     var messageError by mutableStateOf(false)
     val flow: SyncFlow? get() = nav.flow
+
+    /** 主页面形态：未知存储类型压过状态里的 joined */
+    val mode: SyncModel.PageMode get() = SyncModel.pageMode(status.configured, saved)
     /** 读到过一次设置与状态：之前不显示「开始配置…」，免得已配置的用户先看到它闪一下 */
     var loaded by mutableStateOf(false)
     /** 同步间隔对话框开着 */
@@ -1164,7 +1183,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
 
     private fun applyStatus(s: SyncModel.Status) {
         status = s
-        if (s.configured && !devicesLoaded) {
+        if (SyncModel.pageMode(s.configured, saved) == SyncModel.PageMode.CONFIGURED && !devicesLoaded) {
             devicesLoaded = true
             loadDevices()
         }
@@ -1191,7 +1210,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     }
 
     private fun resetStorageForm() {
-        edit = saved
+        edit = SyncModel.wizardForm(saved)
         secret = ""
     }
 
@@ -1218,7 +1237,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     private fun refreshAll() {
         scope.launch {
             runCatching { reload() }
-            if (status.configured) loadDevices()
+            if (mode == SyncModel.PageMode.CONFIGURED) loadDevices()
         }
     }
 
