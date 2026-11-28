@@ -328,6 +328,18 @@ internal object SyncModel {
         }
     }
 
+    /** 同步页主页面的形态 */
+    enum class PageMode { UNKNOWN_BACKEND, SETUP, CONFIGURED }
+
+    /**
+     * 主页面走哪种形态。未知存储类型压过一切：降级后状态快照里可能还留着 joined=true、needs_identity，都不能信
+     */
+    fun pageMode(configured: Boolean, saved: Form): PageMode = when {
+        saved.kind == BackendKind.UNKNOWN -> PageMode.UNKNOWN_BACKEND
+        configured -> PageMode.CONFIGURED
+        else -> PageMode.SETUP
+    }
+
     /** 未知存储类型的摘要 */
     const val UNKNOWN_BACKEND_TEXT = "未知存储类型（需要更新版本）"
 

@@ -134,6 +134,16 @@ class SyncModelTest {
     }
 
     @Test
+    fun unknownBackendOverridesStaleJoinedStatus() {
+        val unknown = SyncModel.parseForm("""{"settings":{"backend":{"type":"unknown"}}}""")
+        // 降级后快照里还留着 joined=true：仍走只读态
+        assertEquals(SyncModel.PageMode.UNKNOWN_BACKEND, SyncModel.pageMode(configured = true, saved = unknown))
+        assertEquals(SyncModel.PageMode.UNKNOWN_BACKEND, SyncModel.pageMode(configured = false, saved = unknown))
+        assertEquals(SyncModel.PageMode.CONFIGURED, SyncModel.pageMode(true, webdav))
+        assertEquals(SyncModel.PageMode.SETUP, SyncModel.pageMode(false, webdav))
+    }
+
+    @Test
     fun backendKindFromType() {
         assertEquals(BackendKind.WEBDAV, BackendKind.of("webdav"))
         assertEquals(BackendKind.S3, BackendKind.of("s3"))
