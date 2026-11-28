@@ -192,6 +192,12 @@ private fun MainPage(ui: SyncUiState) {
         }
         NavRow(SyncFlow.MORE.title, MORE_SUMMARY, icon = SettingsIcons.more) { ui.openMore() }
     }
+    if (ui.saved.kind == SyncModel.BackendKind.UNKNOWN) {
+        // 本机不认识这种存储：只能更新版本、重新配置或清除，其余区块都用不了
+        Card(modifier = Modifier.fillMaxWidth()) { NavRow("需要更新版本", SyncModel.UNKNOWN_BACKEND_HINT, highlight = true) }
+        MessageLine(ui)
+        return
+    }
 
     // ── 状态 ──
     SectionTitle("状态")
@@ -344,8 +350,11 @@ private fun MoreFlow(ui: SyncUiState) {
         NavRow(SyncFlow.LINK_IMPORT.title, "换成另一台设备的存储与同步密钥", icon = SettingsIcons.import) {
             if (!ui.busy) ui.openLinkImport()
         }
-        NavRow(SyncFlow.LINK_EXPORT.title, "其他设备导入后即可加入同步", icon = SettingsIcons.export) {
-            if (!ui.busy) ui.openLinkExport()
+        // 未知存储类型导不出本机认识的配置文本
+        if (ui.saved.kind != SyncModel.BackendKind.UNKNOWN) {
+            NavRow(SyncFlow.LINK_EXPORT.title, "其他设备导入后即可加入同步", icon = SettingsIcons.export) {
+                if (!ui.busy) ui.openLinkExport()
+            }
         }
         ClearRow(ui)
     }
@@ -440,7 +449,6 @@ private fun WizardFlow(ui: SyncUiState) {
             when (step) {
                 WizStep.STORAGE -> {
                     Head("连接存储$n", "同步数据加密后存放在你自己的 WebDAV 或 S3 兼容存储里。")
-                    StorageFields(ui)
                 }
                 WizStep.TEST -> {
                     Head("测试连接$n", "保存存储设置，并检查能否连上、存储里有没有同步数据。")
@@ -475,6 +483,10 @@ private fun WizardFlow(ui: SyncUiState) {
                 }
                 WizStep.DONE -> Head("设置完成", ui.wizDone)
             }
+        }
+        if (step == WizStep.STORAGE) {
+            KindChoices(ui)
+            Body { StorageFields(ui) }
         }
         if (step == WizStep.KEY && !ui.wizRemoteInit && ui.newKey.isNotEmpty()) NewKeyBlock(ui)
         if (step == WizStep.IDENTITY) IdentityOptions(ui)
@@ -959,19 +971,18 @@ private fun NewKeyBlock(ui: SyncUiState) {
     SwitchPreference(checked = ui.keyAck, onCheckedChange = { ui.keyAck = it }, title = SyncModel.KEY_ACK)
 }
 
-/** 向导第 1 步的存储类型与参数。改了已保存的存储位置又没填密码时，密码框下就地提示 */
+/** 向导第 1 步的存储类型：纵向单选，每项一行说明，加类型只需加一项 */
+@Composable
+private fun KindChoices(ui: SyncUiState) {
+    for (k in SyncModel.BackendKind.selectable) {
+        Choice(k.label, k.desc, ui.edit.kind == k) { ui.editStorage(ui.edit.copy(kind = k)) }
+    }
+}
+
+/** 向导第 1 步的存储参数。改了已保存的存储位置又没填密码时，密码框下就地提示 */
 @Composable
 private fun StorageFields(ui: SyncUiState) {
     val f = ui.edit
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("WebDAV" to false, "S3 兼容存储" to true).forEach { (label, s3) ->
-            TextButton(
-                text = if (f.s3 == s3) "✓ $label" else label,
-                modifier = Modifier.weight(1f),
-                onClick = { ui.editStorage(ui.edit.copy(s3 = s3)) },
-            )
-        }
-    }
     val relocated = SyncModel.backendLocationChanged(ui.saved, f)
     val hint = if (relocated) SyncModel.RELOCATED_PLACEHOLDER else SyncModel.secretPlaceholder(ui.status.hasSecret, !ui.saved.backendBlank)
     val relocatedHint = @Composable {
@@ -1191,7 +1202,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     }
 
     private fun resetStorageForm() {
-        edit = saved
+        edit = SyncModel.wizardForm(saved)
         secret = ""
     }
 

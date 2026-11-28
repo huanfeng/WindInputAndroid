@@ -302,10 +302,37 @@ internal object SyncModel {
      * 同步设置的纯数据形态，对应核心 `SyncSettings`。**不含机密**。
      * [raw] 是读到的 settings 对象原文：写回时只改认识的字段，新版核心加的字段原样带回。
      */
+    /**
+     * 存储类型，对应核心 `Backend` 的 `type`。[UNKNOWN] 是新版本才有的类型（核心按 `#[serde(other)]` 读成它）：
+     * 本机不认识它的参数，只读，只能重新配置或清除。
+     */
+    enum class BackendKind(val type: String, val label: String, val desc: String) {
+        WEBDAV("webdav", "WebDAV", "坚果云、Nextcloud、群晖等支持 WebDAV 的网盘或自建服务"),
+        S3("s3", "S3 兼容存储", "Cloudflare R2、MinIO 及各家对象存储"),
+        UNKNOWN("", "未知存储类型", UNKNOWN_BACKEND_TEXT);
+
+        companion object {
+            /** 向导里可选的类型，按显示顺序 */
+            val selectable: List<BackendKind> = listOf(WEBDAV, S3)
+
+            /** 设置或配置文本里的 `type`；不认识的非空值算 [UNKNOWN]，缺省按 WebDAV */
+            fun of(type: String): BackendKind = when (type) {
+                "", WEBDAV.type -> WEBDAV
+                S3.type -> S3
+                else -> UNKNOWN
+            }
+        }
+    }
+
+    /** 未知存储类型的摘要 */
+    const val UNKNOWN_BACKEND_TEXT = "未知存储类型（需要更新版本）"
+
+    /** 未知存储类型时主页面的说明 */
+    const val UNKNOWN_BACKEND_HINT = "这个存储类型来自更新版本的清风输入法，本机无法同步。请升级本机，或重新配置、清除同步配置"
+
     data class Form(
         val enabled: Boolean = false,
-        /** false = WebDAV，true = S3 */
-        val s3: Boolean = false,
+        val kind: BackendKind = BackendKind.WEBDAV,
         val wdUrl: String = "",
         val wdUser: String = "",
         val s3Endpoint: String = "",
@@ -323,12 +350,14 @@ internal object SyncModel {
         val content: Content = Content(),
         val raw: String = "{}",
     ) {
-        /** 选中后端的必填项是否全空 */
+        val s3: Boolean get() = kind == BackendKind.S3
+
+        /** 选中后端的必填项是否全空；未知类型算已填（本机看不到它的参数） */
         val backendBlank: Boolean
-            get() = if (s3) {
-                listOf(s3Endpoint, s3Bucket, s3AccessKeyId).all { it.isBlank() }
-            } else {
-                wdUrl.isBlank() && wdUser.isBlank()
+            get() = when (kind) {
+                BackendKind.S3 -> listOf(s3Endpoint, s3Bucket, s3AccessKeyId).all { it.isBlank() }
+                BackendKind.WEBDAV -> wdUrl.isBlank() && wdUser.isBlank()
+                BackendKind.UNKNOWN -> false
             }
 
         /** `set_settings` 的入参。没启用且后端全空时不写后端（核心会拒绝空地址） */
@@ -346,7 +375,9 @@ internal object SyncModel {
             }
             // 旧版安卓页写过的范围开关，核心已不认
             s.remove("scope")
-            if (enabled || !backendBlank) {
+            if (kind == BackendKind.UNKNOWN) {
+                // 只读：原样留着读到的后端
+            } else if (enabled || !backendBlank) {
                 s.put(
                     "backend",
                     if (s3) {
@@ -384,10 +415,12 @@ internal object SyncModel {
             raw = s.toString(),
         )
         val b = s.optJSONObject("backend")
-        when (b?.optString("type")) {
-            "webdav" -> f = f.copy(wdUrl = b.optString("url"), wdUser = b.optString("user"))
-            "s3" -> f = f.copy(
-                s3 = true,
+        when (b?.let { BackendKind.of(it.optString("type")) }) {
+            null -> {}
+            BackendKind.WEBDAV -> f = f.copy(wdUrl = b.optString("url"), wdUser = b.optString("user"))
+            BackendKind.UNKNOWN -> f = f.copy(kind = BackendKind.UNKNOWN)
+            BackendKind.S3 -> f = f.copy(
+                kind = BackendKind.S3,
                 s3Endpoint = b.optString("endpoint"),
                 s3Region = b.optString("region"),
                 s3Bucket = b.optString("bucket"),
@@ -410,12 +443,15 @@ internal object SyncModel {
      */
     fun backendLocationChanged(old: Form, new: Form): Boolean = !old.backendBlank && backendFingerprint(old) != backendFingerprint(new)
 
-    private fun backendFingerprint(f: Form): List<String> =
-        if (f.s3) {
-            listOf("s3", normalizeUrl(f.s3Endpoint), f.s3Bucket.trim(), f.s3AccessKeyId.trim())
-        } else {
-            listOf("webdav", normalizeUrl(f.wdUrl), f.wdUser.trim())
-        }
+    private fun backendFingerprint(f: Form): List<String> = when (f.kind) {
+        BackendKind.S3 -> listOf("s3", normalizeUrl(f.s3Endpoint), f.s3Bucket.trim(), f.s3AccessKeyId.trim())
+        BackendKind.WEBDAV -> listOf("webdav", normalizeUrl(f.wdUrl), f.wdUser.trim())
+        BackendKind.UNKNOWN -> listOf("unknown")
+    }
+
+    /** 向导第 1 步的初始表单：已保存的存储；未知类型不能编辑，换成空的 WebDAV 让用户重新配置 */
+    fun wizardForm(saved: Form): Form =
+        if (saved.kind == BackendKind.UNKNOWN) saved.copy(kind = BackendKind.WEBDAV, wdUrl = "", wdUser = "") else saved
 
     /**
      * 本机留有可清除的同步配置：机密或已存的存储设置。不看设备号：手机端核心在从未配置时也会按型号派生设备号
@@ -444,6 +480,7 @@ internal object SyncModel {
 
     /** 向导区的存储摘要：类型与主机（S3 另带桶名），不含路径与用户名 */
     fun storageBrief(f: Form): String = when {
+        f.kind == BackendKind.UNKNOWN -> UNKNOWN_BACKEND_TEXT
         f.backendBlank -> "未设置"
         f.s3 -> "S3 · ${urlHost(f.s3Endpoint)} · ${f.s3Bucket.trim()}"
         else -> "WebDAV · ${urlHost(f.wdUrl)}"
@@ -460,6 +497,7 @@ internal object SyncModel {
     /** 存储区的摘要：类型与地址；跳过证书验证时标出来 */
     fun storageSummary(f: Form): String {
         val base = when {
+            f.kind == BackendKind.UNKNOWN -> return UNKNOWN_BACKEND_TEXT
             f.backendBlank -> "未设置"
             f.s3 -> "S3 · ${f.s3Endpoint.trim()} · ${f.s3Bucket.trim()}" +
                 f.s3Prefix.trim().let { if (it.isEmpty()) "" else "/$it" }
@@ -1065,7 +1103,7 @@ internal object SyncModel {
         /** 解析成功：确认框里显示的存储信息（不含密码与密钥） */
         data class Ok(
             val encrypted: Boolean,
-            val s3: Boolean,
+            val kind: BackendKind,
             /** WebDAV 地址；S3 为 endpoint · bucket[/prefix] */
             val location: String,
             /** WebDAV 用户名或 S3 Access Key ID */
@@ -1089,10 +1127,12 @@ internal object SyncModel {
             code.isNotEmpty() -> LinkInspect.Bad(err)
             else -> {
                 val b = o.optJSONObject("backend") ?: JSONObject()
-                val s3 = b.optString("type") == "s3"
-                LinkInspect.Ok(
+                val kind = BackendKind.of(b.optString("type"))
+                val s3 = kind == BackendKind.S3
+                // 核心会把未知类型报成 too_new；万一没报，同样按版本过新提示
+                if (kind == BackendKind.UNKNOWN) LinkInspect.Bad(LINK_ERR_TOO_NEW) else LinkInspect.Ok(
                     encrypted = o.optBoolean("encrypted"),
-                    s3 = s3,
+                    kind = kind,
                     location = if (s3) {
                         "${b.optString("endpoint")} · ${b.optString("bucket")}" + b.optString("prefix").let { if (it.isEmpty()) "" else "/$it" }
                     } else {
@@ -1110,8 +1150,8 @@ internal object SyncModel {
     /** 导入前的确认文案；[configured] = 本机已配置同步，要换掉 */
     fun importConfirmText(p: LinkInspect.Ok, configured: Boolean): String {
         val lines = mutableListOf(
-            (if (p.s3) "S3：" else "WebDAV：") + p.location,
-            (if (p.s3) "Access Key ID：" else "用户名：") + p.account,
+            "${p.kind.label}：" + p.location,
+            (if (p.kind == BackendKind.S3) "Access Key ID：" else "用户名：") + p.account,
         )
         if (p.skipCertVerify) lines += "跳过证书验证：是"
         lines += ""
