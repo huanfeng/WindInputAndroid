@@ -63,6 +63,10 @@ internal class OAuthCallbackGate {
     }
 }
 
+/** 回跳地址合格时门禁的判定（[take] 只在此时调用）；不是回跳返回 null，什么也不做 */
+internal fun callbackDelivery(url: String?, take: () -> OAuthCallbackGate.Delivery): OAuthCallbackGate.Delivery? =
+    url?.takeIf(SyncModel::isOAuthCallback)?.let { take() }
+
 /** 进程内唯一的回跳门禁与界面状态编号 */
 internal object OAuthCallback {
     val gate = OAuthCallbackGate()
@@ -74,7 +78,8 @@ internal object OAuthCallback {
 /**
  * 官方同步授权回跳（[SyncModel.APP_REDIRECT]）：不显示界面，把回跳地址交给同步核心（`login_callback`），回到设置页。
  *
- * Manifest 只按 scheme 过滤，任何 `com.windinput.ime:` 链接都会进来：路径不对、或没有等回跳的应用内登录时什么也不做，直接关掉（见 [OAuthCallbackGate]）。
+ * Manifest 只按 scheme 过滤，任何 `com.windinput.ime:` 链接都会进来：路径不对时什么也不做，直接关掉；
+ * 路径对但没有等回跳的应用内登录时不转交，同样回到设置页（见 [OAuthCallbackGate]）。
  * 回跳地址带授权码，不写日志。
  */
 class OAuthCallbackActivity : Activity() {
@@ -92,29 +97,22 @@ class OAuthCallbackActivity : Activity() {
     }
 
     private fun deliver(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_VIEW) return
-        val url = intent.dataString ?: return
-        if (!SyncModel.isOAuthCallback(url)) return
-        when (OAuthCallback.gate.take()) {
-            OAuthCallbackGate.Delivery.IGNORE -> return
-            // 设置页已重建或被回收：不转交，回到设置页由它取消这次登录并提示
-            OAuthCallbackGate.Delivery.INTERRUPTED -> {
-                backToSettings()
-                return
-            }
-            OAuthCallbackGate.Delivery.DELIVER -> {}
+        val url = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
+        val delivery = callbackDelivery(url) { OAuthCallback.gate.take() } ?: return
+        if (delivery == OAuthCallbackGate.Delivery.DELIVER) {
+            val app = applicationContext
+            // 有进行中的登录时句柄与核心都已在；取用仍可能等锁，放后台线程
+            Thread({
+                try {
+                    val core = CoreAccess.obtainCore(app) ?: return@Thread
+                    SyncHub.get(app, core, (app as WindInputApp).dataDirs)
+                        .command("login_callback", JSONObject().put("url", url).toString())
+                } catch (_: Exception) {
+                    // 登录已结束或被取消：核心会在状态里给出结果，这里无事可做
+                }
+            }, "wind-oauth-callback").start()
         }
-        val app = applicationContext
-        // 有进行中的登录时句柄与核心都已在；取用仍可能等锁，放后台线程
-        Thread({
-            try {
-                val core = CoreAccess.obtainCore(app) ?: return@Thread
-                SyncHub.get(app, core, (app as WindInputApp).dataDirs)
-                    .command("login_callback", JSONObject().put("url", url).toString())
-            } catch (_: Exception) {
-                // 登录已结束或被取消：核心会在状态里给出结果，这里无事可做
-            }
-        }, "wind-oauth-callback").start()
+        // 转交了、会话已中断（由设置页取消并提示）或没有等回跳的登录，都回到设置页
         backToSettings()
     }
 

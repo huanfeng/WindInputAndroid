@@ -60,4 +60,19 @@ class OAuthCallbackGateTest {
         g.unregister(2)
         assertEquals(Delivery.DELIVER, g.take())
     }
+
+    /** 回跳路径合格才问门禁（之后都回到设置页，含 IGNORE）；路径不对什么也不做 */
+    @Test
+    fun callbackDeliveryOnlyForValidPath() {
+        var asked = 0
+        val take = {
+            asked++
+            Delivery.IGNORE
+        }
+        assertEquals(Delivery.IGNORE, callbackDelivery("com.windinput.ime:/oauth/callback?code=c&state=s", take))
+        assertEquals(1, asked)
+        assertEquals(null, callbackDelivery("com.windinput.ime:/other", take))
+        assertEquals(null, callbackDelivery(null, take))
+        assertEquals(1, asked)
+    }
 }
