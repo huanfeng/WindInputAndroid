@@ -1,5 +1,7 @@
 package com.windinput.ime.settings
 
+import java.net.URI
+import java.net.URISyntaxException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -98,6 +100,10 @@ internal object SyncModel {
         val usageBusy: Boolean = false,
         /** 上次统计失败的原因 */
         val usageError: String? = null,
+        /** 官方同步的账号状态；存储不是官方同步或还没取到时为 null */
+        val official: Official? = null,
+        /** 进行中或刚结束的登录 */
+        val login: Login? = null,
     ) {
         val errorKind: ErrorKind get() = classifyError(phase, lastError)
 
@@ -130,6 +136,8 @@ internal object SyncModel {
                 (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() }
             } ?: emptyList(),
             usage = o.optJSONObject("usage")?.let(::parseUsage),
+            official = o.optJSONObject("official")?.let(::parseOfficial),
+            login = o.optJSONObject("login")?.let(::parseLogin),
             usageBusy = o.optBoolean("usage_busy"),
             usageError = if (o.isNull("usage_error")) null else o.optString("usage_error").ifEmpty { null },
         )
@@ -181,6 +189,187 @@ internal object SyncModel {
                 ProviderUsage(it.optLong("used"), it.optLongOrNull("available"), it.optLongOrNull("quota"))
             },
         )
+    }
+
+    /** 官方同步的账号状态，时间为 Unix 秒；[state] 为 `active` / `read_only` / `purged` / `none` */
+    data class Official(
+        val account: String = "",
+        val used: Long = 0,
+        val quota: Long = 0,
+        val state: String = "",
+        val expiresAt: Long? = null,
+        val purgeAt: Long? = null,
+        val manageUrl: String = "",
+    )
+
+    /** 登录进度；[id] 与 `login_start` 回执的 `id` 相同，[state] 为 `waiting` / `ok` / `error`，[method] 为 `browser` / `device` / `app`，[expiresAt] 为截止时间（Unix 秒，0 = 未知） */
+    data class Login(
+        val id: Long = 0,
+        val state: String = "",
+        val method: String = "",
+        val url: String = "",
+        val userCode: String = "",
+        val verificationUri: String = "",
+        val expiresAt: Long = 0,
+        val accountId: String = "",
+        val account: String = "",
+        val error: String = "",
+    )
+
+    private fun parseOfficial(o: JSONObject) = Official(
+        account = o.optString("account"),
+        used = o.optLong("used"),
+        quota = o.optLong("quota"),
+        state = o.optString("state"),
+        expiresAt = o.optLongOrNull("expires_at"),
+        purgeAt = o.optLongOrNull("purge_at"),
+        manageUrl = o.optString("manage_url"),
+    )
+
+    private fun parseLogin(o: JSONObject) = Login(
+        id = o.optLong("id"),
+        state = o.optString("state"),
+        method = o.optString("method"),
+        url = o.optString("url"),
+        userCode = o.optString("user_code"),
+        verificationUri = o.optString("verification_uri"),
+        expiresAt = o.optLong("expires_at"),
+        accountId = o.optString("account_id"),
+        account = o.optString("account"),
+        error = o.optString("error"),
+    )
+
+    /** 官方同步还没取到账号状态时「已用空间」的值 */
+    const val OFFICIAL_USAGE_NONE = "暂无"
+
+    /** 官方同步「已用空间」行的值：`已用 / 总量` */
+    fun officialUsageLine(o: Official): String = "${usageSize(o.used)} / ${usageSize(o.quota)}"
+
+    /** 官方同步「已用空间」行的说明：按账号状态给出到期、已满或只读提示；日期按 [zone] */
+    @Suppress("UNUSED_PARAMETER")
+    fun officialUsageDesc(o: Official, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): String {
+        val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+        fun date(ts: Long?): String? = ts?.let { fmt.format(Instant.ofEpochSecond(it).atZone(zone)) }
+        return when (o.state) {
+            "none" -> "尚未开通官方同步，请到账号中心查看"
+            "read_only" -> date(o.purgeAt)?.let { "官方同步已到期，云端数据只读，$it 删除" } ?: "官方同步已到期，云端数据只读"
+            "active" ->
+                if (o.quota > 0 && o.used >= o.quota) "云端空间已满，新改动暂不上传"
+                else date(o.expiresAt)?.let { "到期日 $it" } ?: ""
+            else -> ""
+        }
+    }
+
+    /** 「已用空间」的说明要用警示色：云端只读，或空间已满 */
+    fun officialUsageWarns(o: Official): Boolean = o.state == "read_only" || (o.state == "active" && o.quota > 0 && o.used >= o.quota)
+
+    /** 云端能写（重置远端等）：只读、已删除、未开通时不能 */
+    fun officialWritable(o: Official): Boolean = o.state != "read_only" && o.state != "purged" && o.state != "none"
+
+    /** 向导第 1 步选官方同步时的说明（没有地址与密码要填） */
+    const val OFFICIAL_LEAD = "点「下一步」会在浏览器打开清风账号的授权页，登录后回到这里继续。"
+
+    /** 登录失效（wind_sync_ipc::RELOGIN，整串比对） */
+    const val RELOGIN = "登录已失效，请重新登录"
+
+    /** 导入官方账号的配置文本、本机却没登录（wind_sync_ipc::LINK_NEED_LOGIN） */
+    const val LINK_NEED_LOGIN = "请先登录配置文本里的清风账号"
+
+    /** 登录到的账号与配置文本、已保存的账号不是同一个（wind_sync_ipc::LINK_ERR_OTHER_ACCOUNT） */
+    const val LINK_ERR_OTHER_ACCOUNT = "配置文本属于另一个账号"
+
+    /** 官方同步需要（重新）登录：从没登录过（没有令牌），或同步进程报令牌失效 */
+    fun needsLogin(saved: Form, s: Status): Boolean =
+        saved.kind == BackendKind.OFFICIAL && (!s.hasSecret || s.lastError == RELOGIN)
+
+    /** 存储卡：登录失效时的一行 */
+    const val ROW_RELOGIN = "需要登录"
+    const val RELOGIN_DESC = "登录已失效或尚未登录，登录后继续同步"
+
+    /** 云端只读时「重置远端」不可用的说明 */
+    const val RESET_READ_ONLY = "云端数据只读，暂不能重置远端"
+
+    /** 登录步：等授权时的提示 */
+    const val LOGIN_BROWSER_HINT = "已在浏览器打开授权页，完成后回到这里"
+
+    /** 登录步：验证码方式的提示 */
+    const val LOGIN_DEVICE_HINT = "在任意设备的浏览器打开下面的网址，输入这个验证码："
+
+    /** 重新配置时登录到了另一个账号：同步只认已保存的账号 */
+    const val SWITCH_ACCOUNT_HINT = "要换用其他账号，请先在同步页清除同步配置"
+
+    /** 已存官方账号时导入另一个官方账号的配置文本：同步只认已保存的账号，登录前就拦下 */
+    fun linkSwitchesAccount(saved: Form, p: LinkInspect.Ok): Boolean =
+        saved.kind == BackendKind.OFFICIAL && p.kind == BackendKind.OFFICIAL &&
+            saved.officialAccountId.isNotBlank() && saved.officialAccountId.trim() != p.accountId.trim()
+
+    /** 同上时导入页的错误 */
+    const val LINK_SWITCH_ACCOUNT = "$LINK_ERR_OTHER_ACCOUNT。$SWITCH_ACCOUNT_HINT"
+
+    /** 登录状态的截止时间已过却仍在等 */
+    const val LOGIN_TIMED_OUT = "登录已超时，请重试"
+
+    /** 授权页打不开时的提示，带原因 */
+    fun browserOpenFailed(reason: String): String = "无法打开浏览器（$reason），可改用验证码登录"
+
+    /** 登录失败时错误下方的补充说明：重新配置官方同步而登录到另一个账号时给 [SWITCH_ACCOUNT_HINT]；导入配置文本（[linkMode]）不加 */
+    fun loginErrorHint(saved: Form, err: String, linkMode: Boolean): String =
+        if (!linkMode && saved.kind == BackendKind.OFFICIAL && err.trim() == LINK_ERR_OTHER_ACCOUNT) SWITCH_ACCOUNT_HINT else ""
+
+    /** 授权回跳地址（wind_sync_ipc::APP_REDIRECT） */
+    const val APP_REDIRECT = "com.windinput.ime:/oauth/callback"
+
+    /** 是授权回跳：scheme 与路径都对上、没有主机。Manifest 只按 scheme 过滤，任何 `com.windinput.ime:` 链接都会进来 */
+    fun isOAuthCallback(uri: String): Boolean {
+        val u = try {
+            URI(uri)
+        } catch (e: URISyntaxException) {
+            return false
+        }
+        return u.scheme == "com.windinput.ime" && u.rawAuthority == null && u.rawPath == "/oauth/callback"
+    }
+
+    /** 外部打开的网址（账号中心、验证码页）只放行 https */
+    fun isHttpsUrl(url: String): Boolean {
+        val u = try {
+            URI(url.trim())
+        } catch (e: URISyntaxException) {
+            return false
+        }
+        return u.scheme.equals("https", ignoreCase = true) && !u.host.isNullOrEmpty()
+    }
+
+    /** 向导里官方同步登录的进度 */
+    enum class LoginPhase {
+        IDLE,
+        /** `login_start` 已发、回执未到：这时的状态可能还是上一次登录的，不看 */
+        STARTING,
+        /** 等用户授权；状态里的 `login` 变成 ok / error 再往下走 */
+        WAITING,
+        /** 登录成功，正在存设置并测试连接（或导入配置文本） */
+        BINDING,
+        FAILED,
+    }
+
+    /** 状态里的登录进度对本次登录意味着什么 */
+    sealed interface LoginEvent {
+        data object None : LoginEvent
+        data class Ok(val accountId: String, val account: String) : LoginEvent
+        data class Failed(val error: String) : LoginEvent
+        /** 截止时间已过仍在等：按超时失败，并取消核心里的这次登录 */
+        data object Expired : LoginEvent
+    }
+
+    /**
+     * 只看本向导发起（编号 [loginId] 与方式都相同）、回执已到（[LoginPhase.WAITING]）的这次登录；
+     * 成功时有命令在途先不动，结束后的刷新会再带来。[now] 为当前 Unix 秒
+     */
+    fun loginEvent(phase: LoginPhase, method: String, l: Login?, busy: Boolean, loginId: Long = 0, now: Long = 0): LoginEvent = when {
+        l == null || phase != LoginPhase.WAITING || l.method != method || l.id != loginId -> LoginEvent.None
+        l.state == "waiting" && l.expiresAt > 0 && now >= l.expiresAt -> LoginEvent.Expired
+        l.state == "ok" && !busy -> LoginEvent.Ok(l.accountId, l.account)
+        l.state == "error" -> LoginEvent.Failed(l.error)
+        else -> LoginEvent.None
     }
 
     /** 等待回收量无法确定时的显示 */
@@ -311,18 +500,20 @@ internal object SyncModel {
      * 本机不认识它的参数，只读，只能重新配置或清除。
      */
     enum class BackendKind(val type: String, val label: String, val desc: String) {
+        OFFICIAL("official", "官方同步", "用清风账号登录，空间由清风托管"),
         WEBDAV("webdav", "WebDAV", "坚果云、群晖、Nextcloud 等网盘或自建服务"),
         S3("s3", "S3 兼容存储", "Cloudflare R2、阿里云 OSS、腾讯云 COS、MinIO 等对象存储"),
         UNKNOWN("", "未知存储类型", UNKNOWN_BACKEND_TEXT);
 
         companion object {
             /** 向导里可选的类型，按显示顺序 */
-            val selectable: List<BackendKind> = listOf(WEBDAV, S3)
+            val selectable: List<BackendKind> = listOf(OFFICIAL, WEBDAV, S3)
 
             /** 设置或配置文本里的 `type`；核心读不懂的类型报成 `unknown`，其余不认识的同样算 [UNKNOWN]；缺失按未设置的 WebDAV */
             fun of(type: String): BackendKind = when (type) {
                 "", WEBDAV.type -> WEBDAV
                 S3.type -> S3
+                OFFICIAL.type -> OFFICIAL
                 else -> UNKNOWN
             }
         }
@@ -367,6 +558,9 @@ internal object SyncModel {
         val deviceName: String = "",
         /** 各类内容是否参与同步 */
         val content: Content = Content(),
+        /** 官方同步的账号号与显示用的打码邮箱 */
+        val officialAccountId: String = "",
+        val officialAccount: String = "",
         val raw: String = "{}",
     ) {
         val s3: Boolean get() = kind == BackendKind.S3
@@ -376,6 +570,7 @@ internal object SyncModel {
             get() = when (kind) {
                 BackendKind.S3 -> listOf(s3Endpoint, s3Bucket, s3AccessKeyId).all { it.isBlank() }
                 BackendKind.WEBDAV -> wdUrl.isBlank() && wdUser.isBlank()
+                BackendKind.OFFICIAL -> officialAccountId.isBlank()
                 BackendKind.UNKNOWN -> false
             }
 
@@ -400,7 +595,11 @@ internal object SyncModel {
             } else if (enabled || !backendBlank) {
                 s.put(
                     "backend",
-                    if (s3) {
+                    if (kind == BackendKind.OFFICIAL) {
+                        JSONObject().put("type", "official")
+                            .put("account_id", officialAccountId.trim())
+                            .put("account", officialAccount.trim())
+                    } else if (s3) {
                         JSONObject().put("type", "s3")
                             .put("endpoint", s3Endpoint.trim())
                             .put("region", s3Region.trim())
@@ -439,6 +638,11 @@ internal object SyncModel {
             null -> {}
             BackendKind.WEBDAV -> f = f.copy(wdUrl = b.optString("url"), wdUser = b.optString("user"))
             BackendKind.UNKNOWN -> f = f.copy(kind = BackendKind.UNKNOWN)
+            BackendKind.OFFICIAL -> f = f.copy(
+                kind = BackendKind.OFFICIAL,
+                officialAccountId = b.optString("account_id"),
+                officialAccount = b.optString("account"),
+            )
             BackendKind.S3 -> f = f.copy(
                 kind = BackendKind.S3,
                 s3Endpoint = b.optString("endpoint"),
@@ -464,14 +668,19 @@ internal object SyncModel {
     fun backendLocationChanged(old: Form, new: Form): Boolean = !old.backendBlank && backendFingerprint(old) != backendFingerprint(new)
 
     private fun backendFingerprint(f: Form): List<String> = when (f.kind) {
+        BackendKind.OFFICIAL -> listOf("official", f.officialAccountId.trim())
         BackendKind.S3 -> listOf("s3", normalizeUrl(f.s3Endpoint), f.s3Bucket.trim(), f.s3AccessKeyId.trim())
         BackendKind.WEBDAV -> listOf("webdav", normalizeUrl(f.wdUrl), f.wdUser.trim())
         BackendKind.UNKNOWN -> listOf("unknown")
     }
 
-    /** 向导第 1 步的初始表单：已保存的存储；未知类型不能编辑，换成空的 WebDAV 让用户重新配置 */
+    /** 向导第 1 步的初始表单：已保存的存储；未配置或未知类型（不能编辑）默认选官方同步 */
     fun wizardForm(saved: Form): Form =
-        if (saved.kind == BackendKind.UNKNOWN) saved.copy(kind = BackendKind.WEBDAV, wdUrl = "", wdUser = "") else saved
+        if (saved.kind == BackendKind.UNKNOWN || saved.backendBlank) {
+            saved.copy(kind = BackendKind.OFFICIAL, wdUrl = "", wdUser = "", officialAccountId = "", officialAccount = "")
+        } else {
+            saved
+        }
 
     /**
      * 本机留有可清除的同步配置：机密或已存的存储设置。不看设备号：手机端核心在从未配置时也会按型号派生设备号
@@ -502,9 +711,12 @@ internal object SyncModel {
     fun storageBrief(f: Form): String = when {
         f.kind == BackendKind.UNKNOWN -> UNKNOWN_BACKEND_TEXT
         f.backendBlank -> "未设置"
+        f.kind == BackendKind.OFFICIAL -> officialLabel(f)
         f.s3 -> "S3 · ${urlHost(f.s3Endpoint)} · ${f.s3Bucket.trim()}"
         else -> "WebDAV · ${urlHost(f.wdUrl)}"
     }
+
+    private fun officialLabel(f: Form): String = f.officialAccount.trim().let { if (it.isEmpty()) "官方同步" else "官方同步 · $it" }
 
     /** 地址里的主机（含端口）；不像地址的原样返回 */
     fun urlHost(url: String): String {
@@ -519,11 +731,13 @@ internal object SyncModel {
         val base = when {
             f.kind == BackendKind.UNKNOWN -> return UNKNOWN_BACKEND_TEXT
             f.backendBlank -> "未设置"
+            f.kind == BackendKind.OFFICIAL -> officialLabel(f)
             f.s3 -> "S3 · ${f.s3Endpoint.trim()} · ${f.s3Bucket.trim()}" +
                 f.s3Prefix.trim().let { if (it.isEmpty()) "" else "/$it" }
             else -> "WebDAV · ${f.wdUrl.trim()} · 用户 ${f.wdUser.trim()}"
         }
-        return if (f.skipCertVerify && !f.backendBlank) "$base · 跳过证书验证" else base
+        // 官方同步不用这个开关
+        return if (f.skipCertVerify && !f.backendBlank && f.kind != BackendKind.OFFICIAL) "$base · 跳过证书验证" else base
     }
 
     /** 本次要提交的 `set_secret` 参数；**空的不发**（留空 = 不修改）。WebDAV 密码与 S3 secret 共用 password 字段 */
@@ -575,6 +789,30 @@ internal object SyncModel {
 
     /** 保存序列：**先写设置，再 `set_secret` / `test_connection`**。核心在位置变化时会清掉已存密码，顺序反了新密码会被清掉 */
     fun saveSteps(settings: Form, cmds: List<Step.Command>): List<Step> = listOf(Step.SetSettings(settings.toSettingsJson())) + cmds
+
+    /** 官方同步登录：[expect] 是要求登录的账号（重新登录、导入配置文本）。默认 `app` 方式（回跳 App），兜底用 `device`（验证码） */
+    fun loginStartSteps(expect: String?, method: String = "app"): List<Step> {
+        val args = JSONObject().put("method", method)
+        expect?.takeIf { it.isNotEmpty() }?.let { args.put("expect_account", it) }
+        return listOf(Step.Command("login_start", args.toString()))
+    }
+
+    /**
+     * 登录成功后：存设置（启用、切到这个账号）→ 测试连接 → 读状态。
+     * [keepEnabled] 只在重新登录而总开关是关的时候传 true：只把新账号写回，开关原样、不测连接、不读状态，
+     * 同步保持关闭；调用方之后自己刷新状态
+     */
+    fun bindSteps(form: Form, accountId: String, account: String, keepEnabled: Boolean = false): List<Step> {
+        val f = form.copy(
+            kind = BackendKind.OFFICIAL,
+            officialAccountId = accountId,
+            officialAccount = account,
+            enabled = if (keepEnabled) form.enabled else true,
+            // 官方同步不用这个开关
+            skipCertVerify = false,
+        )
+        return if (keepEnabled) listOf(Step.SetSettings(f.toSettingsJson())) else saveSteps(f, listOf(Step.Command("test_connection"))) + Step.ReadStatus
+    }
 
     /** 总开关：只改启用开关，存储设置、密钥与远端数据都保留 */
     fun masterSwitchSteps(saved: Form, on: Boolean): List<Step> = listOf(Step.SetSettings(saved.copy(enabled = on).toSettingsJson()))
@@ -642,7 +880,7 @@ internal object SyncModel {
     const val RESET_WARN = "这会删除远端存储里全部同步数据（含其他设备上传的内容），以本机当前数据重新上传，并生成新的同步密钥。其他设备需要用新密钥重新加入。此操作不可撤销。"
     const val MASS_DELETE_WARN = "这些文件在本机看似被删除。确认后，这些删除会同步到所有设备，其他设备上对应的文件也会被删掉。请确认不是误操作。"
     const val REMOVE_DEVICE_WARN = "移除后该设备的同步记录会从存储中删除。若该设备仍在使用，下次同步时会重新出现；要彻底阻止，请重置远端（会生成新的同步密钥）。"
-    const val INTRO = "用 WebDAV 或 S3 在多台设备间同步，数据先在本机加密"
+    const val INTRO = "用官方同步、WebDAV 或 S3 在多台设备间同步，数据先在本机加密"
 
     fun removeDeviceArgs(id: String): String = JSONObject().put("dev", id).put("confirm", true).toString()
 
@@ -670,44 +908,52 @@ internal object SyncModel {
     // ───────────────────────────── 向导 ─────────────────────────────
 
     enum class WizStep(val number: Int?) {
-        STORAGE(1), TEST(2), KEY(3), IDENTITY(4), DONE(null)
+        STORAGE(1), TEST(2),
+        /** 官方同步代替测试连接：登录清风账号，成功后存设置、测连接 */
+        LOGIN(2),
+        KEY(3), IDENTITY(4), DONE(null)
     }
 
     /**
      * 当前步骤成功后去哪一步。[joined] 是测试连接时本机已加入（重新配置）；[mode] 是第 3 步的做法：
-     * 生成同步密钥为 "init"（首台设备，核心自动确认身份，跳过第 4 步），粘贴加入为 "import"。
+     * 生成同步密钥为 "init"（首台设备，核心自动确认身份，跳过第 4 步），粘贴加入为 "import"；第 1 步选了官方同步为 "official"。
      */
     fun nextStep(step: WizStep, joined: Boolean, mode: String, needsIdentity: Boolean): WizStep = when (step) {
-        WizStep.STORAGE -> WizStep.TEST
-        WizStep.TEST -> if (!joined) WizStep.KEY else if (needsIdentity) WizStep.IDENTITY else WizStep.DONE
+        WizStep.STORAGE -> if (mode == "official") WizStep.LOGIN else WizStep.TEST
+        WizStep.TEST, WizStep.LOGIN -> if (!joined) WizStep.KEY else if (needsIdentity) WizStep.IDENTITY else WizStep.DONE
         WizStep.KEY -> if (mode == "init") WizStep.DONE else WizStep.IDENTITY
         WizStep.IDENTITY, WizStep.DONE -> WizStep.DONE
     }
 
     /** 「上一步」的去处：同步密钥生效之后就回不去了 */
     fun backStep(step: WizStep): WizStep? = when (step) {
-        WizStep.TEST, WizStep.KEY -> WizStep.STORAGE
+        WizStep.TEST, WizStep.LOGIN, WizStep.KEY -> WizStep.STORAGE
         else -> null
     }
 
     /** 完成页的一句话，按从哪一步结束区分 */
     fun doneText(from: WizStep, mode: String): String = when {
         from == WizStep.KEY && mode == "init" -> "同步已开启。本机是第一台设备，其他设备加入时粘贴刚才的同步密钥即可。"
-        from == WizStep.TEST -> "本机此前已加入，同步已重新开启。"
+        from == WizStep.LOGIN && mode == "relogin_off" -> "已重新登录。同步仍处于关闭状态，需要时在状态区打开。"
+        from == WizStep.LOGIN && mode == "relogin" -> "已重新登录，同步会继续。"
+        from == WizStep.TEST || from == WizStep.LOGIN -> "本机此前已加入，同步已重新开启。"
         from == WizStep.IDENTITY -> "已确认本机身份，同步会在后台开始。"
         else -> "已加入同步库，同步会在后台开始。"
     }
 
     /** 第 1 步的校验：要有存储地址；换了位置、或此前没有存储参数又没存过机密时要填密码。返回错误，null = 通过 */
     fun checkWizardStorage(saved: Form, new: Form, hasSecret: Boolean, secret: String): String? {
+        // 官方同步没有地址与密码，登录代替
+        if (new.kind == BackendKind.OFFICIAL) return null
         if (new.backendBlank) return "请填写存储地址"
         val need = backendLocationChanged(saved, new) || (saved.backendBlank && !hasSecret)
         if (secret.isEmpty() && need) return if (new.s3) "请填写 Secret" else "请填写密码"
         return null
     }
 
-    /** 第 2 步：存设置（启用）→ 存密码 → 测试连接 → 读状态（看是否待确认身份） */
+    /** 第 2 步：存设置（启用）→ 存密码 → 测试连接 → 读状态（看是否待确认身份）。官方同步从不发密码，同 [bindSteps] */
     fun wizardTestSteps(form: Form, secret: String): List<Step> {
+        if (form.kind == BackendKind.OFFICIAL) return bindSteps(form, form.officialAccountId, form.officialAccount)
         // 未知存储类型不发机密：本机不知道它要什么凭据
         val sec = if (form.kind == BackendKind.UNKNOWN) null else secretArgs(secret)
         val cmds = listOfNotNull(sec?.let { Step.Command("set_secret", it) }) + Step.Command("test_connection")
@@ -1126,11 +1372,13 @@ internal object SyncModel {
         data class Ok(
             val encrypted: Boolean,
             val kind: BackendKind,
-            /** WebDAV 地址；S3 为 endpoint · bucket[/prefix] */
+            /** WebDAV 地址；S3 为 endpoint · bucket[/prefix]；官方同步为打码邮箱 */
             val location: String,
             /** WebDAV 用户名或 S3 Access Key ID */
             val account: String,
             val skipCertVerify: Boolean,
+            /** 官方同步的账号号（登录时作期望账号），其余为空 */
+            val accountId: String = "",
         ) : LinkInspect
 
         /** 要口令（没给或给错了）：显示口令框并提示 */
@@ -1151,17 +1399,21 @@ internal object SyncModel {
                 val b = o.optJSONObject("backend") ?: JSONObject()
                 val kind = BackendKind.of(b.optString("type"))
                 val s3 = kind == BackendKind.S3
+                val official = kind == BackendKind.OFFICIAL
                 // 核心会把未知类型报成 too_new；万一没报，同样按版本过新提示
                 if (kind == BackendKind.UNKNOWN) LinkInspect.Bad(LINK_ERR_TOO_NEW) else LinkInspect.Ok(
                     encrypted = o.optBoolean("encrypted"),
                     kind = kind,
-                    location = if (s3) {
+                    location = if (official) {
+                        b.optString("account")
+                    } else if (s3) {
                         "${b.optString("endpoint")} · ${b.optString("bucket")}" + b.optString("prefix").let { if (it.isEmpty()) "" else "/$it" }
                     } else {
                         b.optString("url")
                     },
-                    account = if (s3) b.optString("access_key_id") else b.optString("user"),
+                    account = if (official) "" else if (s3) b.optString("access_key_id") else b.optString("user"),
                     skipCertVerify = o.optBoolean("skip_cert_verify"),
+                    accountId = if (official) b.optString("account_id") else "",
                 )
             }
         }
@@ -1171,11 +1423,9 @@ internal object SyncModel {
 
     /** 导入前的确认文案；[configured] = 本机已配置同步，要换掉 */
     fun importConfirmText(p: LinkInspect.Ok, configured: Boolean): String {
-        val lines = mutableListOf(
-            "${p.kind.label}：" + p.location,
-            (if (p.kind == BackendKind.S3) "Access Key ID：" else "用户名：") + p.account,
-        )
-        if (p.skipCertVerify) lines += "跳过证书验证：是"
+        val lines = mutableListOf("${p.kind.label}：" + p.location)
+        if (p.kind != BackendKind.OFFICIAL) lines += (if (p.kind == BackendKind.S3) "Access Key ID：" else "用户名：") + p.account
+        if (p.skipCertVerify && p.kind != BackendKind.OFFICIAL) lines += "跳过证书验证：是"
         lines += ""
         lines += LINK_TRUST_WARN
         if (configured) lines += LINK_REPLACE_WARN
@@ -1193,7 +1443,8 @@ internal object SyncModel {
     /** 导入失败的文案与是否只是提示：结果未知、正忙不算失败；解析类与密钥不对原样；其余带动作名 */
     fun importLinkFailure(e: String): Pair<String, Boolean> = when (val t = e.trim()) {
         IMPORT_UNKNOWN -> IMPORT_UNKNOWN to true
-        LINK_ERR_BROKEN, LINK_ERR_NEED_PASSPHRASE, LINK_ERR_BAD_PASSPHRASE, LINK_ERR_TOO_NEW, WRONG_KEY -> t to false
+        LINK_ERR_BROKEN, LINK_ERR_NEED_PASSPHRASE, LINK_ERR_BAD_PASSPHRASE, LINK_ERR_TOO_NEW, WRONG_KEY,
+        LINK_NEED_LOGIN, LINK_ERR_OTHER_ACCOUNT -> t to false
         // 配置其实已导入，只是读回设置失败：原文显示，不加「导入失败」前缀
         else -> if (t.startsWith(LINK_IMPORT_ADOPT_FAILED)) t to false else failureText("导入配置文本", e)
     }

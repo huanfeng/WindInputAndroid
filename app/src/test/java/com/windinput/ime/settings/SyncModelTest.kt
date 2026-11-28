@@ -109,8 +109,8 @@ class SyncModelTest {
         val json = """{"settings":{"enabled":false,"backend":{"type":"unknown"},"interval_min":20},"has_secret":true}"""
         val f = SyncModel.parseForm(json)
         assertEquals(BackendKind.UNKNOWN, f.kind)
-        // 核心以外的写法（如直接读到 official）同样算未知，不能落成空白 WebDAV
-        assertEquals(BackendKind.UNKNOWN, SyncModel.parseForm("""{"settings":{"backend":{"type":"official"}}}""").kind)
+        // 核心以外的写法（不认识的 type）同样算未知，不能落成空白 WebDAV
+        assertEquals(BackendKind.UNKNOWN, SyncModel.parseForm("""{"settings":{"backend":{"type":"future"}}}""").kind)
         assertTrue(SyncModel.hasResidue(false, f))
         // 未知类型不发机密
         val steps = SyncModel.wizardTestSteps(f, "pw")
@@ -124,11 +124,11 @@ class SyncModelTest {
         val b = JSONObject(f.copy(intervalMin = 30).toSettingsJson()).getJSONObject("backend")
         assertEquals("unknown", b.getString("type"))
         assertEquals(1, b.length())
-        // 向导从空的 WebDAV 开始，算换了位置，要填密码
+        // 向导默认选官方同步；改选 WebDAV 从空表单开始，算换了位置，要填密码
         val w = SyncModel.wizardForm(f)
-        assertEquals(BackendKind.WEBDAV, w.kind)
+        assertEquals(BackendKind.OFFICIAL, w.kind)
         assertTrue(w.backendBlank)
-        val filled = w.copy(wdUrl = "https://dav", wdUser = "u")
+        val filled = w.copy(kind = BackendKind.WEBDAV, wdUrl = "https://dav", wdUser = "u")
         assertTrue(SyncModel.backendLocationChanged(f, filled))
         assertEquals("请填写密码", SyncModel.checkWizardStorage(f, filled, true, ""))
     }
@@ -148,7 +148,7 @@ class SyncModelTest {
         assertEquals(BackendKind.WEBDAV, BackendKind.of("webdav"))
         assertEquals(BackendKind.S3, BackendKind.of("s3"))
         assertEquals(BackendKind.UNKNOWN, BackendKind.of("unknown"))
-        assertEquals(listOf(BackendKind.WEBDAV, BackendKind.S3), BackendKind.selectable)
+        assertEquals(listOf(BackendKind.OFFICIAL, BackendKind.WEBDAV, BackendKind.S3), BackendKind.selectable)
     }
 
     @Test
@@ -805,7 +805,7 @@ class SyncModelTest {
         // 核心没报 too_new 的未知类型也按版本过新提示
         assertEquals(
             SyncModel.LinkInspect.Bad(SyncModel.LINK_ERR_TOO_NEW),
-            SyncModel.parseInspect("""{"encrypted":false,"backend":{"type":"official"}}"""),
+            SyncModel.parseInspect("""{"encrypted":false,"backend":{"type":"future"}}"""),
         )
 
         val dav = SyncModel.parseInspect(
@@ -858,5 +858,288 @@ class SyncModelTest {
         assertEquals("导入配置文本失败：认证失败：401" to false, SyncModel.importLinkFailure("认证失败：401"))
         val adopt = "配置已导入，但读取同步设置失败：权限不足"
         assertEquals(adopt to false, SyncModel.importLinkFailure(adopt))
+    }
+
+    // ───────────── 官方同步 ─────────────
+
+    private val zone = ZoneOffset.UTC
+    private val today = LocalDate.of(2026, 1, 10)
+
+    @Test
+    fun selectableHasOfficialFirst() {
+        assertEquals(BackendKind.OFFICIAL, BackendKind.selectable.first())
+        assertEquals("官方同步", BackendKind.OFFICIAL.label)
+        assertEquals("用清风账号登录，空间由清风托管", BackendKind.OFFICIAL.desc)
+        assertEquals(BackendKind.OFFICIAL, BackendKind.of("official"))
+    }
+
+    @Test
+    fun officialFormRoundTrip() {
+        val f = SyncModel.parseForm("""{"settings":{"enabled":true,"backend":{"type":"official","account_id":" u1 ","account":"a***@example.com"},"x_new":1}}""")
+        assertEquals(BackendKind.OFFICIAL, f.kind)
+        assertEquals(" u1 ", f.officialAccountId)
+        assertFalse(f.backendBlank)
+        val b = JSONObject(f.toSettingsJson()).getJSONObject("backend")
+        assertEquals("official", b.getString("type"))
+        assertEquals("u1", b.getString("account_id"))
+        assertEquals("a***@example.com", b.getString("account"))
+        assertEquals(1, JSONObject(f.toSettingsJson()).getInt("x_new"))
+        // 没登录过：账号号为空算未配置
+        assertTrue(Form(kind = BackendKind.OFFICIAL).backendBlank)
+        assertEquals("官方同步 · a***@example.com", SyncModel.storageBrief(f.copy(officialAccountId = "u1")))
+        assertEquals("官方同步", SyncModel.storageBrief(f.copy(officialAccount = "")))
+    }
+
+    @Test
+    fun parseStatusOfficialAndLogin() {
+        val s = SyncModel.parseStatus(
+            """{"phase":"idle","official":{"account":"a***@example.com","used":1048576,"quota":5242880,"state":"active","expires_at":1800000000,"manage_url":"https://x.example/m"},
+            "login":{"id":3,"state":"waiting","method":"app","url":"https://x.example/auth","user_code":"","expires_at":1800000300,"account_id":"","error":""}}""",
+        )
+        val o = s.official!!
+        assertEquals(1048576L, o.used)
+        assertEquals(5242880L, o.quota)
+        assertEquals(1800000000L, o.expiresAt)
+        assertNull(o.purgeAt)
+        assertEquals("https://x.example/m", o.manageUrl)
+        assertEquals("waiting", s.login!!.state)
+        assertEquals("https://x.example/auth", s.login!!.url)
+        assertEquals(3L, s.login!!.id)
+        assertEquals(1800000300L, s.login!!.expiresAt)
+        val none = SyncModel.parseStatus("""{"phase":"idle"}""")
+        assertNull(none.official)
+        assertNull(none.login)
+    }
+
+    @Test
+    fun officialUsageDescStates() {
+        val base = SyncModel.Official(used = 1024, quota = 4096, state = "active", expiresAt = 1800000000L, purgeAt = 1800086400L)
+        assertEquals("1.0 KB / 4.0 KB", SyncModel.officialUsageLine(base))
+        assertEquals("到期日 2027-01-15", SyncModel.officialUsageDesc(base, today, zone))
+        assertEquals("", SyncModel.officialUsageDesc(base.copy(expiresAt = null), today, zone))
+        assertEquals("云端空间已满，新改动暂不上传", SyncModel.officialUsageDesc(base.copy(used = 4096), today, zone))
+        assertEquals("官方同步已到期，云端数据只读，2027-01-16 删除", SyncModel.officialUsageDesc(base.copy(state = "read_only"), today, zone))
+        assertEquals("官方同步已到期，云端数据只读", SyncModel.officialUsageDesc(base.copy(state = "read_only", purgeAt = null), today, zone))
+        assertEquals("尚未开通官方同步，请到账号中心查看", SyncModel.officialUsageDesc(base.copy(state = "none"), today, zone))
+        assertEquals("", SyncModel.officialUsageDesc(base.copy(state = "purged"), today, zone))
+        assertTrue(SyncModel.officialUsageWarns(base.copy(state = "read_only")))
+        assertTrue(SyncModel.officialUsageWarns(base.copy(used = 4096)))
+        assertFalse(SyncModel.officialUsageWarns(base))
+        assertTrue(SyncModel.officialWritable(base))
+        for (st in listOf("read_only", "purged", "none")) assertFalse(SyncModel.officialWritable(base.copy(state = st)))
+    }
+
+    @Test
+    fun loginStartStepsUseAppMethod() {
+        val a = args(SyncModel.loginStartSteps(null)[0])
+        assertEquals("login_start", cmd(SyncModel.loginStartSteps(null)[0]).op)
+        assertEquals("app", a.getString("method"))
+        assertFalse(a.has("expect_account"))
+        assertFalse(args(SyncModel.loginStartSteps("")[0]).has("expect_account"))
+        assertEquals("u1", args(SyncModel.loginStartSteps("u1")[0]).getString("expect_account"))
+    }
+
+    @Test
+    fun bindStepsSaveEnabledThenTest() {
+        val steps = SyncModel.bindSteps(Form(raw = """{"x":1}"""), "u1", "a***@example.com")
+        assertEquals(3, steps.size)
+        val j = JSONObject((steps[0] as Step.SetSettings).json)
+        assertTrue(j.getBoolean("enabled"))
+        assertEquals("u1", j.getJSONObject("backend").getString("account_id"))
+        assertEquals("test_connection", cmd(steps[1]).op)
+        assertEquals(Step.ReadStatus, steps[2])
+    }
+
+    @Test
+    fun bindStepsKeepEnabledSkipsTest() {
+        val steps = SyncModel.bindSteps(Form(enabled = false, kind = BackendKind.OFFICIAL, officialAccountId = "old"), "u2", "b***@example.com", keepEnabled = true)
+        assertEquals(1, steps.size)
+        val j = JSONObject((steps[0] as Step.SetSettings).json)
+        assertFalse(j.getBoolean("enabled"))
+        assertEquals("u2", j.getJSONObject("backend").getString("account_id"))
+    }
+
+    @Test
+    fun needsLoginWhenNoSecretOrReloginError() {
+        val saved = Form(kind = BackendKind.OFFICIAL, officialAccountId = "u1")
+        assertTrue(SyncModel.needsLogin(saved, SyncModel.Status(hasSecret = false)))
+        assertFalse(SyncModel.needsLogin(saved, SyncModel.Status(hasSecret = true)))
+        assertTrue(SyncModel.needsLogin(saved, SyncModel.Status(hasSecret = true, lastError = SyncModel.RELOGIN)))
+        // 整串比对，与设置端一致
+        assertFalse(SyncModel.needsLogin(saved, SyncModel.Status(hasSecret = true, lastError = " ${SyncModel.RELOGIN} ")))
+        assertFalse(SyncModel.needsLogin(Form(), SyncModel.Status(hasSecret = false)))
+    }
+
+    @Test
+    fun callbackUriAccepted() {
+        assertTrue(SyncModel.isOAuthCallback("com.windinput.ime:/oauth/callback"))
+        assertTrue(SyncModel.isOAuthCallback("com.windinput.ime:/oauth/callback?code=c&state=s"))
+        assertTrue(SyncModel.isOAuthCallback("com.windinput.ime:/oauth/callback?error=access_denied&state=s"))
+        for (bad in listOf(
+            "",
+            "坏的 地址",
+            "https://windinput.com/oauth/callback?code=c",
+            "com.windinput.imex:/oauth/callback?code=c",
+            "com.windinput.ime:/oauth/callback2?code=c",
+            "com.windinput.ime:/oauth/callback/x?code=c",
+            "com.windinput.ime:/oauth?code=c",
+            "com.windinput.ime:/other",
+            "com.windinput.ime:oauth/callback?code=c",
+            "com.windinput.ime://oauth/callback?code=c",
+            "com.windinput.ime://evil.example.com/oauth/callback?code=c",
+            "com.windinput.ime:/oauth/../oauth/callback?code=c",
+        )) {
+            assertFalse(bad, SyncModel.isOAuthCallback(bad))
+        }
+    }
+
+    @Test
+    fun officialWizardGoesThroughLogin() {
+        assertEquals(WizStep.LOGIN, SyncModel.nextStep(WizStep.STORAGE, false, "official", false))
+        assertEquals(2, WizStep.LOGIN.number)
+        assertEquals(WizStep.KEY, SyncModel.nextStep(WizStep.LOGIN, false, "", false))
+        assertEquals(WizStep.IDENTITY, SyncModel.nextStep(WizStep.LOGIN, true, "", true))
+        assertEquals(WizStep.DONE, SyncModel.nextStep(WizStep.LOGIN, true, "", false))
+        assertEquals(WizStep.STORAGE, SyncModel.backStep(WizStep.LOGIN))
+        assertEquals("本机此前已加入，同步已重新开启。", SyncModel.doneText(WizStep.LOGIN, ""))
+        assertTrue("仍处于关闭" in SyncModel.doneText(WizStep.LOGIN, "relogin_off"))
+        assertEquals("已重新登录，同步会继续。", SyncModel.doneText(WizStep.LOGIN, "relogin"))
+        // 官方同步没有地址与密码要填
+        assertNull(SyncModel.checkWizardStorage(Form(), Form(kind = BackendKind.OFFICIAL), false, ""))
+    }
+
+    @Test
+    fun officialNeverSendsSecret() {
+        val f = Form(kind = BackendKind.OFFICIAL, officialAccountId = "u1", officialAccount = "a***@x.com")
+        val steps = SyncModel.wizardTestSteps(f, "pw")
+        assertTrue(steps.none { it is Step.Command && it.op == "set_secret" })
+        assertEquals(SyncModel.bindSteps(f, "u1", "a***@x.com"), steps)
+    }
+
+    @Test
+    fun loginStartStepsDeviceMethod() {
+        val a = args(SyncModel.loginStartSteps("u1", method = "device")[0])
+        assertEquals("device", a.getString("method"))
+        assertEquals("u1", a.getString("expect_account"))
+    }
+
+    @Test
+    fun loginEventOnlyForOwnWaitingLogin() {
+        val ok = SyncModel.Login(state = "ok", method = "app", accountId = "u1", account = "a***@x.com")
+        val waiting = SyncModel.LoginPhase.WAITING
+        assertEquals(SyncModel.LoginEvent.Ok("u1", "a***@x.com"), SyncModel.loginEvent(waiting, "app", ok, busy = false))
+        // 有命令在途先不动；不是这次发起的方式、不在等待中都不看
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "app", ok, busy = true))
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "device", ok, busy = false))
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(SyncModel.LoginPhase.STARTING, "app", ok, busy = false))
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "app", null, busy = false))
+        val err = SyncModel.Login(state = "error", method = "app", error = "已取消")
+        assertEquals(SyncModel.LoginEvent.Failed("已取消"), SyncModel.loginEvent(waiting, "app", err, busy = true))
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "app", ok.copy(state = "waiting"), busy = false))
+    }
+
+    @Test
+    fun otherAccountHintOnlyWhenReconfiguringOfficial() {
+        val saved = Form(kind = BackendKind.OFFICIAL, officialAccountId = "u1")
+        assertEquals(SyncModel.SWITCH_ACCOUNT_HINT, SyncModel.loginErrorHint(saved, SyncModel.LINK_ERR_OTHER_ACCOUNT, linkMode = false))
+        assertEquals("", SyncModel.loginErrorHint(saved, SyncModel.LINK_ERR_OTHER_ACCOUNT, linkMode = true))
+        assertEquals("", SyncModel.loginErrorHint(webdav, SyncModel.LINK_ERR_OTHER_ACCOUNT, linkMode = false))
+        assertEquals("", SyncModel.loginErrorHint(saved, "已取消", linkMode = false))
+        assertEquals("要换用其他账号，请先在同步页清除同步配置", SyncModel.SWITCH_ACCOUNT_HINT)
+    }
+
+    @Test
+    fun parseInspectOfficial() {
+        val v = SyncModel.parseInspect(
+            """{"encrypted":false,"backend":{"type":"official","account_id":"u1","account":"a***@x.com"},"skip_cert_verify":false}""",
+        ) as SyncModel.LinkInspect.Ok
+        assertEquals(BackendKind.OFFICIAL, v.kind)
+        assertEquals("a***@x.com", v.location)
+        assertEquals("u1", v.accountId)
+        assertEquals("", v.account)
+        val text = SyncModel.importConfirmText(v, configured = false)
+        assertTrue("官方同步：a***@x.com" in text)
+        assertFalse("用户名" in text)
+    }
+
+    @Test
+    fun officialLinkErrorsShownAsIs() {
+        assertEquals(SyncModel.LINK_NEED_LOGIN to false, SyncModel.importLinkFailure(SyncModel.LINK_NEED_LOGIN))
+        assertEquals(SyncModel.LINK_ERR_OTHER_ACCOUNT to false, SyncModel.importLinkFailure(SyncModel.LINK_ERR_OTHER_ACCOUNT))
+    }
+
+    @Test
+    fun accountCenterOnlyHttps() {
+        assertTrue(SyncModel.isHttpsUrl("https://account.example.com/sync"))
+        assertTrue(SyncModel.isHttpsUrl("HTTPS://account.example.com"))
+        assertFalse(SyncModel.isHttpsUrl("http://account.example.com"))
+        assertFalse(SyncModel.isHttpsUrl("javascript:alert(1)"))
+        assertFalse(SyncModel.isHttpsUrl("intent://x#Intent;end"))
+        assertFalse(SyncModel.isHttpsUrl("https://"))
+        assertFalse(SyncModel.isHttpsUrl(""))
+    }
+
+    @Test
+    fun fingerprintByAccountId() {
+        val a = Form(kind = BackendKind.OFFICIAL, officialAccountId = "u1", officialAccount = "a***@x.com")
+        // 只换显示邮箱不算换位置；换账号号才算
+        assertFalse(SyncModel.backendLocationChanged(a, a.copy(officialAccount = "b***@x.com")))
+        assertTrue(SyncModel.backendLocationChanged(a, a.copy(officialAccountId = "u2")))
+        assertTrue(SyncModel.backendLocationChanged(a, Form(kind = BackendKind.WEBDAV, wdUrl = "https://d")))
+    }
+
+    @Test
+    fun loginEventMatchesReplyIdAndExpires() {
+        val waiting = SyncModel.LoginPhase.WAITING
+        val ok = SyncModel.Login(id = 5, state = "ok", method = "app", accountId = "u1", account = "a***")
+        assertEquals(SyncModel.LoginEvent.Ok("u1", "a***"), SyncModel.loginEvent(waiting, "app", ok, busy = false, loginId = 5))
+        // 编号不同（上一次登录的 ok / error）不看
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "app", ok, busy = false, loginId = 6))
+        val err = SyncModel.Login(id = 4, state = "error", method = "app", error = "已取消登录")
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "app", err, busy = false, loginId = 5))
+        // 截止时间已过仍在等：超时
+        val w = SyncModel.Login(id = 5, state = "waiting", method = "app", expiresAt = 100)
+        assertEquals(SyncModel.LoginEvent.Expired, SyncModel.loginEvent(waiting, "app", w, busy = false, loginId = 5, now = 100))
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "app", w, busy = false, loginId = 5, now = 99))
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "app", w.copy(expiresAt = 0), busy = false, loginId = 5, now = 1000))
+        assertEquals("登录已超时，请重试", SyncModel.LOGIN_TIMED_OUT)
+    }
+
+    @Test
+    fun linkOfOtherOfficialAccountRefusedBeforeLogin() {
+        val p = SyncModel.parseInspect(
+            """{"encrypted":false,"backend":{"type":"official","account_id":"u2","account":"b***@x.com"}}""",
+        ) as SyncModel.LinkInspect.Ok
+        val saved = Form(kind = BackendKind.OFFICIAL, officialAccountId = "u1")
+        assertTrue(SyncModel.linkSwitchesAccount(saved, p))
+        assertFalse(SyncModel.linkSwitchesAccount(saved.copy(officialAccountId = "u2"), p))
+        assertFalse(SyncModel.linkSwitchesAccount(webdav, p))
+        assertFalse(SyncModel.linkSwitchesAccount(Form(kind = BackendKind.OFFICIAL), p))
+        assertEquals("配置文本属于另一个账号。要换用其他账号，请先在同步页清除同步配置", SyncModel.LINK_SWITCH_ACCOUNT)
+    }
+
+    @Test
+    fun officialIgnoresSkipCert() {
+        val steps = SyncModel.bindSteps(webdav.copy(skipCertVerify = true), "u1", "a***")
+        assertFalse(JSONObject((steps[0] as Step.SetSettings).json).has("skip_cert_verify"))
+        val f = Form(kind = BackendKind.OFFICIAL, officialAccountId = "u1", officialAccount = "a***", skipCertVerify = true)
+        assertEquals("官方同步 · a***", SyncModel.storageSummary(f))
+        val p = SyncModel.parseInspect(
+            """{"encrypted":false,"backend":{"type":"official","account_id":"u1","account":"a***"},"skip_cert_verify":true}""",
+        ) as SyncModel.LinkInspect.Ok
+        assertFalse("跳过证书验证" in SyncModel.importConfirmText(p, configured = false))
+    }
+
+    @Test
+    fun wizardDefaultsToOfficialWhenUnconfigured() {
+        assertEquals(BackendKind.OFFICIAL, SyncModel.wizardForm(Form()).kind)
+        assertEquals(BackendKind.WEBDAV, SyncModel.wizardForm(webdav).kind)
+        val official = Form(kind = BackendKind.OFFICIAL, officialAccountId = "u1")
+        assertEquals(official, SyncModel.wizardForm(official))
+    }
+
+    @Test
+    fun browserOpenFailureCarriesReason() {
+        assertEquals("无法打开浏览器（没有可用的浏览器），可改用验证码登录", SyncModel.browserOpenFailed("没有可用的浏览器"))
     }
 }

@@ -116,6 +116,8 @@ tasks.withType<Test>().configureEach {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    // 官方同步登录用 Custom Tab 打开授权页
+    implementation(libs.androidx.browser)
     // ExploreByTouchHelper：自绘键盘 / 候选栏的无障碍虚拟节点（TalkBack、uiautomator 都靠它看见键）
     implementation(libs.androidx.customview)
     implementation(platform(libs.androidx.compose.bom))

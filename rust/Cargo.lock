@@ -2525,6 +2525,7 @@ dependencies = [
  "getrandom 0.2.17",
  "hkdf",
  "hmac",
+ "md-5",
  "miniz_oxide 0.8.9",
  "percent-encoding",
  "quick-xml 0.37.5",
