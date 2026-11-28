@@ -8,6 +8,18 @@
          用户可在系统设置里收回，收回后输入功能不受影响 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- 官方同步登录：查有没有支持 Custom Tab 的浏览器，没有就退回普通的打开网页 -->
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <!-- 系统备份：设置与个人词库进备份，剪贴板历史、出厂数据、缓存不进（见 res/xml/backup_rules.xml） -->
     <application
         android:name=".WindInputApp"
@@ -62,6 +74,23 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 官方同步授权回跳（com.windinput.ime:/oauth/callback）：不显示界面，转交核心后回到设置页。
+             自定义 scheme 没有主机时 path 不参与匹配，所以只按 scheme 过滤，路径由 Activity 自己核对 -->
+        <activity
+            android:name=".settings.OAuthCallbackActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.windinput.ime" />
             </intent-filter>
         </activity>
 

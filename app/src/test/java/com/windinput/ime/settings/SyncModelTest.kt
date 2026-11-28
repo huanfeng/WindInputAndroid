@@ -963,7 +963,117 @@ class SyncModelTest {
         assertTrue(SyncModel.needsLogin(saved, SyncModel.Status(hasSecret = false)))
         assertFalse(SyncModel.needsLogin(saved, SyncModel.Status(hasSecret = true)))
         assertTrue(SyncModel.needsLogin(saved, SyncModel.Status(hasSecret = true, lastError = SyncModel.RELOGIN)))
+        // 整串比对，与设置端一致
+        assertFalse(SyncModel.needsLogin(saved, SyncModel.Status(hasSecret = true, lastError = " ${SyncModel.RELOGIN} ")))
         assertFalse(SyncModel.needsLogin(Form(), SyncModel.Status(hasSecret = false)))
+    }
+
+    @Test
+    fun callbackUriAccepted() {
+        assertTrue(SyncModel.isOAuthCallback("com.windinput.ime:/oauth/callback"))
+        assertTrue(SyncModel.isOAuthCallback("com.windinput.ime:/oauth/callback?code=c&state=s"))
+        assertTrue(SyncModel.isOAuthCallback("com.windinput.ime:/oauth/callback?error=access_denied&state=s"))
+        for (bad in listOf(
+            "",
+            "坏的 地址",
+            "https://windinput.com/oauth/callback?code=c",
+            "com.windinput.imex:/oauth/callback?code=c",
+            "com.windinput.ime:/oauth/callback2?code=c",
+            "com.windinput.ime:/oauth/callback/x?code=c",
+            "com.windinput.ime:/oauth?code=c",
+            "com.windinput.ime:/other",
+            "com.windinput.ime:oauth/callback?code=c",
+            "com.windinput.ime://oauth/callback?code=c",
+            "com.windinput.ime://evil.example.com/oauth/callback?code=c",
+            "com.windinput.ime:/oauth/../oauth/callback?code=c",
+        )) {
+            assertFalse(bad, SyncModel.isOAuthCallback(bad))
+        }
+    }
+
+    @Test
+    fun officialWizardGoesThroughLogin() {
+        assertEquals(WizStep.LOGIN, SyncModel.nextStep(WizStep.STORAGE, false, "official", false))
+        assertEquals(2, WizStep.LOGIN.number)
+        assertEquals(WizStep.KEY, SyncModel.nextStep(WizStep.LOGIN, false, "", false))
+        assertEquals(WizStep.IDENTITY, SyncModel.nextStep(WizStep.LOGIN, true, "", true))
+        assertEquals(WizStep.DONE, SyncModel.nextStep(WizStep.LOGIN, true, "", false))
+        assertEquals(WizStep.STORAGE, SyncModel.backStep(WizStep.LOGIN))
+        assertEquals("本机此前已加入，同步已重新开启。", SyncModel.doneText(WizStep.LOGIN, ""))
+        assertTrue("仍处于关闭" in SyncModel.doneText(WizStep.LOGIN, "relogin_off"))
+        // 官方同步没有地址与密码要填
+        assertNull(SyncModel.checkWizardStorage(Form(), Form(kind = BackendKind.OFFICIAL), false, ""))
+    }
+
+    @Test
+    fun officialNeverSendsSecret() {
+        val f = Form(kind = BackendKind.OFFICIAL, officialAccountId = "u1", officialAccount = "a***@x.com")
+        val steps = SyncModel.wizardTestSteps(f, "pw")
+        assertTrue(steps.none { it is Step.Command && it.op == "set_secret" })
+        assertEquals(SyncModel.bindSteps(f, "u1", "a***@x.com"), steps)
+    }
+
+    @Test
+    fun loginStartStepsDeviceMethod() {
+        val a = args(SyncModel.loginStartSteps("u1", method = "device")[0])
+        assertEquals("device", a.getString("method"))
+        assertEquals("u1", a.getString("expect_account"))
+    }
+
+    @Test
+    fun loginEventOnlyForOwnWaitingLogin() {
+        val ok = SyncModel.Login(state = "ok", method = "app", accountId = "u1", account = "a***@x.com")
+        val waiting = SyncModel.LoginPhase.WAITING
+        assertEquals(SyncModel.LoginEvent.Ok("u1", "a***@x.com"), SyncModel.loginEvent(waiting, "app", ok, busy = false))
+        // 有命令在途先不动；不是这次发起的方式、不在等待中都不看
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "app", ok, busy = true))
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "device", ok, busy = false))
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(SyncModel.LoginPhase.STARTING, "app", ok, busy = false))
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "app", null, busy = false))
+        val err = SyncModel.Login(state = "error", method = "app", error = "已取消")
+        assertEquals(SyncModel.LoginEvent.Failed("已取消"), SyncModel.loginEvent(waiting, "app", err, busy = true))
+        assertEquals(SyncModel.LoginEvent.None, SyncModel.loginEvent(waiting, "app", ok.copy(state = "waiting"), busy = false))
+    }
+
+    @Test
+    fun otherAccountHintOnlyWhenReconfiguringOfficial() {
+        val saved = Form(kind = BackendKind.OFFICIAL, officialAccountId = "u1")
+        assertEquals(SyncModel.SWITCH_ACCOUNT_HINT, SyncModel.loginErrorHint(saved, SyncModel.LINK_ERR_OTHER_ACCOUNT, linkMode = false))
+        assertEquals("", SyncModel.loginErrorHint(saved, SyncModel.LINK_ERR_OTHER_ACCOUNT, linkMode = true))
+        assertEquals("", SyncModel.loginErrorHint(webdav, SyncModel.LINK_ERR_OTHER_ACCOUNT, linkMode = false))
+        assertEquals("", SyncModel.loginErrorHint(saved, "已取消", linkMode = false))
+        assertEquals("要换用其他账号，请先在同步页清除同步配置", SyncModel.SWITCH_ACCOUNT_HINT)
+    }
+
+    @Test
+    fun parseInspectOfficial() {
+        val v = SyncModel.parseInspect(
+            """{"encrypted":false,"backend":{"type":"official","account_id":"u1","account":"a***@x.com"},"skip_cert_verify":false}""",
+        ) as SyncModel.LinkInspect.Ok
+        assertEquals(BackendKind.OFFICIAL, v.kind)
+        assertEquals("a***@x.com", v.location)
+        assertEquals("u1", v.accountId)
+        assertEquals("", v.account)
+        val text = SyncModel.importConfirmText(v, configured = false)
+        assertTrue("官方同步：a***@x.com" in text)
+        assertFalse("用户名" in text)
+    }
+
+    @Test
+    fun officialLinkErrorsShownAsIs() {
+        assertEquals(SyncModel.LINK_NEED_LOGIN to false, SyncModel.importLinkFailure(SyncModel.LINK_NEED_LOGIN))
+        assertEquals(SyncModel.LINK_ERR_OTHER_ACCOUNT to false, SyncModel.importLinkFailure(SyncModel.LINK_ERR_OTHER_ACCOUNT))
+    }
+
+    @Test
+    fun accountCenterOnlyHttps() {
+        assertTrue(SyncModel.isHttpsUrl("https://account.example.com/sync"))
+        assertTrue(SyncModel.isHttpsUrl("HTTPS://account.example.com"))
+        assertFalse(SyncModel.isHttpsUrl("http://account.example.com"))
+        assertFalse(SyncModel.isHttpsUrl("javascript:alert(1)"))
+        assertFalse(SyncModel.isHttpsUrl("intent://x#Intent;end"))
+        assertFalse(SyncModel.isHttpsUrl("https://"))
+        assertFalse(SyncModel.isHttpsUrl(""))
     }
 
     @Test

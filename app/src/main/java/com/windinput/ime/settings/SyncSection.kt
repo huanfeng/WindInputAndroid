@@ -1,12 +1,19 @@
 package com.windinput.ime.settings
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.browser.customtabs.CustomTabsClient
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -37,6 +46,7 @@ import com.windinput.ime.WindInputApp
 import com.windinput.ime.core.SyncHub
 import com.windinput.ime.settings.SyncModel.Form
 import com.windinput.ime.settings.SyncModel.IdentityView
+import com.windinput.ime.settings.SyncModel.LoginPhase
 import com.windinput.ime.settings.SyncModel.Plan
 import com.windinput.ime.settings.SyncModel.Step
 import com.windinput.ime.settings.SyncModel.WizStep
@@ -139,6 +149,12 @@ internal fun SyncSection(ui: SyncUiState) {
 internal fun SyncFlowScreen(ui: SyncUiState, flow: SyncFlow) {
     // 能关时交给设置页的返回（带动画）；关不得时拦下并说明原因
     BackHandler(enabled = ui.closeBlocked) { ui.closeFlow() }
+    // 授权页要从设置页所在的任务打开（Custom Tab 叠在设置页上，回跳后一并收掉）
+    val host = LocalContext.current
+    DisposableEffect(host) {
+        ui.hostContext = host
+        onDispose { if (ui.hostContext === host) ui.hostContext = null }
+    }
     when (flow) {
         SyncFlow.WIZARD -> WizardFlow(ui)
         SyncFlow.MORE -> MoreFlow(ui)
@@ -172,7 +188,7 @@ private fun MainPage(ui: SyncUiState) {
         // 已保存的是更新版本才有的存储类型（只读）：只能重新配置或清除
         Card(modifier = Modifier.fillMaxWidth()) {
             NavRow("需要更新版本", SyncModel.UNKNOWN_BACKEND_HINT, highlight = true)
-            NavRow("重新配置", "改用 WebDAV 或 S3 兼容存储", icon = SettingsIcons.backup) {
+            NavRow("重新配置", "改用官方同步、WebDAV 或 S3 兼容存储", icon = SettingsIcons.backup) {
                 if (!ui.busy) ui.openWizard()
             }
             ClearRow(ui)
@@ -323,15 +339,7 @@ private fun MainPage(ui: SyncUiState) {
     }
 
     // ── 存储 ──
-    SectionTitle("存储")
-    Card(modifier = Modifier.fillMaxWidth()) {
-        NavRow("存储位置", SyncModel.storageSummary(ui.saved))
-        val desc = SyncModel.usageDesc(st, LocalDate.now())
-        InfoRow("已用空间", listOf(SyncModel.usageLine(st), desc).filter { it.isNotEmpty() }.joinToString("\n")) {
-            MiniButton("刷新", enabled = SyncModel.canRefreshUsage(st, ui.busy)) { ui.refreshUsage() }
-            if (st.usage != null) MiniButton("明细") { ui.openUsage() }
-        }
-    }
+    StorageCard(ui)
 
     // ── 安全 ──
     SectionTitle("安全")
@@ -339,7 +347,53 @@ private fun MainPage(ui: SyncUiState) {
         NavRow(SyncFlow.KEY_VIEW.title, "其他设备加入时要粘贴它；请离线保存", icon = SettingsIcons.privacy) {
             if (!ui.busy) ui.openKeyView()
         }
-        NavRow(SyncFlow.RESET.title, SyncModel.RESET_DESC, icon = SettingsIcons.clear) { if (!ui.busy) ui.openReset() }
+        // 官方同步云端只读、已删除或未开通时不能重置
+        val writable = ui.saved.kind != SyncModel.BackendKind.OFFICIAL || st.official?.let(SyncModel::officialWritable) ?: true
+        if (writable) {
+            NavRow(SyncFlow.RESET.title, SyncModel.RESET_DESC, icon = SettingsIcons.clear) { if (!ui.busy) ui.openReset() }
+        } else {
+            NavRow(SyncFlow.RESET.title, SyncModel.RESET_READ_ONLY, icon = SettingsIcons.clear)
+        }
+    }
+}
+
+/**
+ * 存储卡：位置摘要与已用空间；换存储走「配置向导」。
+ * 官方同步另有「账号中心」（只开 https），登录失效时给「重新登录」，用量取账号口径，满额与只读用警示色。
+ */
+@Composable
+private fun StorageCard(ui: SyncUiState) {
+    val st = ui.status
+    val context = LocalContext.current
+    val official = ui.saved.kind == SyncModel.BackendKind.OFFICIAL
+    SectionTitle("存储")
+    Card(modifier = Modifier.fillMaxWidth()) {
+        val manage = st.official?.manageUrl.orEmpty()
+        if (official && SyncModel.isHttpsUrl(manage)) {
+            InfoRow("存储位置", SyncModel.storageSummary(ui.saved)) {
+                MiniButton("账号中心") { openHttps(context, manage) }
+            }
+        } else {
+            NavRow("存储位置", SyncModel.storageSummary(ui.saved))
+        }
+        if (SyncModel.needsLogin(ui.saved, st)) {
+            InfoRow(SyncModel.ROW_RELOGIN, SyncModel.RELOGIN_DESC) {
+                MiniButton("重新登录", enabled = !ui.busy) { ui.openRelogin() }
+            }
+        }
+        val o = st.official
+        val (line, desc) = when {
+            !official -> SyncModel.usageLine(st) to SyncModel.usageDesc(st, LocalDate.now())
+            // 重启后首轮之前还没取到账号状态
+            o == null -> SyncModel.OFFICIAL_USAGE_NONE to ""
+            else -> SyncModel.officialUsageLine(o) to SyncModel.officialUsageDesc(o, LocalDate.now())
+        }
+        val warn = official && o != null && SyncModel.officialUsageWarns(o)
+        InfoRow("已用空间", listOf(line, if (warn) "" else desc).filter { it.isNotEmpty() }.joinToString("\n")) {
+            MiniButton("刷新", enabled = SyncModel.canRefreshUsage(st, ui.busy)) { ui.refreshUsage() }
+            if (st.usage != null) MiniButton("明细") { ui.openUsage() }
+        }
+        if (warn && desc.isNotEmpty()) Body { ErrorLine(desc) }
     }
 }
 
@@ -455,6 +509,10 @@ private fun WizardFlow(ui: SyncUiState) {
                 WizStep.STORAGE -> {
                     Head("连接存储$n", "同步数据在本机加密后，存放到你选的存储里。")
                 }
+                WizStep.LOGIN -> {
+                    Head("登录清风账号$n", "官方同步用清风账号登录，同步数据仍在本机加密后才上传。")
+                    LoginBlock(ui)
+                }
                 WizStep.TEST -> {
                     Head("测试连接$n", "保存存储设置，并检查能否连上、存储里有没有同步数据。")
                     when {
@@ -491,7 +549,9 @@ private fun WizardFlow(ui: SyncUiState) {
         }
         if (step == WizStep.STORAGE) {
             KindChoices(ui)
-            Body { StorageFields(ui) }
+            Body {
+                if (ui.edit.kind == SyncModel.BackendKind.OFFICIAL) Muted(SyncModel.OFFICIAL_LEAD) else StorageFields(ui)
+            }
         }
         if (step == WizStep.KEY && !ui.wizRemoteInit && ui.newKey.isNotEmpty()) NewKeyBlock(ui)
         if (step == WizStep.IDENTITY) IdentityOptions(ui)
@@ -505,7 +565,10 @@ private fun WizardFlow(ui: SyncUiState) {
         if (SyncModel.backStep(step) != null && ui.newKey.isEmpty()) {
             Btn("上一步", Modifier.weight(1f), enabled = !ui.busy) { ui.wizardBack() }
         }
-        Btn(wizPrimary(step), Modifier.weight(1f), enabled = !ui.busy && wizPrimaryEnabled(ui, step)) { ui.wizardNext() }
+        // 登录步成功后自动往下走，没有手动的下一步
+        if (step != WizStep.LOGIN) {
+            Btn(wizPrimary(step), Modifier.weight(1f), enabled = !ui.busy && wizPrimaryEnabled(ui, step)) { ui.wizardNext() }
+        }
     }
     MessageLine(ui)
 }
@@ -523,17 +586,31 @@ private fun LinkImportFlow(ui: SyncUiState) {
             LinkImportFields(ui)
         }
     }
+    // 官方账号的配置文本：先登录这个账号，成功后接着导入
+    if (ui.linkLoggingIn) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Body {
+                Head("登录清风账号", SyncModel.LINK_NEED_LOGIN)
+                LoginBlock(ui)
+            }
+        }
+    }
     ButtonError(ui.linkErr)
     Buttons {
         Btn("取消", Modifier.weight(1f), enabled = !ui.importing) { ui.closeFlow() }
-        Btn("导入", Modifier.weight(1f), enabled = !ui.busy) { ui.inspectLink() }
+        Btn("导入", Modifier.weight(1f), enabled = !ui.busy && !ui.loginWaiting) { ui.inspectLink() }
     }
     ui.linkPreview?.let { p ->
         val configured = ui.mode == SyncModel.PageMode.CONFIGURED
+        val official = p.kind == SyncModel.BackendKind.OFFICIAL
         ConfirmDialog(
             title = "导入这个存储？",
             text = SyncModel.importConfirmText(p, configured),
-            confirmText = if (configured) "替换并导入" else "导入",
+            confirmText = when {
+                official -> if (configured) "登录并替换" else "登录并导入"
+                configured -> "替换并导入"
+                else -> "导入"
+            },
             onConfirm = { ui.importLink() },
             onDismiss = { ui.linkPreview = null },
         )
@@ -570,6 +647,7 @@ private fun wizPrimary(step: WizStep): String = when (step) {
 
 private fun wizPrimaryEnabled(ui: SyncUiState, step: WizStep): Boolean = when (step) {
     WizStep.TEST -> ui.wizTestOk
+    WizStep.LOGIN -> false
     // 远端为空：用正文的「生成同步密钥」，生成后勾了「我已保存」才能下一步
     WizStep.KEY -> ui.wizRemoteInit || (ui.newKey.isNotEmpty() && ui.keyAck)
     WizStep.IDENTITY -> ui.idLoaded
@@ -589,6 +667,93 @@ private fun LinkImportFields(ui: SyncUiState) {
     )
     if (ui.linkPassVisible) Field("口令", ui.linkPass, secret = true) { ui.linkPass = it }
     if (ui.importing) Muted("正在连接存储并导入，可能要一两分钟…")
+}
+
+/**
+ * 官方同步的登录进度（向导登录步、导入官方账号的配置文本共用）：回跳方式提示回到这里，可重新打开或改用验证码；
+ * 验证码方式显示码与输入页。失败给「重试」，重新配置登录到另一个账号时错误下方另有说明
+ */
+@Composable
+private fun LoginBlock(ui: SyncUiState) {
+    val context = LocalContext.current
+    val phase = ui.loginPhase
+    val device = ui.loginMethod == "device"
+    when {
+        phase == LoginPhase.STARTING && !device -> Muted("正在打开授权页…")
+        device && (phase == LoginPhase.STARTING || (phase == LoginPhase.WAITING && ui.loginCode.isEmpty())) -> Muted("正在获取验证码…")
+        phase == LoginPhase.WAITING && !device -> {
+            Muted(SyncModel.LOGIN_BROWSER_HINT)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Btn("重新打开", Modifier.weight(1f), enabled = ui.loginUrl.isNotEmpty()) { ui.reopenAuthPage() }
+                Btn("用验证码登录", Modifier.weight(1f), enabled = !ui.busy) { ui.startLogin("device") }
+            }
+        }
+        phase == LoginPhase.WAITING -> {
+            Muted(SyncModel.LOGIN_DEVICE_HINT)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(text = ui.loginCode, fontFamily = FontFamily.Monospace, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                MiniButton("复制") { ui.copyLoginCode() }
+            }
+            val uri = ui.loginUri
+            if (SyncModel.isHttpsUrl(uri)) {
+                TextButton(text = uri, modifier = Modifier.fillMaxWidth(), onClick = { openHttps(context, uri) })
+            } else {
+                Text(text = uri)
+            }
+        }
+        phase == LoginPhase.BINDING -> Muted("登录成功，正在连接…")
+        else -> {}
+    }
+    ErrorLine(ui.loginErr)
+    if (phase == LoginPhase.FAILED) {
+        TextButton(text = "重试", enabled = !ui.busy, modifier = Modifier.fillMaxWidth(), onClick = { ui.retryLogin() })
+    }
+    if (ui.loginHint.isNotEmpty()) Muted(ui.loginHint)
+}
+
+/** 外部打开 https 网址（账号中心、验证码页）；别的协议一律不开 */
+private fun openHttps(context: Context, url: String) {
+    if (!SyncModel.isHttpsUrl(url)) return
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).withTaskFlag(context))
+    } catch (e: ActivityNotFoundException) {
+        Toast.makeText(context, "没有可打开网页的应用", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** 不是从 Activity 打开时要另起任务 */
+private fun Intent.withTaskFlag(context: Context): Intent = apply {
+    if (context.findActivity() == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+}
+
+private fun Context.findActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+/**
+ * 打开授权页：优先 Custom Tab，设备上没有支持它的浏览器时退回 ACTION_VIEW。打不开返回 false。
+ * 只开 http / https（授权页地址取自服务端元数据）
+ */
+private fun openAuthPage(context: Context, url: String): Boolean {
+    val uri = Uri.parse(url)
+    if (uri.scheme?.lowercase() !in setOf("http", "https")) return false
+    return try {
+        if (CustomTabsClient.getPackageName(context, null) != null) {
+            val tab = CustomTabsIntent.Builder().build()
+            tab.intent.withTaskFlag(context)
+            tab.launchUrl(context, uri)
+        } else {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).withTaskFlag(context))
+        }
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    }
 }
 
 /** 状态区「需要确认本机身份」打开：内容同向导第 4 步 */
@@ -1137,6 +1302,30 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     /** 正在弹确认框的危险操作（移除设备、确认大批量删除），null = 没有 */
     var confirmKey by mutableStateOf<String?>(null)
 
+    // 官方同步登录（向导登录步、导入官方账号的配置文本共用）
+    var loginPhase by mutableStateOf(LoginPhase.IDLE)
+    /** `app`（回跳）或 `device`（验证码） */
+    var loginMethod by mutableStateOf("")
+    var loginUrl by mutableStateOf("")
+    var loginCode by mutableStateOf("")
+    var loginUri by mutableStateOf("")
+    var loginErr by mutableStateOf("")
+    /** 错误下方的补充说明（换账号要先清除配置） */
+    var loginHint by mutableStateOf("")
+    /** 要求登录的账号号（重新登录、导入配置文本） */
+    private var loginExpect: String? = null
+    /** 已登录成功的账号号与打码邮箱：存设置或测连接失败时「重试」只重做那一步 */
+    private var loginAccount: Pair<String, String>? = null
+    /** 重新登录而总开关是关的：登录后只写回账号，不重开同步 */
+    private var reloginKeepOff = false
+    /** 这次登录属于导入配置文本：成功后接着导入，不存设置 */
+    private var linkMode = false
+    /** 每收到一次 `login_start` 回执加一：回执之前开始读的状态快照里的登录进度是上一次的，不看 */
+    private var loginEpoch = 0
+
+    /** 当前子页的 Context（设置页 Activity），打开授权页用；没有时退回应用 Context 另起任务 */
+    var hostContext: Context? = null
+
     private fun handle(): MobileSyncHandle? {
         val core = CoreAccess.obtainCore(context) ?: return null
         return SyncHub.get(context, core, (context as WindInputApp).dataDirs)
@@ -1155,6 +1344,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
 
     /** 读设置与状态（已加入时连设备名册）。有命令在途时不读设置：读到的可能是写之前的 */
     suspend fun reload() {
+        val epoch = loginEpoch
         val got = withContext(Dispatchers.IO) {
             // 设置里没填名称时，默认显示名由核心按系统设备名与型号取（见 SyncHub）
             handle()?.let { h -> h.getSettings() to h.status() }
@@ -1164,7 +1354,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
             return
         }
         if (!busy) applyForm(SyncModel.parseForm(got.first))
-        applyStatus(SyncModel.parseStatus(got.second))
+        applyStatus(SyncModel.parseStatus(got.second), loginFresh = epoch == loginEpoch)
         loaded = true
         if (clearPolls > 0 && !busy) {
             clearPolls--
@@ -1177,16 +1367,18 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     }
 
     suspend fun refreshStatus() {
+        val epoch = loginEpoch
         val s = withContext(Dispatchers.IO) { handle()?.status() } ?: return
-        applyStatus(SyncModel.parseStatus(s))
+        applyStatus(SyncModel.parseStatus(s), loginFresh = epoch == loginEpoch)
     }
 
-    private fun applyStatus(s: SyncModel.Status) {
+    private fun applyStatus(s: SyncModel.Status, loginFresh: Boolean) {
         status = s
         if (SyncModel.pageMode(s.configured, saved) == SyncModel.PageMode.CONFIGURED && !devicesLoaded) {
             devicesLoaded = true
             loadDevices()
         }
+        if (loginFresh) onLoginStatus(s.login)
     }
 
     /**
@@ -1393,6 +1585,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     /** 离开了某个子页（含侧滑返回）：已完成的步骤不回滚，输入的机密与读到的密钥清掉 */
     fun flowLeft() {
         message = null
+        cancelLogin()
         clearSecrets()
         clearNewKey()
         linkPreview = null
@@ -1427,6 +1620,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         wizErr = ""
         wizDone = ""
         resetIdentity()
+        resetLogin()
         open(SyncFlow.WIZARD)
     }
 
@@ -1435,6 +1629,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         linkErr = ""
         linkPreview = null
         linkNeedPass = false
+        resetLogin()
         open(SyncFlow.LINK_IMPORT)
     }
 
@@ -1625,10 +1820,25 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
 
     val linkPassVisible: Boolean get() = linkNeedPass || SyncModel.linkNeedsPassphrase(linkText)
 
-    /** 确认后导入（可能较久，最多 3 分钟）：期间不能关流程；结果未知时提示刷新，不算失败。要确认身份就接着打开确认身份 */
+    /** 确认导入：官方账号的配置文本先登录这个账号（见 [bindLogin]），其余直接导入 */
     fun importLink() {
-        if (busy || linkPreview == null) return
+        val p = linkPreview ?: return
+        if (busy) return
         linkPreview = null
+        linkErr = ""
+        if (p.kind == SyncModel.BackendKind.OFFICIAL) {
+            resetLogin()
+            linkMode = true
+            loginExpect = p.accountId.trim().ifEmpty { null }
+            startLogin("app")
+        } else {
+            sendImportLink()
+        }
+    }
+
+    /** 导入（可能较久，最多 3 分钟）：期间不能关流程；结果未知时提示刷新，不算失败。要确认身份就接着打开确认身份 */
+    private fun sendImportLink() {
+        if (busy) return
         linkErr = ""
         importing = true
         val pass = if (linkPassVisible) linkPass else ""
@@ -1726,6 +1936,14 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
                     wizErr = it
                     return
                 }
+                // 官方同步：先登录，成功后才存设置、测连接
+                if (new.kind == SyncModel.BackendKind.OFFICIAL) {
+                    wizSent = new to null
+                    clearSecrets()
+                    go(SyncModel.nextStep(WizStep.STORAGE, false, "official", false), WizStep.STORAGE, "")
+                    startLogin("app")
+                    return
+                }
                 // wizardTestSteps 里 set_secret 紧跟在写设置之后
                 val secretStep = if (s.isNotEmpty()) 1 else null
                 val steps = SyncModel.wizardTestSteps(new, s)
@@ -1739,6 +1957,8 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
             WizStep.TEST -> if (wizTestOk) {
                 go(SyncModel.nextStep(WizStep.TEST, wizJoined, "", wizNeedsIdentity), WizStep.TEST, "")
             }
+            // 登录成功后自动往下走
+            WizStep.LOGIN -> {}
             WizStep.KEY -> when {
                 // 已生成同步密钥：勾了「我已保存」才完成
                 newKey.isNotEmpty() -> if (keyAck) go(WizStep.DONE, WizStep.KEY, "init")
@@ -1768,6 +1988,11 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     fun wizardBack() {
         if (newKey.isNotEmpty()) return
         SyncModel.backStep(wizStep)?.let {
+            if (wizStep == WizStep.LOGIN) {
+                cancelLogin()
+                loginExpect = null
+                reloginKeepOff = false
+            }
             importKey = ""
             go(it, wizStep, "")
         }
@@ -1880,6 +2105,189 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         keyAck = false
         newKey = key
         wizErr = ""
+    }
+
+    // ── 官方同步登录 ──
+
+    private fun resetLogin() {
+        loginPhase = LoginPhase.IDLE
+        OAuthCallback.pending = false
+        loginMethod = ""
+        loginUrl = ""
+        loginCode = ""
+        loginUri = ""
+        loginErr = ""
+        loginHint = ""
+        loginExpect = null
+        loginAccount = null
+        reloginKeepOff = false
+        linkMode = false
+    }
+
+    /** `login_start` 在途或等授权 */
+    val loginWaiting: Boolean get() = loginPhase == LoginPhase.STARTING || loginPhase == LoginPhase.WAITING
+
+    /** 导入流程里正在走登录 */
+    val linkLoggingIn: Boolean get() = linkMode && loginPhase != LoginPhase.IDLE
+
+    /** 登录告一段落：之后来的回跳不再转交 */
+    private fun settleLogin(phase: LoginPhase) {
+        loginPhase = phase
+        if (phase != LoginPhase.STARTING && phase != LoginPhase.WAITING) OAuthCallback.pending = false
+    }
+
+    /** 开始登录（`app` / `device`），期望账号取 [loginExpect] */
+    fun startLogin(method: String) {
+        if (busy) return
+        loginMethod = method
+        loginUrl = ""
+        loginCode = ""
+        loginUri = ""
+        loginErr = ""
+        loginHint = ""
+        loginAccount = null
+        loginPhase = LoginPhase.STARTING
+        // 换成验证码时，之前等的回跳作废（核心已取消那次登录）
+        OAuthCallback.pending = false
+        run(SyncModel.loginStartSteps(loginExpect, method), refresh = false) { r ->
+            // 回执前已取消（上一步、离开）：收回，免得核心白等
+            if (loginPhase != LoginPhase.STARTING || loginMethod != method) {
+                if (r is StepsResult.Ok) sendLoginCancel()
+                return@run
+            }
+            when (r) {
+                is StepsResult.Ok -> loginStarted(r.replies.first())
+                is StepsResult.Failed -> {
+                    loginErr = SyncModel.keyErrorText("登录", r.error)
+                    settleLogin(LoginPhase.FAILED)
+                }
+            }
+        }
+    }
+
+    /** `login_start` 的回执：回跳方式打开授权页，验证码方式显示码 */
+    private fun loginStarted(reply: String) {
+        loginEpoch++
+        loginPhase = LoginPhase.WAITING
+        val o = runCatching { JSONObject(reply) }.getOrDefault(JSONObject())
+        o.optString("user_code").takeIf { it.isNotEmpty() }?.let {
+            loginCode = it
+            loginUri = o.optString("verification_uri")
+        }
+        val url = o.optString("url")
+        if (loginMethod == "app") OAuthCallback.pending = true
+        if (url.isNotEmpty()) {
+            loginUrl = url
+            reopenAuthPage()
+        }
+    }
+
+    /** 打开（或「重新打开」）授权页；打不开时提示改用验证码 */
+    fun reopenAuthPage() {
+        if (loginUrl.isEmpty()) return
+        if (!openAuthPage(hostContext ?: context, loginUrl)) loginErr = "无法打开浏览器，可改用验证码登录"
+    }
+
+    fun copyLoginCode() {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("login-code", loginCode))
+        showMessage("已复制验证码")
+    }
+
+    /** 「重试」：已登录成功、只是存设置或测连接失败就重做那一步，否则重新登录 */
+    fun retryLogin() {
+        if (loginAccount != null) {
+            bindLogin()
+            return
+        }
+        startLogin(loginMethod.ifEmpty { "app" })
+    }
+
+    /** 存储卡「重新登录」：向导直接开在登录步，要求登录当前账号；总开关关着就保持关闭 */
+    fun openRelogin() {
+        if (busy) return
+        openWizard()
+        loginExpect = saved.officialAccountId.trim().ifEmpty { null }
+        reloginKeepOff = !saved.enabled
+        wizSent = saved to null
+        go(WizStep.LOGIN, WizStep.STORAGE, "")
+        startLogin("app")
+    }
+
+    /** 取消进行中的登录（上一步、离开子页）；绑定在途不取消，否则令牌会被吊销。已登录但绑定失败的也取消，没用上的令牌随之吊销 */
+    private fun cancelLogin() {
+        val unused = loginPhase == LoginPhase.FAILED && loginAccount != null
+        if (loginWaiting || unused) sendLoginCancel()
+        settleLogin(LoginPhase.IDLE)
+    }
+
+    /** 发 `login_cancel`：不占 busy、不等结果 */
+    private fun sendLoginCancel() {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { handle()?.command("login_cancel", "{}") }
+            }
+        }
+    }
+
+    /** 状态里的登录进度：只看本流程发起、回执已到的这次登录 */
+    private fun onLoginStatus(l: SyncModel.Login?) {
+        if (l == null || flow != (if (linkMode) SyncFlow.LINK_IMPORT else SyncFlow.WIZARD)) return
+        if (loginPhase == LoginPhase.WAITING && l.state == "waiting" && l.method == loginMethod && l.userCode.isNotEmpty()) {
+            loginCode = l.userCode
+            loginUri = l.verificationUri
+        }
+        when (val e = SyncModel.loginEvent(loginPhase, loginMethod, l, busy)) {
+            is SyncModel.LoginEvent.Ok -> {
+                loginAccount = e.accountId to e.account
+                bindLogin()
+            }
+            is SyncModel.LoginEvent.Failed -> {
+                loginErr = e.error
+                loginHint = SyncModel.loginErrorHint(saved, e.error, linkMode)
+                settleLogin(LoginPhase.FAILED)
+            }
+            SyncModel.LoginEvent.None -> {}
+        }
+    }
+
+    /** 登录成功之后：导入流程接着导入配置文本；向导存设置（切到这个账号）并测试连接，之后同测试连接通过 */
+    private fun bindLogin() {
+        val (id, account) = loginAccount ?: return
+        loginErr = ""
+        loginHint = ""
+        if (linkMode) {
+            settleLogin(LoginPhase.IDLE)
+            sendImportLink()
+            return
+        }
+        settleLogin(LoginPhase.BINDING)
+        val keepOff = reloginKeepOff
+        val form = wizSent?.first ?: saved
+        // 总开关关着时只写回设置；run 结束后的兜底刷新会重读设置与状态
+        run(SyncModel.bindSteps(form, id, account, keepEnabled = keepOff)) { r ->
+            if (flow != SyncFlow.WIZARD || loginPhase != LoginPhase.BINDING) return@run
+            when (r) {
+                is StepsResult.Ok -> {
+                    settleLogin(LoginPhase.IDLE)
+                    if (keepOff) {
+                        go(WizStep.DONE, WizStep.LOGIN, "relogin_off")
+                    } else {
+                        val reply = r.replies[r.replies.size - 2]
+                        val st = SyncModel.parseStatus(r.replies.last())
+                        status = st
+                        wizRemoteInit = JSONObject(reply).optBoolean("remote_initialized")
+                        wizJoined = JSONObject(reply).optBoolean("joined")
+                        wizNeedsIdentity = st.needsIdentity
+                        go(SyncModel.nextStep(WizStep.LOGIN, wizJoined, "", st.needsIdentity), WizStep.LOGIN, "")
+                    }
+                }
+                is StepsResult.Failed -> {
+                    loginErr = SyncModel.keyErrorText("测试连接", r.error)
+                    settleLogin(LoginPhase.FAILED)
+                }
+            }
+        }
     }
 
     // ── 本机身份 ──
