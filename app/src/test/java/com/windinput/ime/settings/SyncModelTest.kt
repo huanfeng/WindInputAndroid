@@ -290,19 +290,28 @@ class SyncModelTest {
     // ── 子页路由 ──
 
     @Test
-    fun flowRoutesNestLinkPagesUnderMore() {
-        val more = SyncFlow.MORE.title
-        assertEquals(more to SyncFlow.LINK_IMPORT.title, SyncFlow.openFrom(more, SyncFlow.LINK_IMPORT))
-        assertEquals(more to SyncFlow.LINK_EXPORT.title, SyncFlow.openFrom(more, SyncFlow.LINK_EXPORT))
-        // 未配置时导入在主页面上，是一级子页；导入后要确认身份时不叠在「更多操作」下
+    fun flowRoutesAreOneLevel() {
         assertEquals(SyncFlow.LINK_IMPORT.title to null, SyncFlow.openFrom(null, SyncFlow.LINK_IMPORT))
-        assertEquals(SyncFlow.IDENTITY.title to null, SyncFlow.openFrom(more, SyncFlow.IDENTITY))
-        assertEquals(SyncFlow.LINK_EXPORT, SyncFlow.current(more, SyncFlow.LINK_EXPORT.title))
-        assertEquals(SyncFlow.MORE, SyncFlow.current(more, null))
+        assertEquals(SyncFlow.LINK_EXPORT, SyncFlow.current(null, SyncFlow.LINK_EXPORT.title))
         assertNull(SyncFlow.current(null, null))
         assertNull(SyncFlow.current("别的页", null))
-        assertEquals(more to null, SyncFlow.up(more, SyncFlow.LINK_IMPORT.title))
         assertEquals(null to null, SyncFlow.up(SyncFlow.WIZARD.title, null))
+        assertEquals(SyncFlow.RESET.title to null, SyncFlow.up(SyncFlow.RESET.title, SyncFlow.LINK_IMPORT.title))
+    }
+
+    @Test
+    fun serverCardTitleAndSubtitle() {
+        assertEquals("已配置 · WebDAV", SyncModel.serverTitle(webdav))
+        assertEquals("https://dav.example.com/w · 用户 u", SyncModel.serverSubtitle(webdav))
+        assertEquals("https://dav.example.com/w · 用户 u · 跳过证书验证", SyncModel.serverSubtitle(webdav.copy(skipCertVerify = true)))
+        val s3 = Form(kind = BackendKind.S3, s3Endpoint = "https://s3.example.com", s3Bucket = "b", s3Prefix = "p")
+        assertEquals("已配置 · S3", SyncModel.serverTitle(s3))
+        assertEquals("https://s3.example.com · b/p", SyncModel.serverSubtitle(s3))
+        assertEquals("https://s3.example.com · b · 跳过证书验证", SyncModel.serverSubtitle(s3.copy(s3Prefix = "", skipCertVerify = true)))
+        val o = Form(kind = BackendKind.OFFICIAL, officialAccountId = "u1", officialAccount = "a***@example.com", skipCertVerify = true)
+        assertEquals("已配置 · 官方同步", SyncModel.serverTitle(o))
+        assertEquals("账号 a***@example.com", SyncModel.serverSubtitle(o))
+        assertEquals("", SyncModel.serverSubtitle(o.copy(officialAccount = "")))
     }
 
     @Test

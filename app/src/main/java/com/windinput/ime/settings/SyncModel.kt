@@ -716,6 +716,23 @@ internal object SyncModel {
         else -> "WebDAV · ${urlHost(f.wdUrl)}"
     }
 
+    /** 服务器卡已配置时的标题：「已配置 · 官方同步 / WebDAV / S3」 */
+    fun serverTitle(f: Form): String = "已配置 · " + when {
+        f.kind == BackendKind.OFFICIAL -> "官方同步"
+        f.s3 -> "S3"
+        else -> "WebDAV"
+    }
+
+    /** 服务器卡已配置时的副标题（存储信息）；官方同步没有账号时为空，非官方跳过证书验证时末尾标出 */
+    fun serverSubtitle(f: Form): String {
+        val base = when {
+            f.kind == BackendKind.OFFICIAL -> f.officialAccount.trim().let { if (it.isEmpty()) "" else "账号 $it" }
+            f.s3 -> "${f.s3Endpoint.trim()} · ${f.s3Bucket.trim()}" + f.s3Prefix.trim().let { if (it.isEmpty()) "" else "/$it" }
+            else -> "${f.wdUrl.trim()} · 用户 ${f.wdUser.trim()}"
+        }
+        return if (f.skipCertVerify && f.kind != BackendKind.OFFICIAL) "$base · 跳过证书验证" else base
+    }
+
     private fun officialLabel(f: Form): String = f.officialAccount.trim().let { if (it.isEmpty()) "官方同步" else "官方同步 · $it" }
 
     /** 地址里的主机（含端口）；不像地址的原样返回 */
@@ -1463,7 +1480,6 @@ internal object SyncModel {
 /** 同步页的子页：[title] 即路由名与标题栏文字，走设置页统一的导航（进出动画、返回保留滚动位置） */
 internal enum class SyncFlow(val title: String) {
     WIZARD("配置向导"),
-    MORE("更多操作"),
     LINK_IMPORT("从配置文本导入"),
     LINK_EXPORT("导出配置文本"),
     IDENTITY("确认本机身份"),
@@ -1480,9 +1496,9 @@ internal enum class SyncFlow(val title: String) {
         /** 当前子页：三层路由时取最深一层 */
         fun current(sub: String?, detail: String?): SyncFlow? = of(detail ?: sub)
 
-        /** 从当前位置打开 [f] 后的 (sub, detail)：「更多操作」里打开的导入导出叠在它下面，其余都是一级子页 */
-        fun openFrom(sub: String?, f: SyncFlow): Pair<String, String?> =
-            if (sub == MORE.title && (f == LINK_IMPORT || f == LINK_EXPORT)) MORE.title to f.title else f.title to null
+        /** 从当前位置打开 [f] 后的 (sub, detail)：都是一级子页 */
+        @Suppress("UNUSED_PARAMETER")
+        fun openFrom(sub: String?, f: SyncFlow): Pair<String, String?> = f.title to null
 
         /** 关闭当前子页后的 (sub, detail)：回上一层 */
         fun up(sub: String?, detail: String?): Pair<String?, String?> = if (detail != null) sub to null else null to null

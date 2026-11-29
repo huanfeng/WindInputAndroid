@@ -137,7 +137,7 @@ internal class SyncHolder(private val context: Context, private val scope: Corou
  * 数据同步页：与电脑版「数据同步」同一套流程与文案（`wind-setting/src/pages/sync/`），纯逻辑在 [SyncModel]。
  *
  * - 未加入同步库：只有配置区（「开始配置」「从配置文本导入」）；
- * - 已加入：配置区（配置向导、更多操作），另有状态、本机、设备、同步内容、存储、安全几个区块。
+ * - 已加入：服务器卡（存储信息、已用空间、同步密钥、配置文本导入导出与清除），另有状态、本机、设备、同步内容、安全几个区块。
  *
  * 电脑版的对话框（向导、导入 / 导出配置文本、确认身份、改号、换组、查看密钥、重置远端）在这里是子页（[SyncFlow]），
  * 系统返回先关子页；新生成的同步密钥没勾「我已保存」、导入在途时关不掉。
@@ -163,7 +163,6 @@ internal fun SyncFlowScreen(ui: SyncUiState, flow: SyncFlow) {
     }
     when (flow) {
         SyncFlow.WIZARD -> WizardFlow(ui)
-        SyncFlow.MORE -> MoreFlow(ui)
         SyncFlow.LINK_IMPORT -> LinkImportFlow(ui)
         SyncFlow.LINK_EXPORT -> LinkExportFlow(ui)
         SyncFlow.IDENTITY -> IdentityFlow(ui)
@@ -175,9 +174,6 @@ internal fun SyncFlowScreen(ui: SyncUiState, flow: SyncFlow) {
         SyncFlow.USAGE -> UsageFlow(ui)
     }
 }
-
-/** 「更多操作」的副标题与入口：配置文本导入导出、清除配置 */
-private const val MORE_SUMMARY = "从配置文本导入 · 导出配置文本 · 清除同步配置"
 
 // ───────────────────────────── 主页面 ─────────────────────────────
 
@@ -192,6 +188,7 @@ private fun MainPage(ui: SyncUiState) {
     val mode = SyncModel.pageMode(st.configured, ui.saved)
     if (mode == SyncModel.PageMode.UNKNOWN_BACKEND) {
         // 已保存的是更新版本才有的存储类型（只读）：只能重新配置或清除
+        SectionTitle("服务器")
         Card(modifier = Modifier.fillMaxWidth()) {
             NavRow("需要更新版本", SyncModel.UNKNOWN_BACKEND_HINT, highlight = true)
             NavRow("重新配置", "改用官方同步、WebDAV 或 S3 兼容存储", icon = SettingsIcons.backup) {
@@ -206,6 +203,7 @@ private fun MainPage(ui: SyncUiState) {
     if (mode == SyncModel.PageMode.SETUP) {
         // 没加入但留有配置（向导中途放弃、清除没清完、远端被重置）：也给清除
         val residue = SyncModel.hasResidue(st.hasSecret, ui.saved)
+        SectionTitle("服务器")
         Card(modifier = Modifier.fillMaxWidth()) {
             NavRow("开始配置", if (residue) SyncModel.residueText(ui.saved) else SyncModel.INTRO, icon = SettingsIcons.backup) {
                 if (!ui.busy) ui.openWizard()
@@ -220,14 +218,8 @@ private fun MainPage(ui: SyncUiState) {
         return
     }
 
-    // ── 配置：向导是配置的唯一入口，导入导出与清除收进「更多操作」 ──
-    SectionTitle("配置")
-    Card(modifier = Modifier.fillMaxWidth()) {
-        NavRow("配置向导 · 已配置", SyncModel.storageBrief(ui.saved), icon = SettingsIcons.backup) {
-            if (!ui.busy) ui.openWizard()
-        }
-        NavRow(SyncFlow.MORE.title, MORE_SUMMARY, icon = SettingsIcons.more) { ui.openMore() }
-    }
+    // ── 服务器：存储信息、已用空间、同步密钥与配置文本操作 ──
+    ServerCard(ui)
 
     // ── 状态 ──
     SectionTitle("状态")
@@ -344,15 +336,9 @@ private fun MainPage(ui: SyncUiState) {
         )
     }
 
-    // ── 存储 ──
-    StorageCard(ui)
-
     // ── 安全 ──
     SectionTitle("安全")
     Card(modifier = Modifier.fillMaxWidth()) {
-        NavRow(SyncFlow.KEY_VIEW.title, "其他设备加入时要粘贴它；请离线保存", icon = SettingsIcons.privacy) {
-            if (!ui.busy) ui.openKeyView()
-        }
         // 官方同步云端只读、已删除或未开通时不能重置
         val writable = ui.saved.kind != SyncModel.BackendKind.OFFICIAL || st.official?.let(SyncModel::officialWritable) ?: true
         if (writable) {
@@ -364,23 +350,20 @@ private fun MainPage(ui: SyncUiState) {
 }
 
 /**
- * 存储卡：位置摘要与已用空间；换存储走「配置向导」。
- * 官方同步另有「账号中心」（只开 https），登录失效时给「重新登录」，用量取账号口径，满额与只读用警示色。
+ * 服务器卡（已配置）：标题行给存储类型与信息，右侧「账号中心」（官方、只开 https）与「重新配置…」；
+ * 官方登录失效给「重新登录」；其后是已用空间（满额与只读用警示色）、同步密钥，底部是配置文本导入导出与清除。
  */
 @Composable
-private fun StorageCard(ui: SyncUiState) {
+private fun ServerCard(ui: SyncUiState) {
     val st = ui.status
     val context = LocalContext.current
     val official = ui.saved.kind == SyncModel.BackendKind.OFFICIAL
-    SectionTitle("存储")
+    SectionTitle("服务器")
     Card(modifier = Modifier.fillMaxWidth()) {
         val manage = st.official?.manageUrl.orEmpty()
-        if (official && SyncModel.isHttpsUrl(manage)) {
-            InfoRow("存储位置", SyncModel.storageSummary(ui.saved)) {
-                MiniButton("账号中心") { openHttps(context, manage) }
-            }
-        } else {
-            NavRow("存储位置", SyncModel.storageSummary(ui.saved))
+        InfoRow(SyncModel.serverTitle(ui.saved), SyncModel.serverSubtitle(ui.saved)) {
+            if (official && SyncModel.isHttpsUrl(manage)) MiniButton("账号中心") { openHttps(context, manage) }
+            MiniButton("重新配置…", enabled = !ui.busy) { ui.openWizard() }
         }
         if (SyncModel.needsLogin(ui.saved, st)) {
             InfoRow(SyncModel.ROW_RELOGIN, SyncModel.RELOGIN_DESC) {
@@ -400,6 +383,16 @@ private fun StorageCard(ui: SyncUiState) {
             if (st.usage != null) MiniButton("明细") { ui.openUsage() }
         }
         if (warn && desc.isNotEmpty()) Body { ErrorLine(desc) }
+        NavRow(SyncFlow.KEY_VIEW.title, "其他设备加入时要粘贴它；请离线保存", icon = SettingsIcons.privacy) {
+            if (!ui.busy) ui.openKeyView()
+        }
+        NavRow(SyncFlow.LINK_EXPORT.title, "其他设备导入后即可加入同步", icon = SettingsIcons.export) {
+            if (!ui.busy) ui.openLinkExport()
+        }
+        NavRow(SyncFlow.LINK_IMPORT.title, "换成另一台设备的存储与同步密钥", icon = SettingsIcons.import) {
+            if (!ui.busy) ui.openLinkImport()
+        }
+        ClearRow(ui)
     }
 }
 
@@ -409,22 +402,6 @@ private fun ClearRow(ui: SyncUiState) {
     DangerRow("清除同步配置…", "本机回到未配置；不动词库与远端数据") {
         if (!ui.busy) ui.confirmKey = CONFIRM_CLEAR
     }
-}
-
-/** 更多操作：配置文本导入导出（子页）、清除同步配置（确认框） */
-@Composable
-private fun MoreFlow(ui: SyncUiState) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        NavRow(SyncFlow.LINK_IMPORT.title, "换成另一台设备的存储与同步密钥", icon = SettingsIcons.import) {
-            if (!ui.busy) ui.openLinkImport()
-        }
-        NavRow(SyncFlow.LINK_EXPORT.title, "其他设备导入后即可加入同步", icon = SettingsIcons.export) {
-            if (!ui.busy) ui.openLinkExport()
-        }
-        ClearRow(ui)
-    }
-    MessageLine(ui)
-    ConfirmPrompt(ui)
 }
 
 private const val CONFIRM_MASS = "mass"
@@ -1634,8 +1611,6 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         nav.open(f)
     }
 
-    fun openMore() = open(SyncFlow.MORE)
-
     /** 开始配置 / 重新配置：同一个向导，表单预填已保存的存储 */
     fun openWizard() {
         resetStorageForm()
@@ -1789,7 +1764,6 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
             when (r) {
                 is StepsResult.Ok -> {
                     afterClear()
-                    if (flow == SyncFlow.MORE) nav.up()
                     showMessage("已清除同步配置")
                 }
                 is StepsResult.Failed -> {
