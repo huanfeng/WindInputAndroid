@@ -373,10 +373,10 @@ internal object SyncModel {
     }
 
     /** 等待回收量无法确定时的显示 */
-    const val UNREFERENCED_UNKNOWN = "无法确定（有设备清单解不开）"
+    const val UNREFERENCED_UNKNOWN = "暂时无法统计"
 
     /** 明细页底部的说明 */
-    const val USAGE_NOTE = "按加密后的大小统计。等待回收的旧版本放满 7 天、且仍没有设备用到时，会在同步时自动删除。"
+    const val USAGE_NOTE = "按加密后的大小统计。旧版本保留 7 天后自动清理。"
 
     /** 空间大小：1024 进制，B 取整，KB 起一位小数 */
     fun usageSize(n: Long): String {
@@ -421,13 +421,13 @@ internal object SyncModel {
     fun usageRows(u: Usage, roster: List<Device>): List<Pair<String, String>> {
         val rows = mutableListOf(
             "合计" to usageSize(u.total),
-            "文件数据（全组共享、已去重）" to usageSize(u.blobs),
+            "文件数据" to usageSize(u.blobs),
             "其中等待回收的旧版本" to (u.blobsUnreferenced?.let(::usageSize) ?: UNREFERENCED_UNKNOWN),
         )
         for (d in u.devices) {
             rows += deviceUsageLabel(d.id, roster) to "学习数据 ${usageSize(d.learned)} · 打字统计 ${usageSize(d.stats)}"
         }
-        rows += "设备清单等" to usageSize(u.other)
+        rows += "其他" to usageSize(u.other)
         u.provider?.let { p ->
             rows += "此目录已用" to usageSize(p.used)
             u.providerFree?.let { rows += "网盘剩余" to usageSize(it) }
@@ -1469,7 +1469,7 @@ internal object SyncModel {
     /** 导入已成功但读不回设置（wind_sync_ipc::LINK_IMPORT_ADOPT_FAILED），错误为「常量：原因」，按前缀比对 */
     const val LINK_IMPORT_ADOPT_FAILED = "配置已导入，但读取同步设置失败"
 
-    const val LINK_WARN = "配置文本含存储密码和同步密钥，拿到的人能读写你的同步数据。不设口令时别发到公开场合。"
+    const val LINK_WARN = "配置文本含同步密钥（WebDAV、S3 另含存储密码），只在自己的设备间使用；不设口令时不要发给他人或发到公开场合。"
     const val LINK_PASS_HINT = "导入口令（至少 8 位，留空则不加密）"
     const val LINK_EXPORT_LEAD = "配置文本含存储设置与同步密钥。在其他设备的同步页点「从配置文本导入」，粘贴即可加入。"
     const val LINK_IMPORT_LEAD = "粘贴在另一台设备上复制的配置文本（同步页的「导出配置文本」），存储设置与同步密钥一次填好。"

@@ -521,7 +521,7 @@ private fun WizardFlow(ui: SyncUiState) {
                         )
                     }
                 } else {
-                    Head("加入同步库$n", "存储里已有同步库。粘贴在其他设备上看到的同步密钥（「安全」→「同步密钥」）。")
+                    Head("加入同步库$n", "存储里已有同步库。粘贴在其他设备上看到的同步密钥（「服务器」→「同步密钥」）。")
                     KeyInput(ui.importKey) { ui.importKey = it }
                 }
                 WizStep.IDENTITY -> {
@@ -843,7 +843,7 @@ private fun KeyViewFlow(ui: SyncUiState) {
                 MaskedKeyBox(ui, ui.exportedKey)
             }
             Text(
-                text = "请离线保存（如密码管理器），不要发到聊天或网盘。任何拿到它的人都能读取你的同步数据。",
+                text = "同步数据只有用这串密钥才能解开。请离线保存（如密码管理器），不要发给他人或存到网盘；丢失后已同步的数据将无法解开。",
                 color = MiuixTheme.colorScheme.error,
             )
         }

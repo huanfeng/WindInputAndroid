@@ -645,11 +645,11 @@ class SyncModelTest {
         assertEquals(
             listOf(
                 "合计" to "1.5 KB",
-                "文件数据（全组共享、已去重）" to "2.0 KB",
+                "文件数据" to "2.0 KB",
                 "其中等待回收的旧版本" to "512 B",
                 "我的手机" to "学习数据 1.0 KB · 打字统计 10 B",
                 "已移除的设备（gone）" to "学习数据 0 B · 打字统计 2.0 KB",
-                "设备清单等" to "100 B",
+                "其他" to "100 B",
                 "此目录已用" to "3.0 MB",
                 "网盘剩余" to "1.0 GB",
             ),
@@ -661,7 +661,7 @@ class SyncModelTest {
     fun usageRowsUnknownUnreferencedAndNoProvider() {
         val u = SyncModel.Usage(total = 1, blobs = 1, blobsUnreferenced = null, devices = emptyList(), other = 0, provider = null)
         val rows = SyncModel.usageRows(u, emptyList())
-        assertEquals("无法确定（有设备清单解不开）", rows.first { it.first == "其中等待回收的旧版本" }.second)
+        assertEquals("暂时无法统计", rows.first { it.first == "其中等待回收的旧版本" }.second)
         assertFalse(rows.any { it.first == "此目录已用" })
     }
 
