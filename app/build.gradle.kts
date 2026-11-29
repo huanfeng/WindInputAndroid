@@ -59,8 +59,16 @@ android {
         }
     }
 
+    // 官方同步测试地址：只进 debug 包，-PsyncApi=… 或 local.properties 的 sync.api 指定，启动时写入 WIND_SYNC_API
+    val syncApi = ((findProperty("syncApi") as String?) ?: localProps.getProperty("sync.api") ?: "").trim()
+    require(syncApi.isEmpty() || Regex("^https?://[^\\s\"\\\\]+$").matches(syncApi)) { "syncApi 须为 http(s) 地址: $syncApi" }
+
     buildTypes {
+        debug {
+            buildConfigField("String", "SYNC_API", "\"$syncApi\"")
+        }
         release {
+            buildConfigField("String", "SYNC_API", "\"\"")
             // R8：dex 由约 25MB 缩到约 4MB，类少了冷启动也少加载；JNA / UniFFI 的反射入口在 proguard-rules.pro
             isMinifyEnabled = true
             isShrinkResources = true
@@ -82,6 +90,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // release 包直接带版本号命名（WindInputAndroid-0.3.0-dev.N.apk），发出去的文件一眼可辨、
