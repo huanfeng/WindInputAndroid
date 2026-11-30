@@ -83,4 +83,39 @@ class ClipImagesTest {
     fun settingsSwitchTextMatchesDesktop() {
         assertEquals("仅同一局域网内，单张不超过 10 MB", com.windinput.ime.settings.ClipSyncModel.IMAGES_DESC)
     }
+
+    // ---- 取回的明文图片在 cacheDir 里的留存（至多 1 张、至多 2 分钟） ----
+
+    @Test
+    fun cachedImageExpiresAfterTwoMinutes() {
+        val now = 1_000_000L
+        val files = listOf("young" to now - ClipImages.MAX_KEEP_MS + 1, "old" to now - ClipImages.MAX_KEEP_MS)
+        assertEquals(listOf("old"), ClipImages.expiredImages(files, now, ClipImages.KEEP_IMAGES))
+    }
+
+    @Test
+    fun atMostOneCachedImageIsKept() {
+        val now = 1_000_000L
+        val files = listOf("a" to now - 3, "c" to now - 1, "b" to now - 2)
+        assertEquals(listOf("b", "a"), ClipImages.expiredImages(files, now, ClipImages.KEEP_IMAGES))
+    }
+
+    @Test
+    fun startupStopAndNextFetchClearEveryCachedImage() {
+        val now = 1_000_000L
+        val files = listOf("a" to now, "b" to now - 1)
+        // 进程启动、键盘收起、下一次取图前都按「一张不留」清
+        assertEquals(setOf("a", "b"), ClipImages.expiredImages(files, now, 0).toSet())
+    }
+
+    // ---- 读本机剪贴板图片失败与超限分开提示 ----
+
+    @Test
+    fun readFailureIsNotReportedAsTooLarge() {
+        assertEquals(ClipImages.READ_FAILED, ClipImages.readNotice(ClipImages.ImageRead.Failed))
+        assertEquals(ClipImages.TOO_LARGE, ClipImages.readNotice(ClipImages.ImageRead.TooLarge))
+        val big = ByteArray(ClipImages.MAX_BYTES + 1)
+        assertEquals(ClipImages.TOO_LARGE, ClipImages.readNotice(ClipImages.ImageRead.Ok(big)))
+        assertNull(ClipImages.readNotice(ClipImages.ImageRead.Ok(byteArrayOf(1))))
+    }
 }

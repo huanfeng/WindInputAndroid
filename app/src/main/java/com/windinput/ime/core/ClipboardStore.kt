@@ -141,26 +141,31 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
         io.execute {
             val size = runCatching { resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }
                 .getOrNull() ?: -1L
-            val png = when (ClipImages.readDecision(on, mimes, size)) {
+            val read = when (ClipImages.readDecision(on, mimes, size)) {
                 ClipImages.Read.SKIP -> {
                     // 剪贴板已换成别的东西：让同步作废防回弹记忆，但不发
                     main.post { onCopied?.invoke("", true) }
                     return@execute
                 }
-                ClipImages.Read.TOO_LARGE -> null
+                ClipImages.Read.TOO_LARGE -> ClipImages.ImageRead.TooLarge
                 ClipImages.Read.PNG -> readCapped(uri)
-                ClipImages.Read.CONVERT -> readCapped(uri)?.let(::toPng)
+                ClipImages.Read.CONVERT -> when (val raw = readCapped(uri)) {
+                    is ClipImages.ImageRead.Ok ->
+                        toPng(raw.png)?.let { ClipImages.ImageRead.Ok(it) } ?: ClipImages.ImageRead.Failed
+                    else -> raw
+                }
             }
-            if (png == null || png.size > ClipImages.MAX_BYTES) {
-                main.post { onImageNotice?.invoke(ClipImages.TOO_LARGE) }
+            val notice = ClipImages.readNotice(read)
+            if (notice != null || read !is ClipImages.ImageRead.Ok) {
+                main.post { onImageNotice?.invoke(notice ?: ClipImages.READ_FAILED) }
                 return@execute
             }
-            onImageCopied?.invoke(png)
+            onImageCopied?.invoke(read.png)
         }
     }
 
-    /** 读至多上限 + 1 字节；超过上限或读不了为 null */
-    private fun readCapped(uri: Uri): ByteArray? = try {
+    /** 读至多上限 + 1 字节：超过上限是 TooLarge，打不开 / 读不了是 Failed */
+    private fun readCapped(uri: Uri): ClipImages.ImageRead = try {
         resolver.openInputStream(uri)?.use { input ->
             val out = ByteArrayOutputStream()
             val buf = ByteArray(64 * 1024)
@@ -169,14 +174,14 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
                 val n = input.read(buf)
                 if (n < 0) break
                 total += n
-                if (total > ClipImages.MAX_BYTES) return null
+                if (total > ClipImages.MAX_BYTES) return ClipImages.ImageRead.TooLarge
                 out.write(buf, 0, n)
             }
-            out.toByteArray()
-        }
+            ClipImages.ImageRead.Ok(out.toByteArray())
+        } ?: ClipImages.ImageRead.Failed
     } catch (e: Exception) {
         Log.w(TAG, "read clipboard image failed", e)
-        null
+        ClipImages.ImageRead.Failed
     }
 
     private fun toPng(bytes: ByteArray): ByteArray? = try {

@@ -35,7 +35,35 @@ object ClipImages {
 
     fun receivedToast(from: String): String = "收到来自 ${from.ifBlank { "其他设备" }} 的图片，可在剪贴板面板取用"
 
+    /** 读本机剪贴板图片的结果：读到了、超过上限、读不了（权限被拒、来源已失效、解码失败）。 */
+    sealed interface ImageRead {
+        class Ok(val png: ByteArray) : ImageRead
+        object TooLarge : ImageRead
+        object Failed : ImageRead
+    }
+
+    /** 读图结果要给的提示；null 表示照常发出。只有真超限才说超限 */
+    fun readNotice(r: ImageRead): String? = when (r) {
+        is ImageRead.Ok -> if (r.png.size > MAX_BYTES) TOO_LARGE else null
+        ImageRead.TooLarge -> TOO_LARGE
+        ImageRead.Failed -> READ_FAILED
+    }
+
+    /**
+     * 取回的图片在 cacheDir 里是明文（commitContent 与剪贴板 URI 要能读），所以留得越短越好：
+     * 至多 [KEEP_IMAGES] 张、至多 [MAX_KEEP_MS]。下一次取图前、键盘收起、进程启动时按 `keep = 0` 全清。
+     * `files` 是 (文件名, 写入时刻 ms)；回要删的文件名。
+     */
+    fun expiredImages(files: List<Pair<String, Long>>, now: Long, keep: Int): List<String> {
+        val newestFirst = files.sortedByDescending { it.second }
+        return newestFirst.filterIndexed { i, (_, at) -> i >= keep || now - at >= MAX_KEEP_MS }.map { it.first }
+    }
+
+    const val KEEP_IMAGES = 1
+    const val MAX_KEEP_MS = 2 * 60 * 1000L
+
     const val TOO_LARGE = "图片超过 10 MB，未同步"
+    const val READ_FAILED = "读取图片失败"
     const val COMMITTED = "图片已插入"
     const val ON_CLIPBOARD = "图片已放入剪贴板，长按输入框粘贴"
 }

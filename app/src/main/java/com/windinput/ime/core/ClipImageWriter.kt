@@ -19,7 +19,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * 把点选取回的同步图片交给用户：当前输入框声明能收 PNG 就 `commitContent` 插入，否则（或插入失败）
- * 写进系统剪贴板。图片先写到 cacheDir/clip-images/（FileProvider 只开放这一个目录），只留最近几张。
+ * 写进系统剪贴板。图片先写到 cacheDir/clip-images/（FileProvider 只开放这一个目录）。那是明文，
+ * 故至多留 1 张、至多 2 分钟：下一次取图前、键盘收起（[clear]）、进程启动（构造时）都清掉，见 [ClipImages.expiredImages]。
  *
  * [write] 在同步线程上调用，插入要在主线程拿当前输入连接，故在主线程上做、最多等几秒。
  * 返回给用户的提示文案（成功）或 null（失败）。
@@ -30,11 +31,17 @@ class ClipImageWriter(
 ) {
     private val dir = File(context.cacheDir, "clip-images")
     private val main = Handler(Looper.getMainLooper())
+    private val sweep = Runnable { prune(ClipImages.KEEP_IMAGES) }
+
+    init {
+        // 进程启动：上次留下的一律清掉
+        prune(0)
+    }
 
     fun write(png: ByteArray): String? {
         val file = try {
+            prune(0)
             dir.mkdirs()
-            pruneOld()
             File(dir, "img-${System.currentTimeMillis()}.png").also { it.writeBytes(png) }
         } catch (e: Exception) {
             Log.w(TAG, "write image cache failed", e)
@@ -74,16 +81,32 @@ class ClipImageWriter(
             }
         }
         done.await(5, TimeUnit.SECONDS)
+        main.removeCallbacks(sweep)
+        main.postDelayed(sweep, ClipImages.MAX_KEEP_MS)
         return result
     }
 
-    /** 只留最近几张：别的应用可能还要读刚插入 / 刚放进剪贴板的那张 */
-    private fun pruneOld() {
-        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(KEEP)?.forEach { it.delete() }
+    /** 键盘收起：取回的图片一张不留（剪贴板里那条 URI 随之失效） */
+    fun clear() {
+        main.removeCallbacks(sweep)
+        prune(0)
+    }
+
+    private fun prune(keep: Int) {
+        try {
+            val files = dir.listFiles().orEmpty().associateBy { it.name }
+            val stale = ClipImages.expiredImages(
+                files.values.map { it.name to it.lastModified() },
+                System.currentTimeMillis(),
+                keep,
+            )
+            stale.forEach { files[it]?.delete() }
+        } catch (e: Exception) {
+            Log.w(TAG, "prune image cache failed", e)
+        }
     }
 
     private companion object {
         const val TAG = "ClipImageWriter"
-        const val KEEP = 4
     }
 }

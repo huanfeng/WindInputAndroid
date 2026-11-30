@@ -134,6 +134,8 @@ class WindInputImeService :
     private lateinit var skinStore: com.windinput.ime.skin.SkinStore
     private lateinit var userConfig: UserConfig
     private lateinit var clipboardStore: ClipboardStore
+    /** 取回的同步图片的投递；键盘收起时清掉它留在 cacheDir 的明文 */
+    private var imageWriter: ClipImageWriter? = null
     private lateinit var recentEmojiStore: RecentStore
     private lateinit var recentSymbolStore: RecentStore
     private lateinit var dataDirs: com.windinput.ime.core.DataDirs
@@ -235,7 +237,8 @@ class WindInputImeService :
         clipboardStore.imagesOn = { SyncHub.imagesEnabled() }
         clipboardStore.onImageCopied = { png -> SyncHub.onLocalImage(png) }
         clipboardStore.onImageNotice = { showToast(it) }
-        val imageWriter = ClipImageWriter(this) { currentInputConnection to currentInputEditorInfo }
+        val images = ClipImageWriter(this) { currentInputConnection to currentInputEditorInfo }
+        imageWriter = images
         SyncHub.attachClip(object : SyncHub.ClipHost {
             override fun onClipReceived(id: String, from: String, text: String, notify: Boolean) {
                 if (!clipboardStore.addFromSync(text, from, id)) return
@@ -259,7 +262,7 @@ class WindInputImeService :
             }
 
             override fun writeImage(png: ByteArray): Boolean {
-                val note = imageWriter.write(png) ?: return false
+                val note = images.write(png) ?: return false
                 android.os.Handler(android.os.Looper.getMainLooper()).post { showToast(note) }
                 return true
             }
@@ -273,6 +276,7 @@ class WindInputImeService :
     override fun onDestroy() {
         SyncHub.attachClip(null)
         SyncHub.clipStop(this)
+        imageWriter?.clear()
         clipboardStore.stop()
         super.onDestroy()
     }
@@ -768,6 +772,7 @@ class WindInputImeService :
         // 「词库准备中」不在这里撤：它画在条区里随窗口一起收；撤了再弹键盘时词库还没好，提示却没了
         selecting = false
         SyncHub.clipStop(this)
+        imageWriter?.clear()
         super.onFinishInputView(finishingInput)
     }
 
