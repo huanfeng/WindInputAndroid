@@ -1017,9 +1017,9 @@ english_chars = ".,?!:;"
 # 只对**直达热键**那条进入方式生效：引导键（\、z 等）进入时组合区有真实内容（引导符），
 # 那时 composition 是显示所必需的，与「为取坐标而插占位」不是一回事，开关不参与。
 [input.caret]
-# 加词出厂 false：t123 报的就是 Ctrl+= 造词吃掉选中文字这一个场景，而加词弹的是预览窗、
-# 对坐标精度的敏感度低于候选列表；实测关掉后选中内容保住、记事本下预览窗位置仍然正确。
-add_word_via_composition = false
+# 本项不在出厂文件里写，取程序默认：Windows false，macOS true（Electron 等宿主在无组合时会把
+# 确认加词的回车当成普通回车、直接发送消息）。
+# add_word_via_composition = false
 temp_pinyin_via_composition = true
 special_via_composition = true
 rare_char_via_composition = true
