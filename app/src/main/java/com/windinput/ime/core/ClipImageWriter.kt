@@ -1,0 +1,89 @@
+package com.windinput.ime.core
+
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import androidx.core.content.FileProvider
+import androidx.core.view.inputmethod.EditorInfoCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * 把点选取回的同步图片交给用户：当前输入框声明能收 PNG 就 `commitContent` 插入，否则（或插入失败）
+ * 写进系统剪贴板。图片先写到 cacheDir/clip-images/（FileProvider 只开放这一个目录），只留最近几张。
+ *
+ * [write] 在同步线程上调用，插入要在主线程拿当前输入连接，故在主线程上做、最多等几秒。
+ * 返回给用户的提示文案（成功）或 null（失败）。
+ */
+class ClipImageWriter(
+    private val context: Context,
+    private val editor: () -> Pair<InputConnection?, EditorInfo?>,
+) {
+    private val dir = File(context.cacheDir, "clip-images")
+    private val main = Handler(Looper.getMainLooper())
+
+    fun write(png: ByteArray): String? {
+        val file = try {
+            dir.mkdirs()
+            pruneOld()
+            File(dir, "img-${System.currentTimeMillis()}.png").also { it.writeBytes(png) }
+        } catch (e: Exception) {
+            Log.w(TAG, "write image cache failed", e)
+            return null
+        }
+        val uri = try {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        } catch (e: Exception) {
+            Log.w(TAG, "file provider failed", e)
+            return null
+        }
+        var result: String? = null
+        val done = CountDownLatch(1)
+        main.post {
+            try {
+                val (ic, info) = editor()
+                val committed = ic != null && info != null &&
+                    ClipImages.editorAcceptsPng(EditorInfoCompat.getContentMimeTypes(info)) &&
+                    InputConnectionCompat.commitContent(
+                        ic,
+                        info,
+                        InputContentInfoCompat(uri, ClipDescription("图片", arrayOf("image/png")), null),
+                        InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                        null,
+                    )
+                result = if (committed) {
+                    ClipImages.COMMITTED
+                } else {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newUri(context.contentResolver, "图片", uri))
+                    ClipImages.ON_CLIPBOARD
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "deliver image failed", e)
+            } finally {
+                done.countDown()
+            }
+        }
+        done.await(5, TimeUnit.SECONDS)
+        return result
+    }
+
+    /** 只留最近几张：别的应用可能还要读刚插入 / 刚放进剪贴板的那张 */
+    private fun pruneOld() {
+        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(KEEP)?.forEach { it.delete() }
+    }
+
+    private companion object {
+        const val TAG = "ClipImageWriter"
+        const val KEEP = 4
+    }
+}

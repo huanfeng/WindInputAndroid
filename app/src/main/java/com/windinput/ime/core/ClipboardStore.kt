@@ -2,11 +2,15 @@ package com.windinput.ime.core
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -19,6 +23,8 @@ import java.util.concurrent.Executors
  *
  * 局域网剪贴板同步：本机复制经 [onCopied] 交给同步（敏感内容只报「有一次敏感复制」，不带正文）；
  * 同步来的条目经 [addFromSync] 进历史，标来源设备、按 id 去重、只在内存（置顶后才落盘）。
+ * 图片：开了「同步图片」（[imagesOn]）时，首项是 `image/` URI 的复制在 IO 线程读出（≤ 10 MB，非 PNG 转 PNG）
+ * 交给 [onImageCopied]；同步来的图片经 [addImageFromSync] 只以缩略图进历史（内存）。
  *
  * 读写盘都在单独的 IO 线程：单条最长 10 万字、50 条就是几 MB，此前在输入法服务 onCreate
  * 和每次复制时都在主线程上整份读写（StrictMode 记到）。列表本身只在主线程上改。
@@ -31,6 +37,7 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
     }
 
     private val file = File(context.filesDir, "clipboard.json")
+    private val resolver = context.applicationContext.contentResolver
     private val clipboardManager =
         context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
@@ -53,6 +60,15 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
      * 正文不出这个类；同步据此只更新防回弹状态、不发送。
      */
     var onCopied: ((String, Boolean) -> Unit)? = null
+
+    /** 「同步图片」开着没有（每次复制图片时问一次） */
+    var imagesOn: () -> Boolean = { false }
+
+    /** 本机复制了图片（PNG，IO 线程上调用） */
+    var onImageCopied: ((ByteArray) -> Unit)? = null
+
+    /** 图片没发出去的提示（主线程） */
+    var onImageNotice: ((String) -> Unit)? = null
 
     init {
         io.execute {
@@ -79,7 +95,16 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
             onCopied?.invoke("", true)
             return
         }
-        val text = clip.getItemAt(0)?.coerceToText(null)?.toString() ?: return
+        val item = clip.getItemAt(0)
+        val desc = clip.description
+        val mimes = desc?.let { d -> (0 until d.mimeTypeCount).map { d.getMimeType(it) } }.orEmpty()
+        val uri = item?.uri
+        if (uri != null && mimes.any { it.startsWith("image/") }) {
+            // 图片不进文字历史（coerceToText 只会得到一串 content:// 地址）
+            readImage(uri, mimes)
+            return
+        }
+        val text = item?.coerceToText(null)?.toString() ?: return
         if (text.isBlank() || text.length > MAX_TEXT_LEN) return
         add(text)
         onNewClip?.invoke(text)
@@ -96,6 +121,72 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
         if (!entries.addFromSync(text, fromName, id, System.currentTimeMillis())) return false
         persistAndNotify()
         return true
+    }
+
+    /** 同步来的图片预告（主线程）：只有缩略图。返回是否新收 */
+    fun addImageFromSync(id: String, fromName: String, size: Int, thumb: ByteArray): Boolean {
+        if (!entries.addImageFromSync(id, fromName, size, thumb, System.currentTimeMillis())) return false
+        persistAndNotify()
+        return true
+    }
+
+    fun removeSync(id: String) {
+        if (entries.removeSync(id)) persistAndNotify()
+    }
+
+    /** 复制的图片：按开关与类型决定读不读，读出后交给同步（不进历史、不落盘） */
+    private fun readImage(uri: Uri, mimes: List<String>) {
+        if (io.isShutdown) return
+        val on = imagesOn()
+        io.execute {
+            val size = runCatching { resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }
+                .getOrNull() ?: -1L
+            val png = when (ClipImages.readDecision(on, mimes, size)) {
+                ClipImages.Read.SKIP -> {
+                    // 剪贴板已换成别的东西：让同步作废防回弹记忆，但不发
+                    main.post { onCopied?.invoke("", true) }
+                    return@execute
+                }
+                ClipImages.Read.TOO_LARGE -> null
+                ClipImages.Read.PNG -> readCapped(uri)
+                ClipImages.Read.CONVERT -> readCapped(uri)?.let(::toPng)
+            }
+            if (png == null || png.size > ClipImages.MAX_BYTES) {
+                main.post { onImageNotice?.invoke(ClipImages.TOO_LARGE) }
+                return@execute
+            }
+            onImageCopied?.invoke(png)
+        }
+    }
+
+    /** 读至多上限 + 1 字节；超过上限或读不了为 null */
+    private fun readCapped(uri: Uri): ByteArray? = try {
+        resolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > ClipImages.MAX_BYTES) return null
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "read clipboard image failed", e)
+        null
+    }
+
+    private fun toPng(bytes: ByteArray): ByteArray? = try {
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            .also { bmp.recycle() }
+    } catch (e: Throwable) {
+        // 位图太大解不开（OOM）等：不发
+        Log.w(TAG, "convert clipboard image failed", e)
+        null
     }
 
     fun setPinned(text: String, pinned: Boolean) {

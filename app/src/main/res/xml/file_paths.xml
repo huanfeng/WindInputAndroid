@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="diagnostics" path="diagnostics/" />
+    <!-- 同步来的图片：插入输入框（commitContent）或放进剪贴板时给对方的 content:// 地址 -->
+    <cache-path name="clip_images" path="clip-images/" />
 </paths>

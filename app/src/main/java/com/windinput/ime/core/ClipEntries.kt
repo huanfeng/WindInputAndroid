@@ -5,6 +5,9 @@ package com.windinput.ime.core
  *
  * 同步来的条目（局域网剪贴板同步，见 [SyncHub]）只留在内存：剪贴板同步的内容不明文落盘。
  * 用户置顶即表示要留着，转为普通条目、随历史落盘。同步条目按 `id` 去重，同一条经不同路径再到也只收一次。
+ *
+ * 同步来的图片（[addImageFromSync]）只有缩略图与大小：原图在来源设备，点选后才去取。图片条目 `text` 为空、
+ * 按 `syncId` 删除，不能置顶（置顶要落盘，而本机没有原图）。
  */
 class ClipEntries(
     private val maxUnpinned: Int = 50,
@@ -19,6 +22,10 @@ class ClipEntries(
         val from: String? = null,
         /** 同步条目的 id；本机复制或已置顶转存的为 null */
         val syncId: String? = null,
+        /** 图片原图字节数；文字为 null */
+        val imageSize: Int? = null,
+        /** 图片缩略图（PNG，只在内存） */
+        val thumb: ByteArray? = null,
     ) {
         /** 写进历史文件：同步来的（未置顶）只在内存 */
         val persistent: Boolean get() = syncId == null
@@ -38,7 +45,7 @@ class ClipEntries(
 
     /** 本机复制。同文重复只刷新时间（保留置顶态与来源） */
     fun add(text: String, now: Long) {
-        val i = entries.indexOfFirst { it.text == text }
+        val i = entries.indexOfFirst { it.text == text && it.imageSize == null }
         if (i >= 0) {
             entries[i] = entries[i].copy(time = now)
         } else {
@@ -55,7 +62,7 @@ class ClipEntries(
         if (id in seenIds) return false
         seenIds += id
         while (seenIds.size > maxSyncIds) seenIds.remove(seenIds.first())
-        val i = entries.indexOfFirst { it.text == text }
+        val i = entries.indexOfFirst { it.text == text && it.imageSize == null }
         if (i >= 0) {
             entries[i] = entries[i].copy(time = now, from = fromName)
         } else {
@@ -65,22 +72,35 @@ class ClipEntries(
         return true
     }
 
+    /** 同步来的一张图片的预告。同 `id` 已收过返回 false */
+    fun addImageFromSync(id: String, fromName: String, size: Int, thumb: ByteArray, now: Long): Boolean {
+        if (id in seenIds) return false
+        seenIds += id
+        while (seenIds.size > maxSyncIds) seenIds.remove(seenIds.first())
+        entries += Entry("", now, pinned = false, from = fromName, syncId = id, imageSize = size, thumb = thumb)
+        trim()
+        return true
+    }
+
+    /** 按同步 id 删一条（图片条目用） */
+    fun removeSync(id: String): Boolean = entries.removeAll { it.syncId == id }
+
     /** 置顶 / 取消置顶；置顶的同步条目转为普通条目（随历史落盘）。返回是否有变化 */
     fun setPinned(text: String, pinned: Boolean): Boolean {
-        val i = entries.indexOfFirst { it.text == text }
+        val i = entries.indexOfFirst { it.text == text && it.imageSize == null }
         if (i < 0) return false
         entries[i] = entries[i].copy(pinned = pinned, syncId = if (pinned) null else entries[i].syncId)
         return true
     }
 
-    fun remove(text: String): Boolean = entries.removeAll { it.text == text }
+    fun remove(text: String): Boolean = entries.removeAll { it.text == text && it.imageSize == null }
 
     /** 清空（保留置顶项） */
     fun clearUnpinned(): Boolean = entries.removeAll { !it.pinned }
 
     /** 读盘结果并入：已在内存里的同文条目为准 */
     fun merge(fromDisk: List<Entry>) {
-        val known = entries.mapTo(HashSet()) { it.text }
+        val known = entries.filter { it.imageSize == null }.mapTo(HashSet()) { it.text }
         entries += fromDisk.filter { it.text !in known }
         trim()
     }

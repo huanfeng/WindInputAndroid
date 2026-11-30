@@ -15,6 +15,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import uniffi.wind_android.ClipListener
 import uniffi.wind_android.MobileSyncHandle
+import uniffi.wind_android.SyncException
 import uniffi.wind_android.WindCore
 
 /**
@@ -43,6 +44,15 @@ object SyncHub {
 
         /** 「自动写入系统剪贴板」：同步线程上调用，返回是否写成 */
         fun writeClipboard(text: String): Boolean
+
+        /** 收到一张图片的预告（主线程）：只有缩略图，点选后再 [fetchImage] */
+        fun onImageOffered(id: String, from: String, size: Int, thumb: ByteArray, notify: Boolean)
+
+        /** 点选的图片取回来了（同步线程）：插入当前输入框或写系统剪贴板，返回是否成功 */
+        fun writeImage(png: ByteArray): Boolean
+
+        /** 一句提示（主线程），不含内容 */
+        fun onNotice(text: String)
     }
 
     @Volatile
@@ -81,6 +91,16 @@ object SyncHub {
             }
 
             override fun writeClipboard(text: String): Boolean = clipHost?.writeClipboard(text) ?: false
+
+            override fun onImageOffered(id: String, fromName: String, size: UInt, thumbPng: ByteArray, notify: Boolean) {
+                main.post { clipHost?.onImageOffered(id, fromName, size.toInt(), thumbPng, notify) }
+            }
+
+            override fun writeImage(png: ByteArray): Boolean = clipHost?.writeImage(png) ?: false
+
+            override fun onNotice(text: String) {
+                main.post { clipHost?.onNotice(text) }
+            }
         })
     }
 
@@ -128,6 +148,43 @@ object SyncHub {
         } catch (e: Throwable) {
             Log.w(TAG, "clip copy failed", e)
         }
+    }
+
+    /** 开着「同步剪贴板」与「同步图片」（读设置内存副本，开销可忽略）。没有句柄为 false */
+    fun imagesEnabled(): Boolean = try {
+        handle?.let { h -> SyncModel.parseForm(h.getSettings()).clip.let { it.enabled && it.images } } ?: false
+    } catch (e: Throwable) {
+        false
+    }
+
+    /** 本机复制了图片（PNG，≤ 10 MB；IO 线程调用）。引擎没在运行时核心忽略 */
+    fun onLocalImage(png: ByteArray) {
+        val h = handle ?: return
+        try {
+            h.onLocalImageCopy(png)
+        } catch (e: Throwable) {
+            Log.w(TAG, "clip image copy failed", e)
+        }
+    }
+
+    /**
+     * 用户点选了同步来的图片：后台线程向来源设备取原图（成功后经 [ClipHost.writeImage] 交回），
+     * 完成后在主线程回调 `done(错误原因或 null)`。
+     */
+    fun fetchImage(id: String, done: (String?) -> Unit) {
+        val h = handle ?: return done("剪贴板同步没有运行")
+        Thread({
+            val err = try {
+                h.fetchImage(id)
+                null
+            } catch (e: SyncException.Failed) {
+                e.reason
+            } catch (e: Throwable) {
+                Log.w(TAG, "fetch image failed", e)
+                e.message ?: "未知错误"
+            }
+            main.post { done(err) }
+        }, "wind-clip-fetch").start()
     }
 
     /**

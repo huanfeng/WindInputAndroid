@@ -112,8 +112,17 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
     fun setAutoWrite(on: Boolean) {
         val saved = ui.saved
         if (ui.busy || saved.clip.autoWrite == on) return
-        val c = saved.clip.copy(autoWrite = on)
-        ui.runSteps(ClipSyncModel.optionSteps(saved, c)) { _, e ->
+        saveOption(saved.clip.copy(autoWrite = on))
+    }
+
+    fun setImages(on: Boolean) {
+        val saved = ui.saved
+        if (ui.busy || saved.clip.images == on) return
+        saveOption(saved.clip.copy(images = on))
+    }
+
+    private fun saveOption(c: SyncModel.Clip) {
+        ui.runSteps(ClipSyncModel.optionSteps(ui.saved, c)) { _, e ->
             if (e == null) ui.clipSaved(c) else ui.say(SyncModel.failureText("保存剪贴板设置", e).first, true)
         }
     }
@@ -313,6 +322,13 @@ internal fun ClipSyncCard(ui: SyncUiState) {
                 onCheckedChange = { c.setAutoWrite(it) },
                 title = ClipSyncModel.AUTO_WRITE,
                 summary = ClipSyncModel.AUTO_WRITE_DESC,
+            )
+            SwitchPreference(
+                checked = clip.images,
+                enabled = !ui.busy,
+                onCheckedChange = { c.setImages(it) },
+                title = ClipSyncModel.IMAGES,
+                summary = ClipSyncModel.IMAGES_DESC,
             )
             InfoRow(ClipSyncModel.PAIR, ClipSyncModel.PAIR_DESC) {
                 MiniButton("添加设备…", enabled = !ui.busy) { c.openHost() }

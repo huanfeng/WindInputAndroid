@@ -668,6 +668,15 @@ internal interface UniffiCallbackInterfaceClipListenerMethod0 : com.sun.jna.Call
 internal interface UniffiCallbackInterfaceClipListenerMethod1 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceClipListenerMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`fromName`: RustBuffer.ByValue,`size`: Int,`thumbPng`: RustBuffer.ByValue,`notify`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceClipListenerMethod3 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`png`: RustBuffer.ByValue,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceClipListenerMethod4 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "onCandidates", "onHideCandidates", "onStatus", "onToast")
 internal open class UniffiVTableCallbackInterfaceUiEventListener(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -696,25 +705,34 @@ internal open class UniffiVTableCallbackInterfaceUiEventListener(
     }
 
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "onClipReceived", "writeClipboard")
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onClipReceived", "writeClipboard", "onImageOffered", "writeImage", "onNotice")
 internal open class UniffiVTableCallbackInterfaceClipListener(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
     @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
     @JvmField internal var `onClipReceived`: UniffiCallbackInterfaceClipListenerMethod0? = null,
     @JvmField internal var `writeClipboard`: UniffiCallbackInterfaceClipListenerMethod1? = null,
+    @JvmField internal var `onImageOffered`: UniffiCallbackInterfaceClipListenerMethod2? = null,
+    @JvmField internal var `writeImage`: UniffiCallbackInterfaceClipListenerMethod3? = null,
+    @JvmField internal var `onNotice`: UniffiCallbackInterfaceClipListenerMethod4? = null,
 ) : Structure() {
     class UniffiByValue(
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
         `uniffiClone`: UniffiCallbackInterfaceClone? = null,
         `onClipReceived`: UniffiCallbackInterfaceClipListenerMethod0? = null,
         `writeClipboard`: UniffiCallbackInterfaceClipListenerMethod1? = null,
-    ): UniffiVTableCallbackInterfaceClipListener(`uniffiFree`,`uniffiClone`,`onClipReceived`,`writeClipboard`,), Structure.ByValue
+        `onImageOffered`: UniffiCallbackInterfaceClipListenerMethod2? = null,
+        `writeImage`: UniffiCallbackInterfaceClipListenerMethod3? = null,
+        `onNotice`: UniffiCallbackInterfaceClipListenerMethod4? = null,
+    ): UniffiVTableCallbackInterfaceClipListener(`uniffiFree`,`uniffiClone`,`onClipReceived`,`writeClipboard`,`onImageOffered`,`writeImage`,`onNotice`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceClipListener) {
         `uniffiFree` = other.`uniffiFree`
         `uniffiClone` = other.`uniffiClone`
         `onClipReceived` = other.`onClipReceived`
         `writeClipboard` = other.`writeClipboard`
+        `onImageOffered` = other.`onImageOffered`
+        `writeImage` = other.`writeImage`
+        `onNotice` = other.`onNotice`
     }
 
 }
@@ -895,15 +913,25 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_cliplistener_write_clipboard(
     ): Int
+    external fun uniffi_wind_android_checksum_method_cliplistener_on_image_offered(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_cliplistener_write_image(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_cliplistener_on_notice(
+    ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_start(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_stop(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_command(
     ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_fetch_image(
+    ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_get_settings(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_on_local_copy(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_on_local_image_copy(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_set_clip_listener(
     ): Int
@@ -1111,6 +1139,12 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_wind_android_fn_method_cliplistener_write_clipboard(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_wind_android_fn_method_cliplistener_on_image_offered(`ptr`: Long,`id`: RustBuffer.ByValue,`fromName`: RustBuffer.ByValue,`size`: Int,`thumbPng`: RustBuffer.ByValue,`notify`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_cliplistener_write_image(`ptr`: Long,`png`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_wind_android_fn_method_cliplistener_on_notice(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_wind_android_fn_clone_mobilesynchandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_wind_android_fn_free_mobilesynchandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1123,9 +1157,13 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_wind_android_fn_method_mobilesynchandle_command(`ptr`: Long,`op`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_fetch_image(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_wind_android_fn_method_mobilesynchandle_get_settings(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_mobilesynchandle_on_local_copy(`ptr`: Long,`text`: RustBuffer.ByValue,`excluded`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_on_local_image_copy(`ptr`: Long,`png`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_method_mobilesynchandle_set_clip_listener(`ptr`: Long,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1491,6 +1529,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wind_android_checksum_method_cliplistener_write_clipboard() != 20976) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wind_android_checksum_method_cliplistener_on_image_offered() != 24960) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_cliplistener_write_image() != 23995) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_cliplistener_on_notice() != 41392) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_start() != 50034) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1500,10 +1547,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_command() != 2513) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_fetch_image() != 26075) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_get_settings() != 16510) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_on_local_copy() != 27440) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_on_local_image_copy() != 1417) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_set_clip_listener() != 60044) {
@@ -1940,6 +1993,25 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
     }
 }
 
+/**
+ * @suppress
+ */
+public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
+    override fun read(buf: ByteBuffer): ByteArray {
+        val len = buf.getInt()
+        val byteArr = ByteArray(len)
+        buf.get(byteArr)
+        return byteArr
+    }
+    override fun allocationSize(value: ByteArray): ULong {
+        return 4UL + value.size.toULong()
+    }
+    override fun write(value: ByteArray, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        buf.put(value)
+    }
+}
+
 
 // This template implements a class for working with a Rust struct via a handle
 // to the live Rust struct on the other side of the FFI.
@@ -2051,6 +2123,21 @@ public interface ClipListener {
      * 「自动写入系统剪贴板」开着时调用；返回是否写成。指纹已先登记，随后的复制回调不会把它发回去。
      */
     fun `writeClipboard`(`text`: kotlin.String): kotlin.Boolean
+    
+    /**
+     * 收到一张图片的预告：只有缩略图（PNG，≤ 16 KiB，只放内存）。用户点选后再 `fetch_image`。
+     */
+    fun `onImageOffered`(`id`: kotlin.String, `fromName`: kotlin.String, `size`: kotlin.UInt, `thumbPng`: kotlin.ByteArray, `notify`: kotlin.Boolean)
+    
+    /**
+     * 点选的图片取回来了（PNG）：插入当前输入框，不支持时写系统剪贴板；返回是否成功。同步线程上调用。
+     */
+    fun `writeImage`(`png`: kotlin.ByteArray): kotlin.Boolean
+    
+    /**
+     * 一句给用户的提示（图片只在局域网同步、超过上限、取图失败等），不含内容。
+     */
+    fun `onNotice`(`text`: kotlin.String)
     
     companion object
 }
@@ -2197,6 +2284,59 @@ open class ClipListenerImpl: Disposable, AutoCloseable, ClipListener
     
 
     
+    /**
+     * 收到一张图片的预告：只有缩略图（PNG，≤ 16 KiB，只放内存）。用户点选后再 `fetch_image`。
+     */override fun `onImageOffered`(`id`: kotlin.String, `fromName`: kotlin.String, `size`: kotlin.UInt, `thumbPng`: kotlin.ByteArray, `notify`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_cliplistener_on_image_offered(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`fromName`),
+        FfiConverterUInt.lower(`size`),
+        FfiConverterByteArray.lower(`thumbPng`),
+        FfiConverterBoolean.lower(`notify`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 点选的图片取回来了（PNG）：插入当前输入框，不支持时写系统剪贴板；返回是否成功。同步线程上调用。
+     */override fun `writeImage`(`png`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_cliplistener_write_image(
+        it,
+        
+        FfiConverterByteArray.lower(`png`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 一句给用户的提示（图片只在局域网同步、超过上限、取图失败等），不含内容。
+     */override fun `onNotice`(`text`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_cliplistener_on_notice(
+        it,
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    
+    
+
+    
 
     
 
@@ -2241,6 +2381,46 @@ internal object uniffiCallbackInterfaceClipListener {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
+    internal object `onImageOffered`: UniffiCallbackInterfaceClipListenerMethod2 {
+        override fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`fromName`: RustBuffer.ByValue,`size`: Int,`thumbPng`: RustBuffer.ByValue,`notify`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeClipListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onImageOffered`(
+                    FfiConverterString.lift(`id`),
+                    FfiConverterString.lift(`fromName`),
+                    FfiConverterUInt.lift(`size`),
+                    FfiConverterByteArray.lift(`thumbPng`),
+                    FfiConverterBoolean.lift(`notify`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `writeImage`: UniffiCallbackInterfaceClipListenerMethod3 {
+        override fun callback(`uniffiHandle`: Long,`png`: RustBuffer.ByValue,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeClipListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`writeImage`(
+                    FfiConverterByteArray.lift(`png`),
+                )
+            }
+            val writeReturn = { value: kotlin.Boolean -> uniffiOutReturn.setValue(FfiConverterBoolean.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onNotice`: UniffiCallbackInterfaceClipListenerMethod4 {
+        override fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeClipListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onNotice`(
+                    FfiConverterString.lift(`text`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
 
     internal object uniffiFree: UniffiCallbackInterfaceFree {
         override fun callback(handle: Long) {
@@ -2259,6 +2439,9 @@ internal object uniffiCallbackInterfaceClipListener {
         uniffiClone,
         `onClipReceived`,
         `writeClipboard`,
+        `onImageOffered`,
+        `writeImage`,
+        `onNotice`,
     )
 
     // Registers the foreign callback with the Rust side.
@@ -2424,6 +2607,12 @@ public interface MobileSyncHandleInterface {
     fun `command`(`op`: kotlin.String, `argsJson`: kotlin.String): kotlin.String
     
     /**
+     * 用户点选了同步来的图片：向来源设备取原图，成功后经 `ClipListener.write_image` 交回。
+     * 阻塞至取完（最多 60 秒），**必须在后台线程调用**
+     */
+    fun `fetchImage`(`id`: kotlin.String)
+    
+    /**
      * `{settings, installed, has_secret}`（JSON，不含机密）
      */
     fun `getSettings`(): kotlin.String
@@ -2432,6 +2621,11 @@ public interface MobileSyncHandleInterface {
      * 本机复制了这段文本；`excluded` = 来源标了敏感（密码管理器），不发送。立即返回
      */
     fun `onLocalCopy`(`text`: kotlin.String, `excluded`: kotlin.Boolean)
+    
+    /**
+     * 本机复制了图片（PNG，≤ 10 MB）。开了「同步图片」且引擎在运行时向局域网同圈设备发预告。立即返回
+     */
+    fun `onLocalImageCopy`(`png`: kotlin.ByteArray)
     
     /**
      * 接上剪贴板收件与写入（进程内一次）
@@ -2641,6 +2835,24 @@ open class MobileSyncHandle: Disposable, AutoCloseable, MobileSyncHandleInterfac
 
     
     /**
+     * 用户点选了同步来的图片：向来源设备取原图，成功后经 `ClipListener.write_image` 交回。
+     * 阻塞至取完（最多 60 秒），**必须在后台线程调用**
+     */
+    @Throws(SyncException::class)override fun `fetchImage`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(SyncException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_fetch_image(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * `{settings, installed, has_secret}`（JSON，不含机密）
      */override fun `getSettings`(): kotlin.String {
             return FfiConverterString.lift(
@@ -2667,6 +2879,22 @@ open class MobileSyncHandle: Disposable, AutoCloseable, MobileSyncHandleInterfac
         
         FfiConverterString.lower(`text`),
         FfiConverterBoolean.lower(`excluded`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 本机复制了图片（PNG，≤ 10 MB）。开了「同步图片」且引擎在运行时向局域网同圈设备发预告。立即返回
+     */override fun `onLocalImageCopy`(`png`: kotlin.ByteArray)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_on_local_image_copy(
+        it,
+        
+        FfiConverterByteArray.lower(`png`),_status)
 }
     }
     

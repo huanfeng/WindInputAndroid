@@ -39,6 +39,19 @@ pub trait ClipListener: Send + Sync {
     fn on_clip_received(&self, id: String, from_name: String, text: String, notify: bool);
     /// 「自动写入系统剪贴板」开着时调用；返回是否写成。指纹已先登记，随后的复制回调不会把它发回去。
     fn write_clipboard(&self, text: String) -> bool;
+    /// 收到一张图片的预告：只有缩略图（PNG，≤ 16 KiB，只放内存）。用户点选后再 `fetch_image`。
+    fn on_image_offered(
+        &self,
+        id: String,
+        from_name: String,
+        size: u32,
+        thumb_png: Vec<u8>,
+        notify: bool,
+    );
+    /// 点选的图片取回来了（PNG）：插入当前输入框，不支持时写系统剪贴板；返回是否成功。同步线程上调用。
+    fn write_image(&self, png: Vec<u8>) -> bool;
+    /// 一句给用户的提示（图片只在局域网同步、超过上限、取图失败等），不含内容。
+    fn on_notice(&self, text: String);
 }
 
 /// 把 [`ClipListener`]（UniFFI 外部实现）接到门面的 [`ClipSink`] 上，理由同 `ListenerSink`。
@@ -56,6 +69,28 @@ impl ClipSink for ListenerClipSink {
         } else {
             Err("系统剪贴板写入失败".into())
         }
+    }
+
+    fn received_image(&self, id: &str, from_name: &str, size: u32, thumb_png: &[u8], notify: bool) {
+        self.0.on_image_offered(
+            id.into(),
+            from_name.into(),
+            size,
+            thumb_png.to_vec(),
+            notify,
+        );
+    }
+
+    fn write_image(&self, png: &[u8]) -> Result<(), String> {
+        if self.0.write_image(png.to_vec()) {
+            Ok(())
+        } else {
+            Err("图片没能插入或写进剪贴板".into())
+        }
+    }
+
+    fn notice(&self, text: &str) {
+        self.0.on_notice(text.into());
     }
 }
 
@@ -137,6 +172,17 @@ impl MobileSyncHandle {
     /// 本机复制了这段文本；`excluded` = 来源标了敏感（密码管理器），不发送。立即返回
     pub fn on_local_copy(&self, text: String, excluded: bool) {
         self.inner.on_local_copy(&text, excluded);
+    }
+
+    /// 本机复制了图片（PNG，≤ 10 MB）。开了「同步图片」且引擎在运行时向局域网同圈设备发预告。立即返回
+    pub fn on_local_image_copy(&self, png: Vec<u8>) {
+        self.inner.on_local_image_copy(png);
+    }
+
+    /// 用户点选了同步来的图片：向来源设备取原图，成功后经 `ClipListener.write_image` 交回。
+    /// 阻塞至取完（最多 60 秒），**必须在后台线程调用**
+    pub fn fetch_image(&self, id: String) -> Result<(), SyncError> {
+        self.inner.fetch_image(&id).map_err(failed)
     }
 
     /// 宿主把这段文本写进系统剪贴板**之前**调用：随后的复制回调不发出

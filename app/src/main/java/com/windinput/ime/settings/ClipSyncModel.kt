@@ -16,6 +16,8 @@ internal object ClipSyncModel {
     const val DESC = "在同一局域网的设备之间同步复制的文字"
     const val AUTO_WRITE = "自动写入剪贴板"
     const val AUTO_WRITE_DESC = "收到后直接写入本机剪贴板；关闭时在键盘的剪贴板面板里取用，不改动剪贴板"
+    const val IMAGES = "同步图片"
+    const val IMAGES_DESC = "仅同一局域网内，单张不超过 10 MB"
     const val PAIR = "设备配对"
     const val PAIR_DESC = "给新设备配对，或让本机加入另一台设备的同步圈"
     const val SUBNET_HINT = "只在同一局域网内、键盘弹出期间收发；不同网段的设备本版本不会互相同步"

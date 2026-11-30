@@ -16,6 +16,8 @@ import android.widget.LinearLayout
 import com.windinput.ime.WindInputApp
 import com.windinput.ime.core.AssetsInstaller
 import com.windinput.ime.core.ClipboardStore
+import com.windinput.ime.core.ClipImageWriter
+import com.windinput.ime.core.ClipImages
 import com.windinput.ime.core.DeferredSession
 import com.windinput.ime.core.SyncHub
 import com.windinput.ime.core.EditOp
@@ -230,6 +232,10 @@ class WindInputImeService :
         }
         // 局域网剪贴板同步：本机复制交给核心（引擎只在键盘显示期间运行，见 SyncHub）；收到的进剪贴板历史
         clipboardStore.onCopied = { text, sensitive -> SyncHub.onLocalCopy(text, sensitive) }
+        clipboardStore.imagesOn = { SyncHub.imagesEnabled() }
+        clipboardStore.onImageCopied = { png -> SyncHub.onLocalImage(png) }
+        clipboardStore.onImageNotice = { showToast(it) }
+        val imageWriter = ClipImageWriter(this) { currentInputConnection to currentInputEditorInfo }
         SyncHub.attachClip(object : SyncHub.ClipHost {
             override fun onClipReceived(id: String, from: String, text: String, notify: Boolean) {
                 if (!clipboardStore.addFromSync(text, from, id)) return
@@ -246,6 +252,19 @@ class WindInputImeService :
                 android.util.Log.w("WindInputIme", "write synced clip failed", e)
                 false
             }
+
+            override fun onImageOffered(id: String, from: String, size: Int, thumb: ByteArray, notify: Boolean) {
+                if (!clipboardStore.addImageFromSync(id, from, size, thumb)) return
+                if (notify) showToast(ClipImages.receivedToast(from))
+            }
+
+            override fun writeImage(png: ByteArray): Boolean {
+                val note = imageWriter.write(png) ?: return false
+                android.os.Handler(android.os.Looper.getMainLooper()).post { showToast(note) }
+                return true
+            }
+
+            override fun onNotice(text: String) = showToast(text)
         })
         recentEmojiStore = RecentStore(this, "recent_emoji")
         recentSymbolStore = RecentStore(this, "recent_symbol")
@@ -2278,6 +2297,11 @@ class WindInputImeService :
     }
 
     // ── 剪贴板面板 ───────────────────────────────────────────────
+
+    override fun onPickImage(id: String) {
+        showToast("正在取图片…")
+        SyncHub.fetchImage(id) { err -> if (err != null) showToast("图片获取失败：$err") }
+    }
 
     override fun onPasteText(text: String) {
         currentInputConnection?.commitText(text, 1)
