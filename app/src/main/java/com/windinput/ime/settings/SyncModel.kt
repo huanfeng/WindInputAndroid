@@ -87,6 +87,8 @@ internal object SyncModel {
         val hasSecret: Boolean = false,
         /** 本机已加入同步库（持有同步密钥） */
         val joined: Boolean = false,
+        /** 本机持有同步密钥（含只开剪贴板时本地生成、配对得来的）；joined 还要求在存储上核对过 */
+        val hasKey: Boolean = false,
         val device: String = "",
         /** 本机在名册里的显示名（设置里的名称，没填时为核心取的默认名）；从没跑过同步时为空 */
         val deviceName: String = "",
@@ -130,6 +132,7 @@ internal object SyncModel {
             conflicts = o.optInt("conflicts"),
             hasSecret = o.optBoolean("has_secret"),
             joined = o.optBoolean("joined"),
+            hasKey = o.optBoolean("has_key"),
             device = o.optString("device"),
             deviceName = o.optString("device_name"),
             group = o.optString("group"),
@@ -521,6 +524,9 @@ internal object SyncModel {
         else -> "云端已占用 ${usageSize(u.total)}。"
     }
 
+    /** 局域网剪贴板同步（设置里的 `clip`）；全关是缺省，不写出 */
+    data class Clip(val enabled: Boolean = false, val autoWrite: Boolean = false, val images: Boolean = false)
+
     /** 内容开关改动：只改 content，其余设置原样（setSettings 是整份覆盖） */
     fun contentSwitchSteps(saved: Form, content: Content): List<Step> =
         listOf(Step.SetSettings(saved.copy(content = content).toSettingsJson()))
@@ -624,6 +630,8 @@ internal object SyncModel {
         val deviceName: String = "",
         /** 各类内容是否参与同步 */
         val content: Content = Content(),
+        /** 剪贴板同步（不依赖存储） */
+        val clip: Clip = Clip(),
         /** 官方同步的账号号与显示用的打码邮箱 */
         val officialAccountId: String = "",
         val officialAccount: String = "",
@@ -656,6 +664,11 @@ internal object SyncModel {
                 )
             } else {
                 s.remove("content")
+            }
+            if (clip != Clip()) {
+                s.put("clip", JSONObject().put("enabled", clip.enabled).put("auto_write", clip.autoWrite).put("images", clip.images))
+            } else {
+                s.remove("clip")
             }
             // 旧版安卓页写过的范围开关，核心已不认
             s.remove("scope")
@@ -704,6 +717,9 @@ internal object SyncModel {
                     it.optBoolean("schemas", true), it.optBoolean("themes", true), it.optBoolean("extensions", true),
                 )
             } ?: Content(),
+            clip = s.optJSONObject("clip")?.let {
+                Clip(it.optBoolean("enabled"), it.optBoolean("auto_write"), it.optBoolean("images"))
+            } ?: Clip(),
             raw = s.toString(),
         )
         val b = s.optJSONObject("backend")
