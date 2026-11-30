@@ -1,13 +1,19 @@
 package com.windinput.ime.core
 
 import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import com.windinput.ime.WindInputApp
 import com.windinput.ime.settings.CoreAccess
 import com.windinput.ime.settings.SyncModel
 import java.io.File
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import uniffi.wind_android.ClipListener
 import uniffi.wind_android.MobileSyncHandle
 import uniffi.wind_android.WindCore
 
@@ -17,12 +23,38 @@ import uniffi.wind_android.WindCore
  * 状态目录取核心的本地目录（[DataDirs.localRoot]，即构造 WindCore 的 `local_root`），
  * 同步的设置、状态、机密都在其下 `sync/`；用户目录与核心的 `user_root` 同一个。
  * 备份规则排除了 `rust/data/WindInput/sync/`（见 res/xml/backup_rules.xml）。
+ *
+ * 局域网剪贴板同步（设计 docs/design/sync-clipboard.md §5.3，主仓）：引擎在核心里，只在键盘显示期间运行
+ * （[clipStart] / [clipStop]）；期间持有 Wi-Fi 组播锁（不持有时多数机型的 Wi-Fi 会滤掉 mDNS 组播包）。
+ * 设置页的配对窗口 / 加入框开着时也持有（[holdMulticast]）。
  */
 object SyncHub {
+
+    private const val TAG = "SyncHub"
 
     @Volatile
     private var handle: MobileSyncHandle? = null
     private val kicking = AtomicBoolean(false)
+
+    /** 输入法服务一侧的剪贴板收件与写入 */
+    interface ClipHost {
+        /** 收到一条同步来的剪贴板（主线程）。`notify` 为该不该提示；提示不得带正文 */
+        fun onClipReceived(id: String, from: String, text: String, notify: Boolean)
+
+        /** 「自动写入系统剪贴板」：同步线程上调用，返回是否写成 */
+        fun writeClipboard(text: String): Boolean
+    }
+
+    @Volatile
+    private var clipHost: ClipHost? = null
+    private val clipListenerSet = AtomicBoolean(false)
+    private val main = Handler(Looper.getMainLooper())
+
+    /** 剪贴板引擎启停排成一条队：快速弹出收起时先后不乱 */
+    private val clipExec = Executors.newSingleThreadExecutor { Thread(it, "wind-clip-gate") }
+
+    private val multicastHolders = HashSet<String>()
+    private var multicastLock: WifiManager.MulticastLock? = null
 
     @Synchronized
     fun get(context: Context, core: WindCore, dirs: DataDirs): MobileSyncHandle {
@@ -34,6 +66,90 @@ object SyncHub {
         val model = SyncModel.deviceModel(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
         return MobileSyncHandle(core, dirs.userRoot.absolutePath, dirs.localRoot.absolutePath, name, model)
             .also { handle = it }
+    }
+
+    /** 输入法服务创建 / 销毁时接上、断开（null） */
+    fun attachClip(host: ClipHost?) {
+        clipHost = host
+    }
+
+    private fun ensureClipListener(h: MobileSyncHandle) {
+        if (!clipListenerSet.compareAndSet(false, true)) return
+        h.setClipListener(object : ClipListener {
+            override fun onClipReceived(id: String, fromName: String, text: String, notify: Boolean) {
+                main.post { clipHost?.onClipReceived(id, fromName, text, notify) }
+            }
+
+            override fun writeClipboard(text: String): Boolean = clipHost?.writeClipboard(text) ?: false
+        })
+    }
+
+    /**
+     * 键盘弹出：开着「同步剪贴板」时起局域网监听与发现。主线程调用，实际工作在后台队列里。
+     * 从没进过同步设置页的用户没有设置文件：不建句柄、零开销。
+     */
+    fun clipStart(context: Context) {
+        val dirs = (context.applicationContext as WindInputApp).dataDirs
+        if (handle == null && !File(dirs.localRoot, "sync/settings.toml").isFile) return
+        val app = context.applicationContext
+        clipExec.execute {
+            try {
+                val core = CoreAccess.obtainCore(app) ?: return@execute
+                val h = get(app, core, dirs)
+                ensureClipListener(h)
+                if (!SyncModel.parseForm(h.getSettings()).clip.enabled) return@execute
+                holdMulticast(app, "clip", true)
+                h.clipStart()
+            } catch (e: Throwable) {
+                // 剪贴板同步失败不能影响输入
+                Log.w(TAG, "clip start failed", e)
+            }
+        }
+    }
+
+    /** 键盘收起：停局域网监听、放组播锁。没起过就什么都不做 */
+    fun clipStop(context: Context) {
+        val app = context.applicationContext
+        clipExec.execute {
+            try {
+                handle?.clipStop()
+            } catch (e: Throwable) {
+                Log.w(TAG, "clip stop failed", e)
+            }
+            holdMulticast(app, "clip", false)
+        }
+    }
+
+    /** 本机复制（主线程，来自 [ClipboardStore.onCopied]）。引擎没在运行时核心忽略；没有句柄则不建 */
+    fun onLocalCopy(text: String, sensitive: Boolean) {
+        val h = handle ?: return
+        try {
+            h.onLocalCopy(text, sensitive)
+        } catch (e: Throwable) {
+            Log.w(TAG, "clip copy failed", e)
+        }
+    }
+
+    /**
+     * 持有 / 放开 Wi-Fi 组播锁。`who` 区分持有方（键盘显示期间的剪贴板、设置页的配对框），都放开才释放。
+     * 拿不到 WifiManager（没有 Wi-Fi 的设备）时什么都不做。
+     */
+    @Synchronized
+    fun holdMulticast(context: Context, who: String, on: Boolean) {
+        if (on) multicastHolders += who else multicastHolders -= who
+        try {
+            if (multicastHolders.isNotEmpty()) {
+                val lock = multicastLock ?: (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+                    ?.createMulticastLock("windinput-clip")
+                    ?.apply { setReferenceCounted(false) }
+                    ?.also { multicastLock = it }
+                if (lock != null && !lock.isHeld) lock.acquire()
+            } else {
+                multicastLock?.takeIf { it.isHeld }?.release()
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "multicast lock failed", e)
+        }
     }
 
     /**

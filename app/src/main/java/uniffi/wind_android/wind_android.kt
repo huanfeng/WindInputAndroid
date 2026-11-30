@@ -662,6 +662,12 @@ internal interface UniffiCallbackInterfaceUiEventListenerMethod2 : com.sun.jna.C
 internal interface UniffiCallbackInterfaceUiEventListenerMethod3 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceClipListenerMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`fromName`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`notify`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceClipListenerMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
+}
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "onCandidates", "onHideCandidates", "onStatus", "onToast")
 internal open class UniffiVTableCallbackInterfaceUiEventListener(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -687,6 +693,28 @@ internal open class UniffiVTableCallbackInterfaceUiEventListener(
         `onHideCandidates` = other.`onHideCandidates`
         `onStatus` = other.`onStatus`
         `onToast` = other.`onToast`
+    }
+
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onClipReceived", "writeClipboard")
+internal open class UniffiVTableCallbackInterfaceClipListener(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `onClipReceived`: UniffiCallbackInterfaceClipListenerMethod0? = null,
+    @JvmField internal var `writeClipboard`: UniffiCallbackInterfaceClipListenerMethod1? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `onClipReceived`: UniffiCallbackInterfaceClipListenerMethod0? = null,
+        `writeClipboard`: UniffiCallbackInterfaceClipListenerMethod1? = null,
+    ): UniffiVTableCallbackInterfaceClipListener(`uniffiFree`,`uniffiClone`,`onClipReceived`,`writeClipboard`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceClipListener) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `onClipReceived` = other.`onClipReceived`
+        `writeClipboard` = other.`writeClipboard`
     }
 
 }
@@ -863,9 +891,21 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_user_words_clear(
     ): Int
+    external fun uniffi_wind_android_checksum_method_cliplistener_on_clip_received(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_cliplistener_write_clipboard(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_start(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_stop(
+    ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_command(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_get_settings(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_on_local_copy(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_set_clip_listener(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_set_settings(
     ): Int
@@ -874,6 +914,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_status(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_sync_if_due(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_written_by_us(
     ): Int
     external fun uniffi_wind_android_checksum_constructor_windcore_new(
     ): Int
@@ -895,6 +937,7 @@ internal object UniffiLib {
 
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "wind_android"))
+        uniffiCallbackInterfaceClipListener.register(this)
         uniffiCallbackInterfaceUiEventListener.register(this)
         
     }
@@ -1058,16 +1101,34 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_windcore_user_words_clear(`ptr`: Long,`schemaId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_wind_android_fn_clone_cliplistener(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_wind_android_fn_free_cliplistener(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_init_callback_vtable_cliplistener(`vtable`: UniffiVTableCallbackInterfaceClipListener,
+    ): Unit
+    external fun uniffi_wind_android_fn_method_cliplistener_on_clip_received(`ptr`: Long,`id`: RustBuffer.ByValue,`fromName`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`notify`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_cliplistener_write_clipboard(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_wind_android_fn_clone_mobilesynchandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_wind_android_fn_free_mobilesynchandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_constructor_mobilesynchandle_new(`core`: Long,`userDir`: RustBuffer.ByValue,`stateDir`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`deviceModel`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_stop(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_wind_android_fn_method_mobilesynchandle_command(`ptr`: Long,`op`: RustBuffer.ByValue,`argsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_mobilesynchandle_get_settings(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_on_local_copy(`ptr`: Long,`text`: RustBuffer.ByValue,`excluded`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_set_clip_listener(`ptr`: Long,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_wind_android_fn_method_mobilesynchandle_set_settings(`ptr`: Long,`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_mobilesynchandle_shutdown(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1076,6 +1137,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_mobilesynchandle_sync_if_due(`ptr`: Long,`minIntervalSecs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_written_by_us(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_wind_android_fn_func_init_logging(`filter`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun ffi_wind_android_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1422,10 +1485,28 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wind_android_checksum_method_windcore_user_words_clear() != 13532) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wind_android_checksum_method_cliplistener_on_clip_received() != 55712) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_cliplistener_write_clipboard() != 20976) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_start() != 50034) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_stop() != 24857) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_command() != 2513) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_get_settings() != 16510) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_on_local_copy() != 27440) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_set_clip_listener() != 60044) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_set_settings() != 27534) {
@@ -1438,6 +1519,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_sync_if_due() != 45851) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_written_by_us() != 45358) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_constructor_windcore_new() != 18560) {
@@ -1953,9 +2037,385 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
 
 
 /**
+ * 局域网剪贴板的宿主回调（同步线程调用，**非主线程**，Kotlin 侧自行 post）。
+ */
+public interface ClipListener {
+    
+    /**
+     * 收到一条同步来的剪贴板（已按 `id` 去重）。`notify` 为该不该提示（3 秒内连到的只第一条为真）；
+     * 提示不得带正文。
+     */
+    fun `onClipReceived`(`id`: kotlin.String, `fromName`: kotlin.String, `text`: kotlin.String, `notify`: kotlin.Boolean)
+    
+    /**
+     * 「自动写入系统剪贴板」开着时调用；返回是否写成。指纹已先登记，随后的复制回调不会把它发回去。
+     */
+    fun `writeClipboard`(`text`: kotlin.String): kotlin.Boolean
+    
+    companion object
+}
+
+/**
+ * 局域网剪贴板的宿主回调（同步线程调用，**非主线程**，Kotlin 侧自行 post）。
+ */
+open class ClipListenerImpl: Disposable, AutoCloseable, ClipListener
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_wind_android_fn_free_cliplistener(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_wind_android_fn_clone_cliplistener(handle, status)
+        }
+    }
+
+    
+    /**
+     * 收到一条同步来的剪贴板（已按 `id` 去重）。`notify` 为该不该提示（3 秒内连到的只第一条为真）；
+     * 提示不得带正文。
+     */override fun `onClipReceived`(`id`: kotlin.String, `fromName`: kotlin.String, `text`: kotlin.String, `notify`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_cliplistener_on_clip_received(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`fromName`),
+        FfiConverterString.lower(`text`),
+        FfiConverterBoolean.lower(`notify`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 「自动写入系统剪贴板」开着时调用；返回是否写成。指纹已先登记，随后的复制回调不会把它发回去。
+     */override fun `writeClipboard`(`text`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_cliplistener_write_clipboard(
+        it,
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceClipListener {
+    internal object `onClipReceived`: UniffiCallbackInterfaceClipListenerMethod0 {
+        override fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`fromName`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`notify`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeClipListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onClipReceived`(
+                    FfiConverterString.lift(`id`),
+                    FfiConverterString.lift(`fromName`),
+                    FfiConverterString.lift(`text`),
+                    FfiConverterBoolean.lift(`notify`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `writeClipboard`: UniffiCallbackInterfaceClipListenerMethod1 {
+        override fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeClipListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`writeClipboard`(
+                    FfiConverterString.lift(`text`),
+                )
+            }
+            val writeReturn = { value: kotlin.Boolean -> uniffiOutReturn.setValue(FfiConverterBoolean.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeClipListener.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeClipListener.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceClipListener.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `onClipReceived`,
+        `writeClipboard`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_wind_android_fn_init_callback_vtable_cliplistener(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeClipListener: FfiConverter<ClipListener, Long> {
+    internal val handleMap = UniffiHandleMap<ClipListener>()
+
+    override fun lower(value: ClipListener): Long {
+        if (value is ClipListenerImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): ClipListener {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return ClipListenerImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): ClipListener {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: ClipListener) = 8UL
+
+    override fun write(value: ClipListener, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * 数据同步句柄，与 [`WindCore`] 同生命周期。
  */
 public interface MobileSyncHandleInterface {
+    
+    /**
+     * 键盘显示：开着「同步剪贴板」时起局域网监听与发现（立即返回，不阻塞主线程）
+     */
+    fun `clipStart`()
+    
+    /**
+     * 键盘收起：停掉局域网监听与公告（立即返回）
+     */
+    fun `clipStop`()
     
     /**
      * 执行同步命令，阻塞至有回执（最多 60 秒），**必须在后台线程调用**。
@@ -1967,6 +2427,16 @@ public interface MobileSyncHandleInterface {
      * `{settings, installed, has_secret}`（JSON，不含机密）
      */
     fun `getSettings`(): kotlin.String
+    
+    /**
+     * 本机复制了这段文本；`excluded` = 来源标了敏感（密码管理器），不发送。立即返回
+     */
+    fun `onLocalCopy`(`text`: kotlin.String, `excluded`: kotlin.Boolean)
+    
+    /**
+     * 接上剪贴板收件与写入（进程内一次）
+     */
+    fun `setClipListener`(`listener`: ClipListener)
     
     /**
      * 入参为同步设置 JSON；校验失败返回原因，不落盘
@@ -1987,6 +2457,11 @@ public interface MobileSyncHandleInterface {
      * 到期则后台起一轮同步并立即返回 true（键盘弹出时调用，耗时可忽略）
      */
     fun `syncIfDue`(`minIntervalSecs`: kotlin.ULong): kotlin.Boolean
+    
+    /**
+     * 宿主把这段文本写进系统剪贴板**之前**调用：随后的复制回调不发出
+     */
+    fun `writtenByUs`(`text`: kotlin.String)
     
     companion object
 }
@@ -2116,6 +2591,36 @@ open class MobileSyncHandle: Disposable, AutoCloseable, MobileSyncHandleInterfac
 
     
     /**
+     * 键盘显示：开着「同步剪贴板」时起局域网监听与发现（立即返回，不阻塞主线程）
+     */override fun `clipStart`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_clip_start(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 键盘收起：停掉局域网监听与公告（立即返回）
+     */override fun `clipStop`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_clip_stop(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
      * 执行同步命令，阻塞至有回执（最多 60 秒），**必须在后台线程调用**。
      * 回执可能含密钥（`export_key`），不要记日志。
      */
@@ -2148,6 +2653,39 @@ open class MobileSyncHandle: Disposable, AutoCloseable, MobileSyncHandleInterfac
     }
     )
     }
+    
+
+    
+    /**
+     * 本机复制了这段文本；`excluded` = 来源标了敏感（密码管理器），不发送。立即返回
+     */override fun `onLocalCopy`(`text`: kotlin.String, `excluded`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_on_local_copy(
+        it,
+        
+        FfiConverterString.lower(`text`),
+        FfiConverterBoolean.lower(`excluded`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 接上剪贴板收件与写入（进程内一次）
+     */override fun `setClipListener`(`listener`: ClipListener)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_set_clip_listener(
+        it,
+        
+        FfiConverterTypeClipListener.lower(`listener`),_status)
+}
+    }
+    
     
 
     
@@ -2214,6 +2752,22 @@ open class MobileSyncHandle: Disposable, AutoCloseable, MobileSyncHandleInterfac
     }
     )
     }
+    
+
+    
+    /**
+     * 宿主把这段文本写进系统剪贴板**之前**调用：随后的复制回调不发出
+     */override fun `writtenByUs`(`text`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_written_by_us(
+        it,
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    
     
 
     

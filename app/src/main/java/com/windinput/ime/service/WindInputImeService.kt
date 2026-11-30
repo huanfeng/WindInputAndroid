@@ -68,6 +68,7 @@ import com.windinput.ime.panels.KeyboardChoices
 import com.windinput.ime.panels.KeyboardSelectWindow
 import com.windinput.ime.panels.QuickPanelWindow
 import com.windinput.ime.panels.TextEditingWindow
+import com.windinput.ime.settings.ClipSyncModel
 import com.windinput.ime.settings.SettingsActivity
 import com.windinput.ime.settings.SUB_NUMPAD_SYMBOLS
 import com.windinput.ime.settings.GROUP_T9
@@ -227,11 +228,32 @@ class WindInputImeService :
         clipboardStore.onNewClip = { text ->
             if (!directInput && clipSuggestionEnabled) barView?.showClipSuggestion(text)
         }
+        // 局域网剪贴板同步：本机复制交给核心（引擎只在键盘显示期间运行，见 SyncHub）；收到的进剪贴板历史
+        clipboardStore.onCopied = { text, sensitive -> SyncHub.onLocalCopy(text, sensitive) }
+        SyncHub.attachClip(object : SyncHub.ClipHost {
+            override fun onClipReceived(id: String, from: String, text: String, notify: Boolean) {
+                if (!clipboardStore.addFromSync(text, from, id)) return
+                // 提示不带正文；粘贴建议与本机复制一样，只在键盘上显示
+                if (notify) showToast(ClipSyncModel.receivedToast(from))
+                if (!directInput && clipSuggestionEnabled) barView?.showClipSuggestion(text)
+            }
+
+            override fun writeClipboard(text: String): Boolean = try {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("WindInput", text))
+                true
+            } catch (e: Exception) {
+                android.util.Log.w("WindInputIme", "write synced clip failed", e)
+                false
+            }
+        })
         recentEmojiStore = RecentStore(this, "recent_emoji")
         recentSymbolStore = RecentStore(this, "recent_symbol")
     }
 
     override fun onDestroy() {
+        SyncHub.attachClip(null)
+        SyncHub.clipStop(this)
         clipboardStore.stop()
         super.onDestroy()
     }
@@ -617,6 +639,8 @@ class WindInputImeService :
         session.candidateComments = userConfig.getBoolean("ui.android.candidate_comment", true)
         // 数据同步：到期（距上次满同步间隔）才起一轮，全程在后台线程，不碰主线程
         SyncHub.syncIfDue(this)
+        // 局域网剪贴板：键盘显示期间才监听与发现（Android 10+ 也只在此期间读得到剪贴板）
+        SyncHub.clipStart(this)
         applyOneHand() // 设置页改了单手模式：弹键盘时按新配置摆
         KeyHaptics.init(this)
         KeyHaptics.enabled = userConfig.getBoolean("ui.android.haptic", true)
@@ -724,6 +748,7 @@ class WindInputImeService :
         abandonComposition()
         // 「词库准备中」不在这里撤：它画在条区里随窗口一起收；撤了再弹键盘时词库还没好，提示却没了
         selecting = false
+        SyncHub.clipStop(this)
         super.onFinishInputView(finishingInput)
     }
 

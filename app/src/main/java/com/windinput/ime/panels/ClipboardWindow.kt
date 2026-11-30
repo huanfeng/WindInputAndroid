@@ -77,7 +77,18 @@ class ClipboardWindow(
             }
             row.addView(
                 TextView(context).apply {
-                    text = entry.text
+                    // 同步来的条目在前面标出来源设备
+                    text = entry.from?.let { from ->
+                        android.text.SpannableStringBuilder("来自 $from  ").apply {
+                            setSpan(
+                                android.text.style.ForegroundColorSpan(Palette.current.hint),
+                                0,
+                                length,
+                                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                            )
+                            append(entry.text)
+                        }
+                    } ?: entry.text
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     setTextColor(Palette.current.text)

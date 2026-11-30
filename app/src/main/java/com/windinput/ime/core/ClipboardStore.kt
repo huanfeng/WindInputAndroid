@@ -2,7 +2,6 @@ package com.windinput.ime.core
 
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -15,19 +14,19 @@ import java.util.concurrent.Executors
  * 剪贴板历史存储：监听系统剪贴板，JSON 持久化（设备本地，不进 user 同步树）。
  *
  * 能力对齐 fcitx5 ClipboardManager 的核心子集：置顶、删除、清空(跳过置顶)、
- * 条数上限、敏感内容跳过(Android 13 IS_SENSITIVE 标记)。
+ * 条数上限、敏感内容跳过(IS_SENSITIVE 标记)。条目逻辑在 [ClipEntries]。
  * 过渡实现：数据量小（上限 50 条），全量读写 JSON 文件；后续量大再换 SQLite。
+ *
+ * 局域网剪贴板同步：本机复制经 [onCopied] 交给同步（敏感内容只报「有一次敏感复制」，不带正文）；
+ * 同步来的条目经 [addFromSync] 进历史，标来源设备、按 id 去重、只在内存（置顶后才落盘）。
  *
  * 读写盘都在单独的 IO 线程：单条最长 10 万字、50 条就是几 MB，此前在输入法服务 onCreate
  * 和每次复制时都在主线程上整份读写（StrictMode 记到）。列表本身只在主线程上改。
  */
 class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedListener {
 
-    data class Entry(val text: String, val time: Long, val pinned: Boolean)
-
     private companion object {
         const val TAG = "ClipboardStore"
-        const val MAX_UNPINNED = 50
         const val MAX_TEXT_LEN = 100_000
     }
 
@@ -35,7 +34,7 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
     private val clipboardManager =
         context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
-    private val entries = mutableListOf<Entry>()
+    private val entries = ClipEntries()
     private val io = Executors.newSingleThreadExecutor { Thread(it, "clipboard-io") }
     private val main = Handler(Looper.getMainLooper())
 
@@ -48,6 +47,12 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
 
     /** 新复制内容通知（候选条"粘贴建议"用，与 onChanged 独立） */
     var onNewClip: ((String) -> Unit)? = null
+
+    /**
+     * 每次本机复制都报给剪贴板同步：`(text, sensitive)`。敏感内容（密码管理器）报 `("", true)`，
+     * 正文不出这个类；同步据此只更新防回弹状态、不发送。
+     */
+    var onCopied: ((String, Boolean) -> Unit)? = null
 
     init {
         io.execute {
@@ -65,60 +70,50 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
     }
 
     /** 最新在前，置顶优先 */
-    fun list(): List<Entry> =
-        entries.sortedWith(compareByDescending<Entry> { it.pinned }.thenByDescending { it.time })
+    fun list(): List<ClipEntries.Entry> = entries.list()
 
     override fun onPrimaryClipChanged() {
         val clip = clipboardManager.primaryClip ?: return
-        if (Build.VERSION.SDK_INT >= 33 &&
-            clip.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
-        ) {
-            return // 敏感内容（密码管理器等）不入历史
+        // 敏感内容（密码管理器等）不入历史、不同步。键名同 API 33 的 EXTRA_IS_SENSITIVE，更早的系统上也有应用写
+        if (clip.description?.extras?.let { ex -> ClipEntries.isSensitive { @Suppress("DEPRECATION") ex.get(it) } } == true) {
+            onCopied?.invoke("", true)
+            return
         }
         val text = clip.getItemAt(0)?.coerceToText(null)?.toString() ?: return
         if (text.isBlank() || text.length > MAX_TEXT_LEN) return
         add(text)
         onNewClip?.invoke(text)
+        onCopied?.invoke(text, false)
     }
 
     fun add(text: String) {
-        // 同文重复：仅刷新时间（保留置顶态）
-        val existing = entries.indexOfFirst { it.text == text }
-        if (existing >= 0) {
-            entries[existing] = entries[existing].copy(time = System.currentTimeMillis())
-        } else {
-            entries += Entry(text, System.currentTimeMillis(), pinned = false)
-            trim()
-        }
+        entries.add(text, System.currentTimeMillis())
         persistAndNotify()
+    }
+
+    /** 同步来的一条（主线程调用）：标来源设备、按 id 去重。返回是否新收 */
+    fun addFromSync(text: String, fromName: String, id: String): Boolean {
+        if (!entries.addFromSync(text, fromName, id, System.currentTimeMillis())) return false
+        persistAndNotify()
+        return true
     }
 
     fun setPinned(text: String, pinned: Boolean) {
-        val i = entries.indexOfFirst { it.text == text }
-        if (i < 0) return
-        entries[i] = entries[i].copy(pinned = pinned)
-        persistAndNotify()
+        if (entries.setPinned(text, pinned)) persistAndNotify()
     }
 
     fun remove(text: String) {
-        if (entries.removeAll { it.text == text }) persistAndNotify()
+        if (entries.remove(text)) persistAndNotify()
     }
 
     /** 清空（保留置顶项） */
     fun clearUnpinned() {
-        if (entries.removeAll { !it.pinned }) persistAndNotify()
-    }
-
-    private fun trim() {
-        val unpinned = entries.filter { !it.pinned }.sortedByDescending { it.time }
-        if (unpinned.size <= MAX_UNPINNED) return
-        val evict = unpinned.drop(MAX_UNPINNED).toSet()
-        entries.removeAll { it in evict }
+        if (entries.clearUnpinned()) persistAndNotify()
     }
 
     private fun persistAndNotify() {
         if (loaded) {
-            val snapshot = entries.toList()
+            val snapshot = entries.persistable()
             if (!io.isShutdown) io.execute { writeFile(snapshot) }
         } else {
             dirtyBeforeLoad = true
@@ -127,15 +122,13 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
     }
 
     /** 读盘结果并进内存（主线程）：读完之前已复制的条目保留，同文以内存里的为准 */
-    private fun merge(fromDisk: List<Entry>) {
-        val known = entries.mapTo(HashSet()) { it.text }
-        entries += fromDisk.filter { it.text !in known }
-        trim()
+    private fun merge(fromDisk: List<ClipEntries.Entry>) {
+        entries.merge(fromDisk)
         loaded = true
         if (dirtyBeforeLoad) persistAndNotify() else onChanged?.invoke()
     }
 
-    private fun writeFile(snapshot: List<Entry>) {
+    private fun writeFile(snapshot: List<ClipEntries.Entry>) {
         try {
             val arr = JSONArray()
             for (e in snapshot) {
@@ -155,13 +148,13 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
         }
     }
 
-    private fun readFile(): List<Entry> {
+    private fun readFile(): List<ClipEntries.Entry> {
         if (!file.isFile) return emptyList()
         return try {
             val arr = JSONArray(file.readText())
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
-                Entry(o.getString("text"), o.getLong("time"), o.getBoolean("pinned"))
+                ClipEntries.Entry(o.getString("text"), o.getLong("time"), o.getBoolean("pinned"))
             }
         } catch (e: Exception) {
             Log.w(TAG, "load clipboard failed", e)

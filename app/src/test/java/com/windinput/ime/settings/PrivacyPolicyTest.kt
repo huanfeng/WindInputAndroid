@@ -13,11 +13,15 @@ class PrivacyPolicyTest {
         .map { it.groupValues[1] }
         .toSet()
 
-    /** 政策写的是「只申请振动与网络（网络用于检查更新与用户启用的数据同步）」 */
+    /** 政策写的是「只申请振动、网络与 Wi-Fi 组播（组播只给局域网剪贴板同步发现设备）」 */
     @Test
-    fun manifestRequestsOnlyVibrateAndInternet() {
+    fun manifestRequestsOnlyVibrateInternetAndMulticast() {
         assertEquals(
-            setOf("android.permission.VIBRATE", "android.permission.INTERNET"),
+            setOf(
+                "android.permission.VIBRATE",
+                "android.permission.INTERNET",
+                "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+            ),
             permissions,
         )
     }
