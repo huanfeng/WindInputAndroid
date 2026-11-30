@@ -164,14 +164,15 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
         hostNote = ""
         hostOpen = true
         holdLock()
-        ui.runSteps(listOf(Step.Command("pair_open"))) { r, e ->
-            val v = r?.firstOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
+        // 不随页面作用域取消：等回执期间离开页面，回执到了照样能把窗口关掉
+        ui.detachedCommand("pair_open") { r, e ->
+            val v = r?.let { runCatching { JSONObject(it) }.getOrNull() }
             val code = v?.optString("code").orEmpty()
             if (e == null && code.isNotEmpty()) {
                 if (!hostOpen) {
-                    // 等回执期间用户已取消：窗口还开着，收掉
-                    ui.quietCommand("pair_close")
-                    return@runSteps
+                    // 等回执期间用户已取消或离开了页面：窗口还开着，收掉
+                    ui.detachedCommand("pair_close")
+                    return@detachedCommand
                 }
                 epoch++
                 hostCode = code
@@ -206,7 +207,7 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
         hostOpen = false
         hostCode = ""
         releaseLockIfIdle()
-        if (wasOpen) ui.quietCommand("pair_close")
+        if (wasOpen) ui.detachedCommand("pair_close")
     }
 
     // ── 加入设备（输码端） ──

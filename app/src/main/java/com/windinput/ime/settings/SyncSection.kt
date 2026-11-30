@@ -1562,6 +1562,27 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         }
     }
 
+    /**
+     * 不随界面作用域取消的单条命令：离开同步页后回执照样回到主线程。配对窗口靠它收尾——
+     * 「添加设备」等回执期间离开页面，界面作用域已取消，窗口若没人关会开满 5 分钟。
+     */
+    internal fun detachedCommand(op: String, done: (String?, String?) -> Unit = { _, _ -> }) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread({
+            val r = try {
+                handle()?.let { execute(it, listOf(Step.Command(op))) } ?: StepsResult.Failed(0, "输入法核心未就绪")
+            } catch (e: Throwable) {
+                StepsResult.Failed(0, e.message ?: "命令失败")
+            }
+            main.post {
+                when (r) {
+                    is StepsResult.Ok -> done(r.replies.firstOrNull(), null)
+                    is StepsResult.Failed -> done(null, r.error)
+                }
+            }
+        }, "wind-sync-detached").start()
+    }
+
     internal fun clipSaved(c: SyncModel.Clip) {
         saved = saved.copy(clip = c)
     }
