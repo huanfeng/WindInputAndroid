@@ -53,6 +53,9 @@ object SyncHub {
 
         /** 一句提示（主线程），不含内容 */
         fun onNotice(text: String)
+
+        /** 「同步剪贴板」已关（主线程）：清掉同步来的条目 */
+        fun onClipDisabled() {}
     }
 
     @Volatile
@@ -117,7 +120,10 @@ object SyncHub {
                 val core = CoreAccess.obtainCore(app) ?: return@execute
                 val h = get(app, core, dirs)
                 ensureClipListener(h)
-                if (!SyncModel.parseForm(h.getSettings()).clip.enabled) return@execute
+                if (!SyncModel.parseForm(h.getSettings()).clip.enabled) {
+                    main.post { clipHost?.onClipDisabled() }
+                    return@execute
+                }
                 holdMulticast(app, "clip", true)
                 h.clipStart()
             } catch (e: Throwable) {

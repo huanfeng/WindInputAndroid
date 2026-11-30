@@ -132,6 +132,14 @@ class ClipboardWindow(
     }
 
     /** 图片条目：缩略图 + 标签，点按去取原图 */
+    /** 对端发来的缩略图：先只读尺寸，过大不解、偏大缩小解，免得一张声明巨大尺寸的小 PNG 撑爆内存 */
+    private fun decodeThumb(png: ByteArray): android.graphics.Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
+        val sample = ClipImages.thumbSampleSize(bounds.outWidth, bounds.outHeight) ?: return@runCatching null
+        BitmapFactory.decodeByteArray(png, 0, png.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    }.getOrNull()
+
     private fun addImageRow(
         context: Context,
         row: LinearLayout,
@@ -146,9 +154,7 @@ class ClipboardWindow(
             setPadding(p, p / 2, p, p / 2)
             setHapticClick { listener.onPickImage(id) }
         }
-        val bmp = entry.thumb?.takeIf { it.isNotEmpty() }?.let {
-            runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
-        }
+        val bmp = entry.thumb?.takeIf { it.isNotEmpty() }?.let { decodeThumb(it) }
         if (bmp != null) {
             val side = (48 * density).toInt()
             inner.addView(

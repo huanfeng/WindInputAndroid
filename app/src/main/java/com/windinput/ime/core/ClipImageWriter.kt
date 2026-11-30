@@ -28,7 +28,18 @@ import java.util.concurrent.TimeUnit
 class ClipImageWriter(
     private val context: Context,
     private val editor: () -> Pair<InputConnection?, EditorInfo?>,
+    /** 当前输入框的标识（主线程调用）；键盘收起为 null */
+    private val token: () -> ClipImages.EditorToken?,
 ) {
+    /** 点选图片时的输入框；取回后只往它里面插（见 [ClipImages.sameEditor]） */
+    @Volatile
+    private var tapped: ClipImages.EditorToken? = null
+
+    /** 用户点选了图片（主线程）：记下当时的输入框 */
+    fun arm() {
+        tapped = token()
+    }
+
     private val dir = File(context.cacheDir, "clip-images")
     private val main = Handler(Looper.getMainLooper())
     private val sweep = Runnable { prune(ClipImages.KEEP_IMAGES) }
@@ -58,7 +69,9 @@ class ClipImageWriter(
         main.post {
             try {
                 val (ic, info) = editor()
-                val committed = ic != null && info != null &&
+                // 取图期间换了输入框 / 应用：不往新的里插，放进剪贴板由用户决定
+                val same = ClipImages.sameEditor(tapped, token())
+                val committed = same && ic != null && info != null &&
                     ClipImages.editorAcceptsPng(EditorInfoCompat.getContentMimeTypes(info)) &&
                     InputConnectionCompat.commitContent(
                         ic,

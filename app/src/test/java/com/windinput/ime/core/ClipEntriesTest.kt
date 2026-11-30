@@ -74,4 +74,54 @@ class ClipEntriesTest {
         assertFalse(ClipEntries.isSensitive { if (it == ClipEntries.EXTRA_IS_SENSITIVE) false else null })
         assertFalse(ClipEntries.isSensitive { null })
     }
+
+    /** 自动写入：同步写进系统剪贴板、监听随即报回的那一次，只留内存，不进历史文件 */
+    @Test
+    fun textWrittenBySyncStaysInMemory() {
+        val c = ClipEntries()
+        c.expectSyncWrite("收到的密码")
+        c.add("收到的密码", 1)
+        assertEquals(listOf("收到的密码"), c.list().map { it.text })
+        assertTrue("不落盘", c.persistable().isEmpty())
+        // 同步条目随后才到：标上来源，仍只在内存
+        assertTrue(c.addFromSync("收到的密码", "desk", "d-1-0001", 2))
+        assertEquals("desk", c.list().single().from)
+        assertTrue(c.persistable().isEmpty())
+        // 只抵一次：之后本机再复制别的照常落盘
+        c.add("本机的", 3)
+        assertEquals(listOf("本机的"), c.persistable().map { it.text })
+    }
+
+    @Test
+    fun syncWriteExpectationIsConsumedOnce() {
+        val c = ClipEntries()
+        c.expectSyncWrite("x")
+        assertTrue(c.consumeSyncWrite("x"))
+        assertFalse(c.consumeSyncWrite("x"))
+        assertFalse(c.consumeSyncWrite("y"))
+    }
+
+    /** 关掉同步剪贴板：同步来的（未置顶）条目清掉，本机与置顶的留着 */
+    @Test
+    fun clearSyncKeepsLocalAndPinned() {
+        val c = ClipEntries()
+        c.add("本机", 1)
+        c.addFromSync("同步一", "desk", "d-1", 2)
+        c.addFromSync("同步二", "desk", "d-2", 3)
+        c.setPinned("同步二", true)
+        c.addImageFromSync("img-1", "desk", 10, byteArrayOf(1), 4)
+        assertTrue(c.clearSync())
+        assertEquals(setOf("本机", "同步二"), c.list().map { it.text }.toSet())
+        assertFalse("没有可清的", c.clearSync())
+    }
+
+    /** 只有 text/ 类型的剪贴板才当文字发出去（content:// 之类的地址串不发） */
+    @Test
+    fun onlyTextMimeIsSent() {
+        assertTrue(ClipEntries.isText(listOf("text/plain")))
+        assertTrue(ClipEntries.isText(listOf("text/html", "text/plain")))
+        assertFalse(ClipEntries.isText(listOf("application/pdf")))
+        assertFalse(ClipEntries.isText(listOf("text/uri-list")))
+        assertFalse(ClipEntries.isText(emptyList()))
+    }
 }

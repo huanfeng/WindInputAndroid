@@ -136,6 +136,16 @@ class WindInputImeService :
     private lateinit var clipboardStore: ClipboardStore
     /** 取回的同步图片的投递；键盘收起时清掉它留在 cacheDir 的明文 */
     private var imageWriter: ClipImageWriter? = null
+
+    /** 换输入框计数（onStartInput，非 restarting 时加一）：取回的同步图片只插进点选时的那个输入框 */
+    private var editorSession = 0L
+
+    /** 当前输入框标识；键盘收起（没有输入视图）为 null */
+    private fun currentEditorToken(): ClipImages.EditorToken? {
+        if (!isInputViewShown) return null
+        val info = currentInputEditorInfo ?: return null
+        return ClipImages.EditorToken(editorSession, info.packageName, info.fieldId)
+    }
     private lateinit var recentEmojiStore: RecentStore
     private lateinit var recentSymbolStore: RecentStore
     private lateinit var dataDirs: com.windinput.ime.core.DataDirs
@@ -237,7 +247,11 @@ class WindInputImeService :
         clipboardStore.imagesOn = { SyncHub.imagesEnabled() }
         clipboardStore.onImageCopied = { png -> SyncHub.onLocalImage(png) }
         clipboardStore.onImageNotice = { showToast(it) }
-        val images = ClipImageWriter(this) { currentInputConnection to currentInputEditorInfo }
+        val images = ClipImageWriter(
+            this,
+            editor = { currentInputConnection to currentInputEditorInfo },
+            token = { currentEditorToken() },
+        )
         imageWriter = images
         SyncHub.attachClip(object : SyncHub.ClipHost {
             override fun onClipReceived(id: String, from: String, text: String, notify: Boolean) {
@@ -248,6 +262,8 @@ class WindInputImeService :
             }
 
             override fun writeClipboard(text: String): Boolean = try {
+                // 先登记：监听报回的那一次只留内存，不进历史文件（隐私说明的承诺）
+                clipboardStore.expectSyncWrite(text)
                 val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("WindInput", text))
                 true
@@ -268,6 +284,8 @@ class WindInputImeService :
             }
 
             override fun onNotice(text: String) = showToast(text)
+
+            override fun onClipDisabled() = clipboardStore.clearSync()
         })
         recentEmojiStore = RecentStore(this, "recent_emoji")
         recentSymbolStore = RecentStore(this, "recent_symbol")
@@ -614,6 +632,7 @@ class WindInputImeService :
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        if (!restarting) editorSession++
         hasInlineComposition = false // 换了输入框，宿主那边没有我们挂的组合区
         deleteUndo.invalidate() // 删除记录只对原来那个输入框有效
         // 先定学习开关再给焦点：焦点一到，引擎就可能开始记东西
@@ -2304,6 +2323,7 @@ class WindInputImeService :
     // ── 剪贴板面板 ───────────────────────────────────────────────
 
     override fun onPickImage(id: String) {
+        imageWriter?.arm()
         showToast("正在取图片…")
         SyncHub.fetchImage(id) { err -> if (err != null) showToast("图片获取失败：$err") }
     }

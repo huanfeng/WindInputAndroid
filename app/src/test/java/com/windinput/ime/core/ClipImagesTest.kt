@@ -118,4 +118,28 @@ class ClipImagesTest {
         assertEquals(ClipImages.TOO_LARGE, ClipImages.readNotice(ClipImages.ImageRead.Ok(big)))
         assertNull(ClipImages.readNotice(ClipImages.ImageRead.Ok(byteArrayOf(1))))
     }
+
+    /** 取图要几十秒：点选时记下的输入框与完成时的不同（换了应用 / 输入框），不能插进去 */
+    @Test
+    fun commitOnlyIntoTheEditorTappedFrom() {
+        val tapped = ClipImages.EditorToken(session = 3, pkg = "com.chat", fieldId = 7)
+        assertTrue(ClipImages.sameEditor(tapped, ClipImages.EditorToken(3, "com.chat", 7)))
+        assertFalse("换了应用", ClipImages.sameEditor(tapped, ClipImages.EditorToken(4, "com.other", 2)))
+        assertFalse("同应用换了输入框", ClipImages.sameEditor(tapped, ClipImages.EditorToken(3, "com.chat", 8)))
+        assertFalse("切走又切回来也算换过", ClipImages.sameEditor(tapped, ClipImages.EditorToken(5, "com.chat", 7)))
+        assertFalse("没记下就不插", ClipImages.sameEditor(null, ClipImages.EditorToken(3, "com.chat", 7)))
+        assertFalse("键盘已收起", ClipImages.sameEditor(tapped, null))
+    }
+
+    /** 缩略图先只读尺寸：过大拒绝，偏大按 2 的幂缩到 1024 内 */
+    @Test
+    fun thumbnailDecodeIsBounded() {
+        assertEquals(1, ClipImages.thumbSampleSize(160, 90))
+        assertEquals(1, ClipImages.thumbSampleSize(1024, 1024))
+        assertEquals(2, ClipImages.thumbSampleSize(2048, 100))
+        assertEquals(4, ClipImages.thumbSampleSize(100, 4096))
+        assertNull("太大直接不解", ClipImages.thumbSampleSize(4097, 10))
+        assertNull(ClipImages.thumbSampleSize(0, 10))
+        assertNull(ClipImages.thumbSampleSize(-1, -1))
+    }
 }

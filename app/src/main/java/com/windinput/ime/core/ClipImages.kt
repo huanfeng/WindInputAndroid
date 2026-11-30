@@ -21,6 +21,30 @@ object ClipImages {
         return if (image == "image/png") Read.PNG else Read.CONVERT
     }
 
+    /**
+     * 输入框标识：`session` 在每次换输入框（onStartInput，非 restarting）时加一，加上包名与 fieldId。
+     * 点选图片时记下，取回（可能几十秒后）时再比：不同就不插进去，免得插进用户已切换到的别的应用。
+     */
+    data class EditorToken(val session: Long, val pkg: String?, val fieldId: Int)
+
+    fun sameEditor(tapped: EditorToken?, now: EditorToken?): Boolean = tapped != null && tapped == now
+
+    /** 缩略图最大边上限：超过就按 2 的幂缩小解码 */
+    const val THUMB_MAX_SIDE = 1024
+
+    /** 缩略图尺寸大于此直接不解（对端发来的，16 KB 的 PNG 也能声明巨大尺寸） */
+    const val THUMB_REJECT_SIDE = 4096
+
+    /** 按只读出的尺寸定解码缩放（BitmapFactory.Options.inSampleSize）；null = 不解 */
+    fun thumbSampleSize(w: Int, h: Int): Int? {
+        if (w <= 0 || h <= 0) return null
+        val side = maxOf(w, h)
+        if (side > THUMB_REJECT_SIDE) return null
+        var s = 1
+        while (side / s > THUMB_MAX_SIDE) s *= 2
+        return s
+    }
+
     /** 目标输入框声明的可接收类型里有没有 PNG（`commitContent` 能不能用） */
     fun editorAcceptsPng(mimeTypes: Array<String>?): Boolean =
         mimeTypes.orEmpty().any { it == "image/png" || it == "image/*" || it == "*/*" }

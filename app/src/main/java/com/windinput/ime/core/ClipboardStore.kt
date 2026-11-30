@@ -108,7 +108,19 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
         if (text.isBlank() || text.length > MAX_TEXT_LEN) return
         add(text)
         onNewClip?.invoke(text)
-        onCopied?.invoke(text, false)
+        // 不是文字（文件、意图等，coerceToText 得到的是 content:// 地址）：不发，只让同步作废防回弹记忆
+        if (ClipEntries.isText(mimes)) onCopied?.invoke(text, false) else onCopied?.invoke("", true)
+    }
+
+    /**
+     * 同步即将把这段正文写进系统剪贴板（自动写入，任意线程）：监听报回的那一次按同步条目只留内存，
+     * 不进历史文件；仍照常报给同步，好让它认出是回弹。
+     */
+    fun expectSyncWrite(text: String) = entries.expectSyncWrite(text)
+
+    /** 关掉同步剪贴板：同步来的条目清掉（主线程） */
+    fun clearSync() {
+        if (entries.clearSync()) persistAndNotify()
     }
 
     fun add(text: String) {
