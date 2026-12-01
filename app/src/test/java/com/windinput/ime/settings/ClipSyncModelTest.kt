@@ -211,6 +211,11 @@ class ClipSyncModelTest {
         assertEquals(KeyState.LOCKED, SyncModel.parseStatus("""{"key_state":"locked"}""").keyState)
         assertEquals(KeyState.FREE, SyncModel.parseStatus("""{"key_state":"free"}""").keyState)
         assertEquals(KeyState.NONE, SyncModel.parseStatus("""{}""").keyState)
+        // 旧原生库不报 key_state：有密钥就按「在圈里」处理，加入前宁可多确认一次
+        assertEquals(KeyState.CIRCLE, SyncModel.parseStatus("""{"has_key":true}""").keyState)
+        assertEquals(KeyState.CIRCLE, SyncModel.parseStatus("""{"has_key":true,"key_state":""}""").keyState)
+        assertEquals(KeyState.NONE, SyncModel.parseStatus("""{"has_key":false}""").keyState)
+        assertEquals(KeyState.FREE, SyncModel.parseStatus("""{"has_key":true,"key_state":"free"}""").keyState)
         assertFalse("圈号不进状态行", "互通圈" in ClipSyncModel.statusLine(true))
         assertTrue("同步密钥" in ClipSyncModel.HOST_NO_CREDENTIALS && "存储" in ClipSyncModel.HOST_NO_CREDENTIALS)
     }

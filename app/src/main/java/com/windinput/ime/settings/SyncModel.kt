@@ -86,10 +86,15 @@ internal object SyncModel {
         LOCKED;
 
         companion object {
-            fun parse(s: String): KeyState = when (s) {
+            /**
+             * `raw` 为空而 `hasKey` 为真：原生库是加入 key_state 之前的旧版（部署前须先跑 `scripts/build-rust.sh`），
+             * 按「在圈里」处理——加入前宁可多确认一次，也不悄悄换掉可能已共用的密钥。
+             */
+            fun of(raw: String, hasKey: Boolean): KeyState = when (raw) {
                 "free" -> FREE
                 "circle" -> CIRCLE
                 "locked" -> LOCKED
+                "" -> if (hasKey) CIRCLE else NONE
                 else -> NONE
             }
         }
@@ -158,7 +163,7 @@ internal object SyncModel {
             hasSecret = o.optBoolean("has_secret"),
             joined = o.optBoolean("joined"),
             hasKey = o.optBoolean("has_key"),
-            keyState = KeyState.parse(o.optString("key_state")),
+            keyState = KeyState.of(o.optString("key_state"), o.optBoolean("has_key")),
             circle = o.optString("circle"),
             device = o.optString("device"),
             deviceName = o.optString("device_name"),
