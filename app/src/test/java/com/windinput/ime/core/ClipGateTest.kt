@@ -125,4 +125,69 @@ class ClipGateTest {
         assertEquals(Net.NO_LAN, ClipGate.netOf(emptyList()))
         assertEquals(Net.UNKNOWN, ClipGate.netOf(null))
     }
+
+    /** 收起延迟期内熄屏（监听随之撤掉、收不到亮屏广播），之后直接弹键盘：键盘在显示屏幕必然亮着，照常起 */
+    @Test
+    fun showAfterScreenOffWithoutScreenOnEventStarts() {
+        val g = lanGate()
+        g.onShown()
+        g.onHidden()
+        g.onScreen(false)
+        assertFalse(g.watching)
+        assertEquals(listOf(Effect.Start, Effect.Watch(true)), g.onShown())
+    }
+
+    /** 键盘显示中熄屏、锁屏又收起了键盘（监听撤掉），亮屏后再弹出：照常起 */
+    @Test
+    fun lockWhileShownThenShowAgainStarts() {
+        val g = lanGate()
+        g.onShown()
+        g.onScreen(false)
+        g.onHidden()
+        assertFalse(g.watching)
+        assertEquals(listOf(Effect.Start, Effect.Watch(true)), g.onShown())
+    }
+
+    /** 熄屏后服务销毁，新实例弹键盘：不卡在熄屏状态 */
+    @Test
+    fun destroyAfterScreenOffDoesNotStick() {
+        val g = lanGate()
+        g.onShown()
+        g.onScreen(false)
+        g.onDestroy()
+        assertEquals(listOf(Effect.Start, Effect.Watch(true)), g.onShown())
+    }
+
+    private fun lo(name: String, up: Boolean = true, v4: Boolean = true) = ClipGate.Iface(name, up, v4)
+
+    /** 手机自己开热点 / USB 共享：网络列表里只有蜂窝，但热点网卡带私网 IPv4，算局域网 */
+    @Test
+    fun hotspotCountsAsLan() {
+        val cell = listOf(setOf(Transport.CELLULAR))
+        for (n in listOf("ap0", "swlan0", "wlan1", "rndis0", "usb0", "eth0")) {
+            assertEquals(n, Net.LAN, ClipGate.netOf(cell, listOf(lo("rmnet_data0"), lo(n))))
+        }
+        assertEquals(Net.NO_LAN, ClipGate.netOf(cell, listOf(lo("rmnet_data0"))))
+        assertEquals(Net.NO_LAN, ClipGate.netOf(cell, listOf(lo("ap0", v4 = false))))
+        assertEquals(Net.NO_LAN, ClipGate.netOf(cell, listOf(lo("ap0", up = false))))
+        // 移动数据、VPN、Wi-Fi 直连不算
+        for (n in listOf("rmnet0", "tun0", "p2p-wlan0-0", "ccmni0")) {
+            assertEquals(n, Net.NO_LAN, ClipGate.netOf(cell, listOf(lo(n))))
+        }
+        // 查不了网络列表时照旧不拦
+        assertEquals(Net.UNKNOWN, ClipGate.netOf(null, emptyList()))
+    }
+
+    @Test
+    fun privateV4Ranges() {
+        fun b(vararg x: Int) = ByteArray(4) { x[it].toByte() }
+        assertTrue(ClipGate.isPrivateV4(b(192, 168, 43, 1)))
+        assertTrue(ClipGate.isPrivateV4(b(10, 0, 0, 2)))
+        assertTrue(ClipGate.isPrivateV4(b(172, 16, 0, 1)))
+        assertTrue(ClipGate.isPrivateV4(b(172, 31, 255, 1)))
+        assertFalse(ClipGate.isPrivateV4(b(172, 32, 0, 1)))
+        assertFalse(ClipGate.isPrivateV4(b(100, 64, 0, 1)))
+        assertFalse(ClipGate.isPrivateV4(b(8, 8, 8, 8)))
+        assertFalse(ClipGate.isPrivateV4(ByteArray(16)))
+    }
 }

@@ -12,7 +12,7 @@
          否则多数机型的 Wi-Fi 会滤掉局域网设备发现（mDNS）的组播包（SyncHub.holdMulticast） -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
-    <!-- 只用于「同步剪贴板」（默认关）：查当前是否连着 Wi-Fi / 以太网，只有移动数据时不起局域网发现，
+    <!-- 只用于「同步剪贴板」（默认关）：查当前是否连着 Wi-Fi / 以太网或开着热点，只有移动数据时不起局域网发现，
          省电也省流量（SyncHub.keyboardShown）。普通权限，安装即授予 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 

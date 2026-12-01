@@ -3,7 +3,7 @@ package com.windinput.ime.core
 /**
  * 局域网剪贴板引擎该不该跑（纯逻辑，主线程上用；接线见 [SyncHub]）。
  *
- * 引擎只在「键盘显示 + 亮屏 + 连着 Wi-Fi 或以太网」时运行。键盘收起后延迟 [stopDelayMs] 才真停：切应用、
+ * 引擎只在「键盘显示 + 亮屏 + 连着 Wi-Fi、以太网或开着热点」时运行。键盘收起后延迟 [stopDelayMs] 才真停：切应用、
  * 换输入框时键盘收起又弹出，不必每次拆掉重建监听与 mDNS；延迟内再弹出就接着用。熄屏、输入法服务销毁、
  * 网络换成移动数据时立即停。每个事件返回要做的动作，调用方按序执行。
  *
@@ -20,6 +20,9 @@ class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
         /** 查不了（没有权限、系统服务拿不到）：不拦 */
         UNKNOWN,
     }
+
+    /** 本机网卡（由 java.net.NetworkInterface 换算）：名字、是否 up、是否带私网 IPv4 */
+    data class Iface(val name: String, val up: Boolean, val privateV4: Boolean)
 
     /** 网络的传输类型（由 NetworkCapabilities 换算，纯逻辑不碰 Android 类） */
     enum class Transport { WIFI, ETHERNET, CELLULAR, VPN, OTHER }
@@ -50,9 +53,10 @@ class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
 
     private val wanted get() = shown && screenOn && net != Net.NO_LAN
 
-    /** 键盘弹出 */
+    /** 键盘弹出：键盘在显示，屏幕必然亮着（熄屏期间监听可能已撤掉，收不到亮屏广播） */
     fun onShown(): List<Effect> {
         shown = true
+        screenOn = true
         return settle()
     }
 
@@ -89,7 +93,10 @@ class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
     /** 输入法服务销毁（或同步剪贴板已关）：不等延迟，立即停，撤掉监听 */
     fun onDestroy(): List<Effect> {
         shown = false
-        return settle(immediate = true)
+        val out = settle(immediate = true)
+        // 判定对象随进程常驻：亮屏状态复位，下次弹出时再定
+        screenOn = true
+        return out
     }
 
     /**
@@ -123,16 +130,32 @@ class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
     }
 
     companion object {
+        /** 私网 IPv4（10/8、172.16/12、192.168/16）；不是 4 字节的不算 */
+        fun isPrivateV4(addr: ByteArray): Boolean {
+            if (addr.size != 4) return false
+            val a = addr[0].toInt() and 0xff
+            val b = addr[1].toInt() and 0xff
+            return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
+        }
+
+        /** 热点 / USB 共享 / 有线常见的网卡名前缀；移动数据、VPN、Wi-Fi 直连的名字不在其中 */
+        private val TETHER_PREFIXES = listOf("ap", "swlan", "wlan", "rndis", "usb", "eth")
+
+        /** 这块网卡算不算局域网：名字像热点 / 共享 / 有线，up，且带私网 IPv4 */
+        fun isLanIface(i: Iface): Boolean =
+            i.up && i.privateV4 && TETHER_PREFIXES.any { i.name.lowercase().startsWith(it) }
+
         /** 键盘收起后多久停引擎 */
         const val STOP_DELAY_MS = 15_000L
 
         /**
-         * 由各个已连上网络的传输类型判断局域网同步合不合适：任一网络是 Wi-Fi 或以太网即可（VPN 叠在 Wi-Fi 上时
-         * Wi-Fi 那个网络照样在列表里）。`networks` 为 null 表示查不了。
+         * 局域网同步合不合适：任一已连上的网络是 Wi-Fi 或以太网（VPN 叠在 Wi-Fi 上时 Wi-Fi 那个网络照样在列表里），
+         * 或本机开着热点 / USB 共享（这时网络列表里只有蜂窝，看网卡 [isLanIface]）。`networks` 为 null 表示查不了。
          */
-        fun netOf(networks: List<Set<Transport>>?): Net = when {
+        fun netOf(networks: List<Set<Transport>>?, ifaces: List<Iface> = emptyList()): Net = when {
             networks == null -> Net.UNKNOWN
             networks.any { Transport.WIFI in it || Transport.ETHERNET in it } -> Net.LAN
+            ifaces.any(::isLanIface) -> Net.LAN
             else -> Net.NO_LAN
         }
     }
