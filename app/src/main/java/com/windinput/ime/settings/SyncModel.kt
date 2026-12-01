@@ -50,9 +50,10 @@ internal object SyncModel {
     /** 同步线程正忙时对命令的回绝（runner.rs 的 BUSY_MSG） */
     private const val BUSY_MSG = "正在同步，请稍后再试"
 
-    enum class ErrorKind { NONE, DANGER, NOTICE, MASS_DELETE }
+    enum class ErrorKind { NONE, DANGER, NOTICE, MASS_DELETE, UPDATE }
 
-    fun classifyError(phase: String, err: String): ErrorKind = when {
+    fun classifyError(phase: String, err: String, updateNotice: String = ""): ErrorKind = when {
+        updateNotice.isNotEmpty() -> ErrorKind.UPDATE
         err.isEmpty() -> ErrorKind.NONE
         phase == "halted" && MASS_MARK in err -> ErrorKind.MASS_DELETE
         phase == "error" && EDITING_MARK in err -> ErrorKind.NOTICE
@@ -79,6 +80,8 @@ internal object SyncModel {
         val phase: String = "",
         val lastOk: Long? = null,
         val lastError: String = "",
+        /** 非空 = 需要更新清风输入法才能继续（远端同步库格式级别高于本机），内容即提示原文 */
+        val updateNotice: String = "",
         val pending: Int = 0,
         val conflicts: Int = 0,
         val hasSecret: Boolean = false,
@@ -105,7 +108,7 @@ internal object SyncModel {
         /** 进行中或刚结束的登录 */
         val login: Login? = null,
     ) {
-        val errorKind: ErrorKind get() = classifyError(phase, lastError)
+        val errorKind: ErrorKind get() = classifyError(phase, lastError, updateNotice)
 
         /** 已加入同步库：显示全部区块，否则只有介绍与「开始配置…」。总开关关了仍算已配置 */
         val configured: Boolean get() = installed && joined
@@ -122,6 +125,7 @@ internal object SyncModel {
             phase = o.optString("phase"),
             lastOk = if (o.isNull("last_ok")) null else o.optLong("last_ok"),
             lastError = if (o.isNull("last_error")) "" else o.optString("last_error"),
+            updateNotice = if (o.isNull("update_notice")) "" else o.optString("update_notice"),
             pending = o.optInt("pending"),
             conflicts = o.optInt("conflicts"),
             hasSecret = o.optBoolean("has_secret"),
@@ -518,6 +522,7 @@ internal object SyncModel {
     fun statusValue(s: Status): String = when {
         s.needsIdentity -> "需要确认本机身份"
         s.duplicateDevice -> "需要给本机改号"
+        s.errorKind == ErrorKind.UPDATE -> "需要更新清风输入法"
         s.errorKind == ErrorKind.NOTICE -> "稍后自动重试"
         else -> phaseText(s.phase)
     }
@@ -1119,6 +1124,8 @@ internal object SyncModel {
         val groupName: String = "",
         /** 核心给的可否移除：本机与（未确认身份时）同号的条目不可移除；缺字段按不可移除 */
         val removable: Boolean = false,
+        /** 该设备版本比本机旧（核心给的 outdated），需要更新 */
+        val outdated: Boolean = false,
     ) {
         val title: String get() = if (readable && name.isNotBlank()) name else "未知设备（无法解密）"
 
@@ -1128,6 +1135,7 @@ internal object SyncModel {
             if (readable) {
                 parts += platformText(platform)
                 if (appVersion.isNotEmpty()) parts += "v" + appVersion.removePrefix("v")
+                if (outdated) parts += "需要更新"
             }
             parts += lastSeenText(lastSeen, today, zone)
             return parts.joinToString(" · ")
@@ -1172,6 +1180,7 @@ internal object SyncModel {
                 group = o.optString("group"),
                 groupName = o.optString("group_name"),
                 removable = o.optBoolean("removable"),
+                outdated = o.optBoolean("outdated"),
             )
         }.filter { it.id.isNotEmpty() }.sortedWith(selfThenRecent)
     } catch (e: JSONException) {

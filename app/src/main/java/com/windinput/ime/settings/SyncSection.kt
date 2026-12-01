@@ -248,6 +248,7 @@ private fun MainPage(ui: SyncUiState) {
                 if (st.duplicateDevice) NavRow("给本机改号", "另一台设备在用本机的设备号") { ui.openRename() }
             }
             SyncModel.ErrorKind.NOTICE -> NavRow("提示", "${st.lastError}。会自动重试，无需处理")
+            SyncModel.ErrorKind.UPDATE -> NavRow("提示", st.updateNotice)
             SyncModel.ErrorKind.MASS_DELETE -> {
                 NavRow("同步已暂停", st.lastError, highlight = true)
                 DangerRow("确认删除…", SyncModel.MASS_DELETE_WARN) {

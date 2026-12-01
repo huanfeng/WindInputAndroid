@@ -47,6 +47,37 @@ class SyncModelTest {
         assertEquals(ErrorKind.DANGER, SyncModel.classifyError("halted", "别的原因"))
     }
 
+    private val updateRead = "远端同步库已被新版本升级，请把清风输入法更新到最新版本后继续同步"
+    private val updateRecvOnly = "只能接收其他设备的改动；把清风输入法更新到最新版本后才能上传本机改动"
+
+    @Test
+    fun updateNoticeParsesAndWinsClassification() {
+        val s = SyncModel.parseStatus("""{"phase":"error","last_error":"$updateRead","update_notice":"$updateRead"}""")
+        assertEquals(updateRead, s.updateNotice)
+        assertEquals(ErrorKind.UPDATE, s.errorKind)
+        assertEquals("需要更新清风输入法", SyncModel.statusValue(s))
+        // 优先于其它归类
+        assertEquals(ErrorKind.UPDATE, SyncModel.classifyError("halted", "为防误删已暂停：删了 50 个", updateRead))
+        assertEquals(ErrorKind.UPDATE, SyncModel.classifyError("error", "a.toml 正在被编辑，本轮暂不同步", updateRead))
+    }
+
+    @Test
+    fun updateNoticeShowsWithoutLastError() {
+        val s = SyncModel.parseStatus("""{"phase":"idle","last_error":null,"update_notice":"$updateRecvOnly"}""")
+        assertEquals("", s.lastError)
+        assertEquals(ErrorKind.UPDATE, s.errorKind)
+        assertEquals(updateRecvOnly, s.updateNotice)
+    }
+
+    @Test
+    fun updateNoticeAbsentKeepsOldBehavior() {
+        val s = SyncModel.parseStatus("""{"phase":"error","last_error":"401"}""")
+        assertEquals("", s.updateNotice)
+        assertEquals(ErrorKind.DANGER, s.errorKind)
+        assertEquals(ErrorKind.NONE, SyncModel.parseStatus("""{"phase":"idle","update_notice":null}""").errorKind)
+        assertEquals("空闲，已是最新", SyncModel.statusValue(SyncModel.parseStatus("""{"phase":"idle"}""")))
+    }
+
     @Test
     fun statusParsesIdentityFieldsAndConfigured() {
         val s = SyncModel.parseStatus(
@@ -548,6 +579,22 @@ class SyncModelTest {
         assertEquals("最后在线未知", SyncModel.lastSeenText(0, today, zone))
         assertEquals("Android · v1.2 · 今天 12:30", Device("p", "P", "android", appVersion = "v1.2", lastSeen = noon).detail(today, zone))
         assertEquals("未知设备（无法解密）", Device("x", readable = false).title)
+    }
+
+    @Test
+    fun outdatedDeviceDetailAndParse() {
+        val zone = ZoneOffset.UTC
+        val today = LocalDate.of(2026, 1, 2)
+        val noon = today.atTime(12, 30).toEpochSecond(zone)
+        assertEquals(
+            "Windows · v0.1 · 需要更新 · 今天 12:30",
+            Device("w", "W", "windows", appVersion = "0.1", lastSeen = noon, outdated = true).detail(today, zone),
+        )
+        // 不可读设备不加「需要更新」
+        assertEquals("最后在线未知", Device("x", readable = false, outdated = true).detail(today, zone))
+        val list = SyncModel.parseDevices("""{"devices":[{"id":"a","level":1,"outdated":true},{"id":"b","level":2}]}""")
+        assertTrue(list.single { it.id == "a" }.outdated)
+        assertFalse(list.single { it.id == "b" }.outdated)
     }
 
     @Test
