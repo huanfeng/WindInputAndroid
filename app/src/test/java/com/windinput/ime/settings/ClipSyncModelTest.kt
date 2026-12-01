@@ -5,6 +5,7 @@ import com.windinput.ime.settings.ClipSyncModel.JoinFail
 import com.windinput.ime.settings.ClipSyncModel.JoinPlan
 import com.windinput.ime.settings.ClipSyncModel.SwitchAct
 import com.windinput.ime.settings.ClipSyncModel.WinState
+import com.windinput.ime.settings.SyncModel.KeyState
 import com.windinput.ime.settings.SyncModel.Step
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -141,14 +142,20 @@ class ClipSyncModelTest {
     }
 
     @Test
-    fun joinPlanChecksPeerCodeFilesAndKey() {
-        val f = SyncModel.Form()
-        assertTrue(ClipSyncModel.joinPlan(f, false, null, "123456") is JoinPlan.Reject)
-        assertTrue(ClipSyncModel.joinPlan(f, false, "pc", "12345") is JoinPlan.Reject)
-        // 文件同步开着时密钥不会被换掉（核心判：同一把回「无需配对」，不同的拒绝），不弹替换确认
-        assertEquals(JoinPlan.Send, ClipSyncModel.joinPlan(webdav, true, "pc", "123456"))
-        assertEquals(JoinPlan.Confirm, ClipSyncModel.joinPlan(f, true, "pc", "123456"))
-        assertEquals(JoinPlan.Send, ClipSyncModel.joinPlan(f, false, "pc", " 123456 "))
+    fun joinPlanChecksPeerCodeAndKeyState() {
+        val free = KeyState.FREE
+        assertTrue(ClipSyncModel.joinPlan(free, null, "123456") is JoinPlan.Reject)
+        assertTrue(ClipSyncModel.joinPlan(free, "pc", "12345") is JoinPlan.Reject)
+        assertEquals(JoinPlan.Send, ClipSyncModel.joinPlan(free, "pc", " 123456 "))
+        // 三态：无密钥 / A 直接发，B 先确认，C 拒绝（按钮本该已灰掉）
+        assertEquals(JoinPlan.Send, ClipSyncModel.joinPlan(KeyState.NONE, "pc", "123456"))
+        assertEquals("A 不问", JoinPlan.Send, ClipSyncModel.joinPlan(KeyState.FREE, "pc", "123456"))
+        assertEquals("B 先确认", JoinPlan.Confirm, ClipSyncModel.joinPlan(KeyState.CIRCLE, "pc", "123456"))
+        assertEquals(
+            JoinPlan.Reject(ClipSyncModel.JOIN_LOCKED_REASON),
+            ClipSyncModel.joinPlan(KeyState.LOCKED, "pc", "123456"),
+        )
+        assertEquals("加入后本机会离开当前互通圈，与原来圈里的设备不再互通。", ClipSyncModel.REPLACE_WARN)
         val step = ClipSyncModel.joinStep("pc", " 123456 ") as Step.Command
         assertEquals("pair_join", step.op)
         assertEquals("123456", JSONObject(step.args).getString("code"))
@@ -162,18 +169,50 @@ class ClipSyncModelTest {
         assertEquals(JoinFail.NOT_FOUND, ClipSyncModel.joinError("没找到该设备，请确认对方已打开配对窗口").first)
         val (k, t) = ClipSyncModel.joinError("这台设备的文件同步正在使用另一把同步密钥，不能被配对码换掉。")
         assertEquals(JoinFail.FILES_ON, k)
-        assertTrue(t, "配置文本" in t && "存储设置" in t && "或在本机重置同步" in t)
+        assertTrue(t, "配置文本" in t && "存储设置" in t)
+        // 先给导入配置文本，其次关闭文件同步；不提重置
+        assertTrue(t, t.indexOf("关闭文件同步") > t.indexOf("配置文本") && "重置同步" !in t)
         assertEquals("加入失败：x", ClipSyncModel.joinError("x").second)
     }
 
-    /** 已有密钥且已加入文件同步：配对按钮换成「无需配对」说明；任一条件不满足照常给按钮 */
+    /** 按钮矩阵：「添加设备」所有状态都可用（含 C）；「加入设备」只在 C 灰掉，此时行说明换成原因与办法 */
     @Test
-    fun sharedKeyReplacesPairingButtons() {
-        assertTrue(ClipSyncModel.keySharedByFiles(webdav, hasKey = true, joined = true))
-        assertFalse(ClipSyncModel.keySharedByFiles(webdav, hasKey = false, joined = true))
-        assertFalse(ClipSyncModel.keySharedByFiles(webdav, hasKey = true, joined = false))
-        assertFalse(ClipSyncModel.keySharedByFiles(SyncModel.Form(), hasKey = true, joined = true))
-        assertTrue("无需配对" in ClipSyncModel.SHARED_KEY_NOTE)
+    fun pairButtonsMatrixPerState() {
+        for (s in KeyState.entries) {
+            val b = ClipSyncModel.pairButtons(s)
+            assertTrue("$s 也能添加设备", b.add)
+            assertEquals("$s", s != KeyState.LOCKED, b.join)
+            assertEquals("$s", s == KeyState.LOCKED, ClipSyncModel.pairDesc(s) == ClipSyncModel.JOIN_LOCKED_REASON)
+        }
+        val why = ClipSyncModel.JOIN_LOCKED_REASON
+        assertTrue("原因之外要给办法", "配置文本" in why && "关闭本机的文件同步" in why)
+        assertFalse("一行", '\n' in why)
+    }
+
+    /** 说明行只在 C 出（手机设置页看不到附近设备），且不替换按钮 */
+    @Test
+    fun pairNoteOnlyWhenLocked() {
+        for (s in KeyState.entries) {
+            assertEquals("$s", if (s == KeyState.LOCKED) ClipSyncModel.SHARED_KEY_NOTE else "", ClipSyncModel.pairNote(s))
+        }
+        assertEquals(
+            "已通过文件同步共用同一把密钥，同一局域网内的设备开启「同步剪贴板」后会自动互通。",
+            ClipSyncModel.SHARED_KEY_NOTE,
+        )
+    }
+
+    @Test
+    fun circleLabelAndStatusParse() {
+        assertEquals("互通圈 ab12cd", ClipSyncModel.circleLabel("ab12cd"))
+        assertEquals("", ClipSyncModel.circleLabel(""))
+        val s = SyncModel.parseStatus("""{"has_key":true,"key_state":"circle","circle":"ab12cd"}""")
+        assertEquals(KeyState.CIRCLE, s.keyState)
+        assertEquals("ab12cd", s.circle)
+        assertEquals(KeyState.LOCKED, SyncModel.parseStatus("""{"key_state":"locked"}""").keyState)
+        assertEquals(KeyState.FREE, SyncModel.parseStatus("""{"key_state":"free"}""").keyState)
+        assertEquals(KeyState.NONE, SyncModel.parseStatus("""{}""").keyState)
+        assertFalse("圈号不进状态行", "互通圈" in ClipSyncModel.statusLine(true))
+        assertTrue("同步密钥" in ClipSyncModel.HOST_NO_CREDENTIALS && "存储" in ClipSyncModel.HOST_NO_CREDENTIALS)
     }
 
     /** 加入回执：已是同一把密钥时说无需配对，否则照旧 */

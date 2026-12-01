@@ -74,6 +74,27 @@ internal object SyncModel {
     /** 清除同步配置进行中，核心拒绝其他命令的回绝（wind_sync_ipc::CLEAR_BUSY，整串比对） */
     const val CLEAR_BUSY = "正在清除同步配置，请稍后"
 
+    /** 本机所处的互通圈状态（核心 `key_state`，设计 `WindInput/docs/design/sync-clipboard.md` §3.1） */
+    enum class KeyState {
+        /** 还没有同步密钥 */
+        NONE,
+        /** A：本机生成、从没给过别的设备 */
+        FREE,
+        /** B：密钥已与别的设备共用，文件同步没开 */
+        CIRCLE,
+        /** C：文件同步开着，密钥属于同步库，不能被配对换掉 */
+        LOCKED;
+
+        companion object {
+            fun parse(s: String): KeyState = when (s) {
+                "free" -> FREE
+                "circle" -> CIRCLE
+                "locked" -> LOCKED
+                else -> NONE
+            }
+        }
+    }
+
     data class Status(
         val installed: Boolean = true,
         val enabled: Boolean = false,
@@ -89,6 +110,10 @@ internal object SyncModel {
         val joined: Boolean = false,
         /** 本机持有同步密钥（含只开剪贴板时本地生成、配对得来的）；joined 还要求在存储上核对过 */
         val hasKey: Boolean = false,
+        /** 互通圈状态：决定「加入设备」可不可用、要不要先确认 */
+        val keyState: KeyState = KeyState.NONE,
+        /** 互通圈号（6 位 hex，由密钥单向派生）；没有密钥为空 */
+        val circle: String = "",
         val device: String = "",
         /** 本机在名册里的显示名（设置里的名称，没填时为核心取的默认名）；从没跑过同步时为空 */
         val deviceName: String = "",
@@ -133,6 +158,8 @@ internal object SyncModel {
             hasSecret = o.optBoolean("has_secret"),
             joined = o.optBoolean("joined"),
             hasKey = o.optBoolean("has_key"),
+            keyState = KeyState.parse(o.optString("key_state")),
+            circle = o.optString("circle"),
             device = o.optString("device"),
             deviceName = o.optString("device_name"),
             group = o.optString("group"),

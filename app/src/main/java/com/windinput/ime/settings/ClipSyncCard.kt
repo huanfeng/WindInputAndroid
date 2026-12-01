@@ -299,7 +299,7 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
             joinErr = ClipSyncModel.CLOSED_TEXT
             return
         }
-        when (val plan = ClipSyncModel.joinPlan(ui.saved, ui.status.hasKey, peer, joinCode)) {
+        when (val plan = ClipSyncModel.joinPlan(ui.status.keyState, peer, joinCode)) {
             is JoinPlan.Reject -> joinErr = plan.why
             JoinPlan.Confirm -> {
                 joinErr = ""
@@ -362,7 +362,21 @@ internal fun ClipSyncCard(ui: SyncUiState) {
             summary = ClipSyncModel.DESC,
         )
         if (clip.enabled) {
-            BasicComponent(title = "状态", summary = ClipSyncModel.statusLine(true))
+            val circle = ClipSyncModel.circleLabel(ui.status.circle)
+            // 圈号放在行尾，不给单行的状态加第二行
+            BasicComponent(
+                title = "状态",
+                summary = ClipSyncModel.statusLine(true),
+                endActions = {
+                    if (circle.isNotEmpty()) {
+                        Text(
+                            text = circle,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                },
+            )
             SwitchPreference(
                 checked = clip.autoWrite,
                 enabled = !ui.busy,
@@ -388,18 +402,20 @@ internal fun ClipSyncCard(ui: SyncUiState) {
             InfoRow(ClipSyncModel.ADVANCED, ClipSyncModel.ADVANCED_DESC) {
                 MiniButton("高级选项…", enabled = !ui.busy) { c.openAdvanced() }
             }
-            if (ClipSyncModel.keySharedByFiles(ui.saved, ui.status.hasKey, ui.status.joined)) {
+            val state = ui.status.keyState
+            val buttons = ClipSyncModel.pairButtons(state)
+            InfoRow(ClipSyncModel.PAIR, ClipSyncModel.pairDesc(state)) {
+                MiniButton("添加设备…", enabled = !ui.busy && buttons.add) { c.openHost() }
+                MiniButton("加入设备…", enabled = !ui.busy && buttons.join) { c.openJoin() }
+            }
+            val note = ClipSyncModel.pairNote(state)
+            if (note.isNotEmpty()) {
                 Text(
-                    text = ClipSyncModel.SHARED_KEY_NOTE,
+                    text = note,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
-            } else {
-                InfoRow(ClipSyncModel.PAIR, ClipSyncModel.PAIR_DESC) {
-                    MiniButton("添加设备…", enabled = !ui.busy) { c.openHost() }
-                    MiniButton("加入设备…", enabled = !ui.busy) { c.openJoin() }
-                }
             }
             Text(
                 text = ClipSyncModel.SUBNET_HINT,
@@ -423,7 +439,7 @@ internal fun ClipSyncCard(ui: SyncUiState) {
     if (c.joinOpen) JoinDialog(ui, c)
     if (c.replaceOpen) {
         ConfirmDialog(
-            title = "替换同步密钥",
+            title = "离开当前互通圈",
             text = ClipSyncModel.REPLACE_WARN,
             confirmText = "加入",
             onConfirm = { c.confirmReplace() },
@@ -467,6 +483,8 @@ private fun HostDialog(c: ClipUi) {
                 Text("添加设备", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 Muted(ClipSyncModel.HOST_HINT)
+                Spacer(Modifier.height(4.dp))
+                Muted(ClipSyncModel.HOST_NO_CREDENTIALS)
                 Spacer(Modifier.height(12.dp))
                 Text(
                     text = ClipSyncModel.spaced(c.hostCode),

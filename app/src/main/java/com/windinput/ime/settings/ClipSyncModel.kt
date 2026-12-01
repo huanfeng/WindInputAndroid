@@ -1,6 +1,7 @@
 package com.windinput.ime.settings
 
 import com.windinput.ime.settings.SyncModel.Form
+import com.windinput.ime.settings.SyncModel.KeyState
 import com.windinput.ime.settings.SyncModel.Step
 import org.json.JSONException
 import org.json.JSONObject
@@ -28,7 +29,9 @@ internal object ClipSyncModel {
     const val IMAGE_MAX = "单张图片上限"
     const val IMAGE_MAX_HINT = "仅同一局域网内同步；大图传输较慢；手机端最多 50 MB"
     const val PAIR = "设备配对"
-    const val PAIR_DESC = "给新设备配对，或让本机加入另一台设备的同步圈"
+    const val PAIR_DESC = "给新设备配对，或让本机加入另一台设备的互通圈"
+    /** C 态「加入设备」灰掉时，行说明换成这句（原因 + 办法） */
+    const val JOIN_LOCKED_REASON = "本机已开启文件同步，密钥属于同步库，不能加入别的设备；要互通请在对方导入本机的配置文本，或先关闭本机的文件同步"
     const val SUBNET_HINT = "只在同一局域网内、键盘弹出期间收发（键盘收起时复制的先留 10 分钟，下次弹出时发出）；不同网段的设备本版本不会互相同步"
 
     /** 首次打开的说明（设计稿 §8，加上手机上的取用方式） */
@@ -38,23 +41,40 @@ internal object ClipSyncModel {
         "收到的内容默认不会写进剪贴板，会出现在键盘的剪贴板面板里（标出来源设备）；" +
         "打开「自动写入剪贴板」后可直接粘贴。收到时的提示可在「接收提示」里改为简短或关闭。"
 
-    const val REPLACE_WARN = "此设备已有同步密钥。加入后将改用对方的密钥；若这台设备此前和别的设备配对或同步过，那些设备将不再与它互通。确定要加入吗？"
+    /** B 态加入前的确认（A 态不问：本机密钥没给过别人，换掉不影响任何设备） */
+    const val REPLACE_WARN = "加入后本机会离开当前互通圈，与原来圈里的设备不再互通。"
+    /** 发码框里的说明：加入方只拿到密钥 */
+    const val HOST_NO_CREDENTIALS = "对方只会拿到同步密钥，不会拿到本机的存储设置与密码。"
 
     /** 同一个码最多输错几次（与发码端一致） */
     const val MAX_TRIES = 3
     const val EXHAUSTED_TEXT = "这个配对码已作废（输错次数过多）。请在原设备上重新打开「添加设备」，再输入新的码。"
     const val CLOSED_TEXT = "对方的配对窗口已关闭（超时、已作废或被取消）。请在原设备上重新打开「添加设备」。"
     const val FILES_ON_ADVICE = "这台设备的文件同步正在使用另一把同步密钥，不能被配对码换掉。要让两台设备互通，" +
-        "可在「添加设备」的那台设备上导入本机的配置文本（它的存储设置也会一并换成本机的），或在本机重置同步后再加入。"
+        "可在「添加设备」的那台设备上导入本机的配置文本（它的存储设置也会一并换成本机的）；或先在本机关闭文件同步再加入（本机会离开原来的同步库）。"
 
-    /** 已通过文件同步共用同一把密钥：不必配对 */
-    const val SHARED_KEY_NOTE = "已通过文件同步共用同一把密钥，同一局域网内的设备开启「同步剪贴板」后会自动互通，无需配对。"
-    const val ALREADY_SHARED_TEXT = "两台设备已经使用同一把同步密钥，无需配对"
-    const val JOINED_TEXT = "已加入对方的同步圈，本机现在与它同步剪贴板"
+    /** C 态的说明行：同库设备不用配对（不替换按钮） */
+    const val SHARED_KEY_NOTE = "已通过文件同步共用同一把密钥，同一局域网内的设备开启「同步剪贴板」后会自动互通。"
+    const val ALREADY_SHARED_TEXT = "已在同一个互通圈，无需配对"
+    const val JOINED_TEXT = "已加入对方的互通圈，本机现在与它同步剪贴板"
 
-    /** 本机已有密钥且文件同步已加入：同一把密钥的设备自动互通，卡里不给配对按钮，改为说明 */
-    fun keySharedByFiles(saved: Form, hasKey: Boolean, joined: Boolean): Boolean =
-        hasKey && joined && saved.enabled && !saved.backendBlank
+    /** 配对两个按钮各自可不可用（不含「忙」） */
+    data class PairButtons(val add: Boolean, val join: Boolean)
+
+    /** 「添加设备」任何状态都可用（C 态发码，对方只拿到密钥）；「加入设备」只有 C 态不可用 */
+    fun pairButtons(state: KeyState): PairButtons = PairButtons(add = true, join = state != KeyState.LOCKED)
+
+    /** 配对行的说明：C 态换成「为什么不能加入、该怎么办」 */
+    fun pairDesc(state: KeyState): String = if (pairButtons(state).join) PAIR_DESC else JOIN_LOCKED_REASON
+
+    /**
+     * 配对行下的附加说明（不替换按钮）：只有 C 态。电脑版在附近已有同圈设备时也说一句，
+     * 手机设置页停留时键盘收起、看不到附近设备，故不出。
+     */
+    fun pairNote(state: KeyState): String = if (state == KeyState.LOCKED) SHARED_KEY_NOTE else ""
+
+    /** 状态行旁的圈号；没有密钥时为空 */
+    fun circleLabel(circle: String): String = if (circle.isEmpty()) "" else "互通圈 $circle"
 
     /** `pair_join` 的回执 → 提示：核心回 `already_shared` 时说无需配对 */
     fun joinedText(reply: String?): String {
@@ -166,17 +186,18 @@ internal object ClipSyncModel {
 
     sealed interface JoinPlan {
         data class Reject(val why: String) : JoinPlan
-        /** 本机已有同步密钥：先让用户确认会被换掉 */
+        /** 本机在别的互通圈里（B）：先让用户确认会离开它 */
         object Confirm : JoinPlan
         object Send : JoinPlan
     }
 
-    fun joinPlan(saved: Form, hasKey: Boolean, peer: String?, code: String): JoinPlan = when {
+    fun joinPlan(state: KeyState, peer: String?, code: String): JoinPlan = when {
+        // 按钮在 C 态已灰掉；状态在框开着时变了也不发
+        !pairButtons(state).join -> JoinPlan.Reject(JOIN_LOCKED_REASON)
         peer == null -> JoinPlan.Reject("请先在列表里选择要加入的设备")
         !codeOk(code) -> JoinPlan.Reject("请输入对方设备上显示的 6 位数字")
-        // 文件同步开着时密钥不会被换掉（核心判：同一把回「无需配对」，不同的拒绝），不必先确认
-        saved.enabled && !saved.backendBlank -> JoinPlan.Send
-        hasKey -> JoinPlan.Confirm
+        // 只有 B 要确认：A 的密钥没给过别人，换掉不影响任何设备；对方若本就同圈，核心回「无需配对」
+        state == KeyState.CIRCLE -> JoinPlan.Confirm
         else -> JoinPlan.Send
     }
 
