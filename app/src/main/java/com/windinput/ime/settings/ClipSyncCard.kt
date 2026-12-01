@@ -321,11 +321,11 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
             return
         }
         joinErr = ""
-        ui.runSteps(listOf(ClipSyncModel.joinStep(peer, joinCode))) { _, e ->
+        ui.runSteps(listOf(ClipSyncModel.joinStep(peer, joinCode))) { r, e ->
             replaceOpen = false
             if (e == null) {
                 closeJoin()
-                ui.say("已加入对方的同步圈，本机现在与它同步剪贴板")
+                ui.say(ClipSyncModel.joinedText(r?.lastOrNull()))
             } else {
                 // 错码要重输，作废的码没有用：码都清掉
                 joinCode = ""
@@ -388,9 +388,18 @@ internal fun ClipSyncCard(ui: SyncUiState) {
             InfoRow(ClipSyncModel.ADVANCED, ClipSyncModel.ADVANCED_DESC) {
                 MiniButton("高级选项…", enabled = !ui.busy) { c.openAdvanced() }
             }
-            InfoRow(ClipSyncModel.PAIR, ClipSyncModel.PAIR_DESC) {
-                MiniButton("添加设备…", enabled = !ui.busy) { c.openHost() }
-                MiniButton("加入设备…", enabled = !ui.busy) { c.openJoin() }
+            if (ClipSyncModel.keySharedByFiles(ui.saved, ui.status.hasKey, ui.status.joined)) {
+                Text(
+                    text = ClipSyncModel.SHARED_KEY_NOTE,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            } else {
+                InfoRow(ClipSyncModel.PAIR, ClipSyncModel.PAIR_DESC) {
+                    MiniButton("添加设备…", enabled = !ui.busy) { c.openHost() }
+                    MiniButton("加入设备…", enabled = !ui.busy) { c.openJoin() }
+                }
             }
             Text(
                 text = ClipSyncModel.SUBNET_HINT,

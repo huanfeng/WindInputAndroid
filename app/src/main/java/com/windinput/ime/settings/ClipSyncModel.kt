@@ -44,8 +44,23 @@ internal object ClipSyncModel {
     const val MAX_TRIES = 3
     const val EXHAUSTED_TEXT = "这个配对码已作废（输错次数过多）。请在原设备上重新打开「添加设备」，再输入新的码。"
     const val CLOSED_TEXT = "对方的配对窗口已关闭（超时、已作废或被取消）。请在原设备上重新打开「添加设备」。"
-    const val FILES_ON_ADVICE = "本机已开启文件同步，正在使用的同步密钥不能被配对码换掉。请改为在本机点「添加设备」，" +
-        "再到另一台设备上选择本机并输入配对码；或先重置同步后再加入。"
+    const val FILES_ON_ADVICE = "这台设备的文件同步正在使用另一把同步密钥，不能被配对码换掉。要让两台设备互通，" +
+        "请在「添加设备」的这台设备上改用本机的密钥（导入配置文本），或在本机重置同步后再加入。"
+
+    /** 已通过文件同步共用同一把密钥：不必配对 */
+    const val SHARED_KEY_NOTE = "已通过文件同步共用同一把密钥，同一局域网内的设备开启「同步剪贴板」后会自动互通，无需配对。"
+    const val ALREADY_SHARED_TEXT = "两台设备已经使用同一把同步密钥，无需配对"
+    const val JOINED_TEXT = "已加入对方的同步圈，本机现在与它同步剪贴板"
+
+    /** 本机已有密钥且文件同步已加入：同一把密钥的设备自动互通，卡里不给配对按钮，改为说明 */
+    fun keySharedByFiles(saved: Form, hasKey: Boolean, joined: Boolean): Boolean =
+        hasKey && joined && saved.enabled && !saved.backendBlank
+
+    /** `pair_join` 的回执 → 提示：核心回 `already_shared` 时说无需配对 */
+    fun joinedText(reply: String?): String {
+        val shared = reply?.let { runCatching { JSONObject(it).optBoolean("already_shared") }.getOrNull() } == true
+        return if (shared) ALREADY_SHARED_TEXT else JOINED_TEXT
+    }
 
     const val HOST_HINT = "在另一台设备上打开「加入设备」，选择本机并输入下面的 6 位数字。码只能用一次，输错 3 次即作废。"
 
@@ -159,7 +174,8 @@ internal object ClipSyncModel {
     fun joinPlan(saved: Form, hasKey: Boolean, peer: String?, code: String): JoinPlan = when {
         peer == null -> JoinPlan.Reject("请先在列表里选择要加入的设备")
         !codeOk(code) -> JoinPlan.Reject("请输入对方设备上显示的 6 位数字")
-        saved.enabled && !saved.backendBlank -> JoinPlan.Reject(FILES_ON_ADVICE)
+        // 文件同步开着时密钥不会被换掉（核心判：同一把回「无需配对」，不同的拒绝），不必先确认
+        saved.enabled && !saved.backendBlank -> JoinPlan.Send
         hasKey -> JoinPlan.Confirm
         else -> JoinPlan.Send
     }
@@ -175,7 +191,7 @@ internal object ClipSyncModel {
         "配对码不对" in e -> JoinFail.WRONG_CODE to "配对码不对，请核对对方设备上显示的 6 位数字后重输。"
         "窗口已关闭" in e || "连接配对设备失败" in e -> JoinFail.CLOSED to CLOSED_TEXT
         "没找到该设备" in e -> JoinFail.NOT_FOUND to "没找到该设备，请确认对方正开着「添加设备」窗口，且两台设备在同一局域网。"
-        "本机已开启文件同步" in e -> JoinFail.FILES_ON to FILES_ON_ADVICE
+        "另一把同步密钥" in e || "本机已开启文件同步" in e -> JoinFail.FILES_ON to FILES_ON_ADVICE
         else -> JoinFail.OTHER to "加入失败：$e"
     }
 

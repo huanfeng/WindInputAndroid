@@ -145,7 +145,8 @@ class ClipSyncModelTest {
         val f = SyncModel.Form()
         assertTrue(ClipSyncModel.joinPlan(f, false, null, "123456") is JoinPlan.Reject)
         assertTrue(ClipSyncModel.joinPlan(f, false, "pc", "12345") is JoinPlan.Reject)
-        assertEquals(JoinPlan.Reject(ClipSyncModel.FILES_ON_ADVICE), ClipSyncModel.joinPlan(webdav, true, "pc", "123456"))
+        // 文件同步开着时密钥不会被换掉（核心判：同一把回「无需配对」，不同的拒绝），不弹替换确认
+        assertEquals(JoinPlan.Send, ClipSyncModel.joinPlan(webdav, true, "pc", "123456"))
         assertEquals(JoinPlan.Confirm, ClipSyncModel.joinPlan(f, true, "pc", "123456"))
         assertEquals(JoinPlan.Send, ClipSyncModel.joinPlan(f, false, "pc", " 123456 "))
         val step = ClipSyncModel.joinStep("pc", " 123456 ") as Step.Command
@@ -159,8 +160,28 @@ class ClipSyncModelTest {
         assertEquals(JoinFail.WRONG_CODE, ClipSyncModel.joinError("配对码不对，或对方的配对窗口已关闭").first)
         assertEquals(JoinFail.CLOSED, ClipSyncModel.joinError("连接配对设备失败: refused").first)
         assertEquals(JoinFail.NOT_FOUND, ClipSyncModel.joinError("没找到该设备，请确认对方已打开配对窗口").first)
-        assertEquals(JoinFail.FILES_ON, ClipSyncModel.joinError("本机已开启文件同步，请用同步密钥或配置文本加入").first)
+        val (k, t) = ClipSyncModel.joinError("这台设备的文件同步正在使用另一把同步密钥，不能被配对码换掉。")
+        assertEquals(JoinFail.FILES_ON, k)
+        assertTrue(t, "导入配置文本" in t && "或在本机重置同步" in t)
         assertEquals("加入失败：x", ClipSyncModel.joinError("x").second)
+    }
+
+    /** 已有密钥且已加入文件同步：配对按钮换成「无需配对」说明；任一条件不满足照常给按钮 */
+    @Test
+    fun sharedKeyReplacesPairingButtons() {
+        assertTrue(ClipSyncModel.keySharedByFiles(webdav, hasKey = true, joined = true))
+        assertFalse(ClipSyncModel.keySharedByFiles(webdav, hasKey = false, joined = true))
+        assertFalse(ClipSyncModel.keySharedByFiles(webdav, hasKey = true, joined = false))
+        assertFalse(ClipSyncModel.keySharedByFiles(SyncModel.Form(), hasKey = true, joined = true))
+        assertTrue("无需配对" in ClipSyncModel.SHARED_KEY_NOTE)
+    }
+
+    /** 加入回执：已是同一把密钥时说无需配对，否则照旧 */
+    @Test
+    fun joinedTextHandlesAlreadyShared() {
+        assertEquals(ClipSyncModel.ALREADY_SHARED_TEXT, ClipSyncModel.joinedText("""{"ok":true,"already_shared":true}"""))
+        assertTrue(ClipSyncModel.joinedText("""{"ok":true}""").startsWith("已加入"))
+        assertTrue(ClipSyncModel.joinedText(null).startsWith("已加入"))
     }
 
     @Test
