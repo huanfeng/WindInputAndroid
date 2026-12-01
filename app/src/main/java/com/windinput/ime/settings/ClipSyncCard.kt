@@ -190,11 +190,19 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
 
     // ── 添加设备（发码端） ──
 
+    /** 只有移动数据时配对连不上：先说清楚，不开框 */
+    private fun lanOrSay(): Boolean {
+        if (SyncHub.lanAvailable(context)) return true
+        ui.say(ClipSyncModel.NO_LAN_PAIR, true)
+        return false
+    }
+
     fun openHost() {
         if (ui.busy) {
             ui.say("有操作正在进行，请稍后再试", true)
             return
         }
+        if (!lanOrSay()) return
         hostCode = ""
         hostLeft = "正在生成配对码…"
         hostNote = ""
@@ -249,6 +257,7 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
     // ── 加入设备（输码端） ──
 
     fun openJoin() {
+        if (!lanOrSay()) return
         joinCode = ""
         joinErr = ""
         bad = ClipSyncModel.Bad()

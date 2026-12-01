@@ -11,6 +11,9 @@ import org.json.JSONObject
  * 所以设置页不列「附近设备」——停在设置页时键盘是收起的，列出来永远是空的。
  */
 internal object ClipSyncModel {
+    /** 只有移动数据时打开配对框的提示 */
+    const val NO_LAN_PAIR = "当前没有连接 Wi-Fi、以太网，也没有开热点，无法在局域网里配对"
+
 
     const val TITLE = "同步剪贴板"
     const val DESC = "在同一局域网的设备之间同步复制的文字"
