@@ -145,4 +145,54 @@ class ClipImagesTest {
         assertNull(ClipImages.thumbSampleSize(0, 10))
         assertNull(ClipImages.thumbSampleSize(-1, -1))
     }
+
+    // ---- 读本机剪贴板图片：按已知大小预分配、不超过上限、OOM 不崩 ----
+
+    private fun bytes(n: Int) = ByteArray(n) { (it % 251).toByte() }
+
+    @Test
+    fun readAllExactKnownSizeReturnsSameBytes() {
+        val b = bytes(300_000)
+        val r = ClipImages.readAll(java.io.ByteArrayInputStream(b), b.size.toLong(), 1_000_000)
+        assertTrue((r as ClipImages.ImageRead.Ok).png.contentEquals(b))
+    }
+
+    @Test
+    fun readAllUnknownOrWrongSizeStillReadsEverything() {
+        val b = bytes(200_000)
+        for (declared in listOf(-1L, 10L, 500_000L)) {
+            val r = ClipImages.readAll(java.io.ByteArrayInputStream(b), declared, 1_000_000)
+            assertTrue("declared=$declared", (r as ClipImages.ImageRead.Ok).png.contentEquals(b))
+        }
+    }
+
+    @Test
+    fun readAllStopsAtTheLimit() {
+        val b = bytes(200_001)
+        assertEquals(ClipImages.ImageRead.TooLarge, ClipImages.readAll(java.io.ByteArrayInputStream(b), -1, 200_000))
+        // 已知大小超限：不读
+        val never = object : java.io.InputStream() {
+            override fun read(): Int = throw AssertionError("不该读")
+        }
+        assertEquals(ClipImages.ImageRead.TooLarge, ClipImages.readAll(never, 300_000, 200_000))
+    }
+
+    @Test
+    fun readAllTurnsOutOfMemoryIntoANotice() {
+        val oom = object : java.io.InputStream() {
+            override fun read(): Int = throw OutOfMemoryError()
+            override fun read(b: ByteArray, off: Int, len: Int): Int = throw OutOfMemoryError()
+        }
+        val r = ClipImages.readAll(oom, -1, 200_000)
+        assertEquals(ClipImages.ImageRead.TooBig, r)
+        assertEquals(ClipImages.OUT_OF_MEMORY, ClipImages.readNotice(r, 50))
+    }
+
+    @Test
+    fun phoneCapsImageLimitAt50Mb() {
+        assertEquals(50, com.windinput.ime.settings.SyncModel.CLIP_IMAGE_MAX_MB)
+        assertEquals(50, com.windinput.ime.settings.SyncModel.clampImageMb(200))
+        assertEquals(1, com.windinput.ime.settings.SyncModel.clampImageMb(0))
+        assertTrue(com.windinput.ime.settings.ClipSyncModel.IMAGE_MAX_HINT.contains("手机端最多 50 MB"))
+    }
 }

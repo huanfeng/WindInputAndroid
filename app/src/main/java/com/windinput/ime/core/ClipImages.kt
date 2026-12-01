@@ -68,17 +68,48 @@ object ClipImages {
         }
     }
 
-    /** 读本机剪贴板图片的结果：读到了、超过上限、读不了（权限被拒、来源已失效、解码失败）。 */
+    /** 读本机剪贴板图片的结果：读到了、超过上限、内存不够、读不了（权限被拒、来源已失效、解码失败）。 */
     sealed interface ImageRead {
         class Ok(val png: ByteArray) : ImageRead
         object TooLarge : ImageRead
+        object TooBig : ImageRead
         object Failed : ImageRead
+    }
+
+    /** 预分配好的缓冲恰好写满时直接交出，不再复制一份 */
+    private class Exact(n: Int) : java.io.ByteArrayOutputStream(n) {
+        fun bytes(): ByteArray = if (count == buf.size) buf else toByteArray()
+    }
+
+    /**
+     * 读满 [input]，至多 [maxBytes]：超过即 [ImageRead.TooLarge]。已知大小（[size] ≥ 0）超限时一个字节都不读；
+     * 已知大小时按它预分配，读完恰好写满就不再复制（50 MB 的图堆上只有一份）。
+     * 内存不够（[OutOfMemoryError]）报 [ImageRead.TooBig]，不让 IO 线程把输入法进程带崩。
+     */
+    fun readAll(input: java.io.InputStream, size: Long, maxBytes: Long): ImageRead {
+        if (size > maxBytes) return ImageRead.TooLarge
+        return try {
+            val out = Exact(if (size > 0) size.toInt() else 64 * 1024)
+            val buf = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return ImageRead.TooLarge
+                out.write(buf, 0, n)
+            }
+            ImageRead.Ok(out.bytes())
+        } catch (e: OutOfMemoryError) {
+            ImageRead.TooBig
+        }
     }
 
     /** 读图结果要给的提示；null 表示照常发出。只有真超限才说超限 */
     fun readNotice(r: ImageRead, maxMb: Int): String? = when (r) {
         is ImageRead.Ok -> if (r.png.size > maxBytes(maxMb)) tooLarge(maxMb) else null
         ImageRead.TooLarge -> tooLarge(maxMb)
+        ImageRead.TooBig -> OUT_OF_MEMORY
         ImageRead.Failed -> READ_FAILED
     }
 
@@ -97,6 +128,7 @@ object ClipImages {
 
     fun tooLarge(mb: Int): String = "图片超过 $mb MB，未同步"
     const val READ_FAILED = "读取图片失败"
+    const val OUT_OF_MEMORY = "图片过大，内存不够，未同步"
     const val COMMITTED = "图片已插入"
     const val ON_CLIPBOARD = "图片已放入剪贴板，长按输入框粘贴"
 }

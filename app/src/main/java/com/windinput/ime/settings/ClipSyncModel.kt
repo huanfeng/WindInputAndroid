@@ -23,7 +23,7 @@ internal object ClipSyncModel {
     const val ADVANCED = "高级选项"
     const val ADVANCED_DESC = "单张图片上限等"
     const val IMAGE_MAX = "单张图片上限"
-    const val IMAGE_MAX_HINT = "仅同一局域网内同步；大图传输较慢"
+    const val IMAGE_MAX_HINT = "仅同一局域网内同步；大图传输较慢；手机端最多 50 MB"
     const val PAIR = "设备配对"
     const val PAIR_DESC = "给新设备配对，或让本机加入另一台设备的同步圈"
     const val SUBNET_HINT = "只在同一局域网内、键盘弹出期间收发（键盘收起时复制的先留 10 分钟，下次弹出时发出）；不同网段的设备本版本不会互相同步"

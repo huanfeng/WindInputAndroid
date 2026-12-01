@@ -35,18 +35,18 @@ class ClipSyncModelTest {
 
     @Test
     fun notifyAndImageLimitRoundTripAndClamp() {
-        val f = SyncModel.parseForm("""{"settings":{"clip":{"enabled":true,"notify":"off","image_max_mb":120}}}""")
+        val f = SyncModel.parseForm("""{"settings":{"clip":{"enabled":true,"notify":"off","image_max_mb":30}}}""")
         assertEquals(SyncModel.ClipNotify.OFF, f.clip.notify)
-        assertEquals(120, f.clip.imageMaxMb)
+        assertEquals(30, f.clip.imageMaxMb)
         val c = JSONObject(f.copy(intervalMin = 30).toSettingsJson()).getJSONObject("clip")
         assertEquals("off", c.getString("notify"))
-        assertEquals(120, c.getInt("image_max_mb"))
+        assertEquals(30, c.getInt("image_max_mb"))
         val b = SyncModel.parseForm("""{"settings":{"clip":{"notify":"brief"}}}""")
         assertEquals(SyncModel.ClipNotify.BRIEF, b.clip.notify)
         assertEquals("brief", JSONObject(b.toSettingsJson()).getJSONObject("clip").getString("notify"))
         val odd = SyncModel.parseForm("""{"settings":{"clip":{"notify":"loud","image_max_mb":999}}}""")
         assertEquals(SyncModel.ClipNotify.FULL, odd.clip.notify)
-        assertEquals(200, odd.clip.imageMaxMb)
+        assertEquals(50, odd.clip.imageMaxMb)
         assertEquals(1, SyncModel.parseForm("""{"settings":{"clip":{"image_max_mb":0}}}""").clip.imageMaxMb)
         assertEquals(50, SyncModel.parseForm("""{"settings":{"clip":{"image_max_mb":"x"}}}""").clip.imageMaxMb)
         // 只改了提示方式（开关全关）也要写出
@@ -66,7 +66,8 @@ class ClipSyncModelTest {
     @Test
     fun advancedDialogClampsAndSkipsUnchanged() {
         val saved = SyncModel.Clip(enabled = true)
-        assertEquals(200, ClipSyncModel.advancedClip(saved, "500")?.imageMaxMb)
+        assertEquals(30, ClipSyncModel.advancedClip(saved, "30")?.imageMaxMb)
+        assertNull("手机封顶 50，等于已保存值", ClipSyncModel.advancedClip(saved, "500"))
         assertEquals(1, ClipSyncModel.advancedClip(saved, "0")?.imageMaxMb)
         assertEquals(12, ClipSyncModel.advancedClip(saved, " 12 ")?.imageMaxMb)
         assertNull("没变不写", ClipSyncModel.advancedClip(saved, "50"))

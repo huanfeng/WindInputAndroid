@@ -537,11 +537,14 @@ internal object SyncModel {
         }
     }
 
-    /** 单张图片上限（MB）：出厂值与可设范围，同核心 `wind_sync_ipc` */
+    /**
+     * 单张图片上限（MB）：出厂值同核心 `wind_sync_ipc`；手机上封顶 50（桌面可到 200）——整张图在 Rust、
+     * UniFFI 回调与 Java 堆里各有一份，再大容易 OOM。核心在手机上同样按 50 夹（`CLIP_IMAGE_MOBILE_MAX_MB`）。
+     */
     const val CLIP_IMAGE_DEFAULT_MB = 50
-    const val CLIP_IMAGE_MAX_MB = 200
+    const val CLIP_IMAGE_MAX_MB = 50
 
-    /** 越界的单张上限夹到 1..200 */
+    /** 越界的单张上限夹到 1..50 */
     fun clampImageMb(v: Int): Int = v.coerceIn(1, CLIP_IMAGE_MAX_MB)
 
     /** 局域网剪贴板同步（设置里的 `clip`）；全关是缺省，不写出；提示方式与单张上限是缺省值时也不写出 */

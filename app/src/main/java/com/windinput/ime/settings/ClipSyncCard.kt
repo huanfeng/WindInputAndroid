@@ -423,7 +423,7 @@ private fun AdvancedDialog(ui: SyncUiState, c: ClipUi) {
                 Spacer(Modifier.height(12.dp))
                 TextField(
                     value = c.imageMbDraft,
-                    onValueChange = { v -> c.imageMbDraft = v.filter { it in '0'..'9' }.take(3) },
+                    onValueChange = { v -> c.imageMbDraft = v.filter { it in '0'..'9' }.take(2) },
                     label = "${ClipSyncModel.IMAGE_MAX}（1–${SyncModel.CLIP_IMAGE_MAX_MB} MB）",
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,

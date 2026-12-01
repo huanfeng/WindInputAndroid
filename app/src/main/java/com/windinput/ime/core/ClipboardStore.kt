@@ -165,8 +165,8 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
                     return@execute
                 }
                 ClipImages.Read.TOO_LARGE -> ClipImages.ImageRead.TooLarge
-                ClipImages.Read.PNG -> readCapped(uri, maxBytes)
-                ClipImages.Read.CONVERT -> when (val raw = readCapped(uri, maxBytes)) {
+                ClipImages.Read.PNG -> readCapped(uri, size, maxBytes)
+                ClipImages.Read.CONVERT -> when (val raw = readCapped(uri, size, maxBytes)) {
                     is ClipImages.ImageRead.Ok ->
                         toPng(raw.png)?.let { ClipImages.ImageRead.Ok(it) } ?: ClipImages.ImageRead.Failed
                     else -> raw
@@ -181,21 +181,10 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
         }
     }
 
-    /** 读至多上限 + 1 字节：超过上限是 TooLarge，打不开 / 读不了是 Failed */
-    private fun readCapped(uri: Uri, maxBytes: Long): ClipImages.ImageRead = try {
-        resolver.openInputStream(uri)?.use { input ->
-            val out = ByteArrayOutputStream()
-            val buf = ByteArray(64 * 1024)
-            var total = 0L
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                total += n
-                if (total > maxBytes) return ClipImages.ImageRead.TooLarge
-                out.write(buf, 0, n)
-            }
-            ClipImages.ImageRead.Ok(out.toByteArray())
-        } ?: ClipImages.ImageRead.Failed
+    /** 按已知大小预分配读出（见 [ClipImages.readAll]）：超过上限是 TooLarge，内存不够是 TooBig，打不开 / 读不了是 Failed */
+    private fun readCapped(uri: Uri, size: Long, maxBytes: Long): ClipImages.ImageRead = try {
+        resolver.openInputStream(uri)?.use { input -> ClipImages.readAll(input, size, maxBytes) }
+            ?: ClipImages.ImageRead.Failed
     } catch (e: Exception) {
         Log.w(TAG, "read clipboard image failed", e)
         ClipImages.ImageRead.Failed
