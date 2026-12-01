@@ -175,9 +175,9 @@ class SyncModelTest {
 
     @Test
     fun storageSummaryMarksSkipCert() {
-        assertEquals("WebDAV · https://dav.example.com/w · 用户 u", SyncModel.storageSummary(webdav))
+        assertEquals("WebDAV · https://dav.example.com/w*** · 用户 u***", SyncModel.storageSummary(webdav))
         assertEquals(
-            "WebDAV · https://dav.example.com/w · 用户 u · 跳过证书验证",
+            "WebDAV · https://dav.example.com/w*** · 用户 u*** · 跳过证书验证",
             SyncModel.storageSummary(webdav.copy(skipCertVerify = true)),
         )
         assertEquals("未设置", SyncModel.storageSummary(Form(skipCertVerify = true)))
@@ -209,7 +209,7 @@ class SyncModelTest {
     fun storageBriefShowsTypeHostAndBucket() {
         assertEquals("WebDAV · dav.example.com", SyncModel.storageBrief(webdav))
         assertEquals("WebDAV · h:8080", SyncModel.storageBrief(Form(wdUrl = "https://me@h:8080/dav/?x", wdUser = "u")))
-        assertEquals("S3 · s3.example.com · b", SyncModel.storageBrief(Form(kind = BackendKind.S3, s3Endpoint = "https://s3.example.com/", s3Bucket = " b ")))
+        assertEquals("S3 · s3.example.com · b***", SyncModel.storageBrief(Form(kind = BackendKind.S3, s3Endpoint = "https://s3.example.com/", s3Bucket = " b ")))
         assertEquals("未设置", SyncModel.storageBrief(Form()))
     }
 
@@ -302,12 +302,12 @@ class SyncModelTest {
     @Test
     fun serverCardTitleAndSubtitle() {
         assertEquals("已配置 · WebDAV", SyncModel.serverTitle(webdav))
-        assertEquals("https://dav.example.com/w · 用户 u", SyncModel.serverSubtitle(webdav))
-        assertEquals("https://dav.example.com/w · 用户 u · 跳过证书验证", SyncModel.serverSubtitle(webdav.copy(skipCertVerify = true)))
+        assertEquals("https://dav.example.com/w*** · 用户 u***", SyncModel.serverSubtitle(webdav))
+        assertEquals("https://dav.example.com/w*** · 用户 u*** · 跳过证书验证", SyncModel.serverSubtitle(webdav.copy(skipCertVerify = true)))
         val s3 = Form(kind = BackendKind.S3, s3Endpoint = "https://s3.example.com", s3Bucket = "b", s3Prefix = "p")
         assertEquals("已配置 · S3", SyncModel.serverTitle(s3))
-        assertEquals("https://s3.example.com · b/p", SyncModel.serverSubtitle(s3))
-        assertEquals("https://s3.example.com · b · 跳过证书验证", SyncModel.serverSubtitle(s3.copy(s3Prefix = "", skipCertVerify = true)))
+        assertEquals("https://s3.example.com · b***/p***", SyncModel.serverSubtitle(s3))
+        assertEquals("https://s3.example.com · b*** · 跳过证书验证", SyncModel.serverSubtitle(s3.copy(s3Prefix = "", skipCertVerify = true)))
         val o = Form(kind = BackendKind.OFFICIAL, officialAccountId = "u1", officialAccount = "a***@example.com", skipCertVerify = true)
         assertEquals("已配置 · 官方同步", SyncModel.serverTitle(o))
         assertEquals("账号 a***@example.com", SyncModel.serverSubtitle(o))
@@ -341,12 +341,15 @@ class SyncModelTest {
     fun wizardStepFlow() {
         assertEquals(WizStep.TEST, SyncModel.nextStep(WizStep.STORAGE, false, "", false))
         assertEquals(WizStep.KEY, SyncModel.nextStep(WizStep.TEST, false, "", false))
-        // 重新配置：本机已加入，待确认身份才进第 4 步
-        assertEquals(WizStep.IDENTITY, SyncModel.nextStep(WizStep.TEST, true, "", true))
-        assertEquals(WizStep.DONE, SyncModel.nextStep(WizStep.TEST, true, "", false))
-        // 首台设备生成同步密钥后跳过身份步骤；粘贴加入后必须选身份
+        // 已加入、或远端还没有库：先选内容；选完去哪由界面状态记着
+        assertEquals(WizStep.CONTENT, SyncModel.nextStep(WizStep.TEST, true, "", true))
+        assertEquals(WizStep.CONTENT, SyncModel.nextStep(WizStep.TEST, false, "empty", false))
+        assertEquals(WizStep.IDENTITY, SyncModel.nextStep(WizStep.CONTENT, true, "", true))
+        assertEquals(WizStep.DONE, SyncModel.nextStep(WizStep.CONTENT, true, "", false))
+        // 首台设备生成同步密钥后跳过身份步骤；粘贴加入后先选内容再选身份
         assertEquals(WizStep.DONE, SyncModel.nextStep(WizStep.KEY, false, "init", false))
-        assertEquals(WizStep.IDENTITY, SyncModel.nextStep(WizStep.KEY, false, "import", false))
+        assertEquals(WizStep.CONTENT, SyncModel.nextStep(WizStep.KEY, false, "import", false))
+        assertNull(SyncModel.backStep(WizStep.CONTENT))
         assertEquals(WizStep.STORAGE, SyncModel.backStep(WizStep.KEY))
         assertNull(SyncModel.backStep(WizStep.IDENTITY))
     }
@@ -1005,10 +1008,10 @@ class SyncModelTest {
     @Test
     fun officialWizardGoesThroughLogin() {
         assertEquals(WizStep.LOGIN, SyncModel.nextStep(WizStep.STORAGE, false, "official", false))
-        assertEquals(2, WizStep.LOGIN.number)
+        assertEquals(2, WizStep.LOGIN.number(false))
         assertEquals(WizStep.KEY, SyncModel.nextStep(WizStep.LOGIN, false, "", false))
-        assertEquals(WizStep.IDENTITY, SyncModel.nextStep(WizStep.LOGIN, true, "", true))
-        assertEquals(WizStep.DONE, SyncModel.nextStep(WizStep.LOGIN, true, "", false))
+        assertEquals(WizStep.CONTENT, SyncModel.nextStep(WizStep.LOGIN, true, "", true))
+        assertEquals(WizStep.CONTENT, SyncModel.nextStep(WizStep.LOGIN, true, "", false))
         assertEquals(WizStep.STORAGE, SyncModel.backStep(WizStep.LOGIN))
         assertEquals("本机此前已加入，同步已重新开启。", SyncModel.doneText(WizStep.LOGIN, ""))
         assertTrue("仍处于关闭" in SyncModel.doneText(WizStep.LOGIN, "relogin_off"))
@@ -1150,5 +1153,83 @@ class SyncModelTest {
     @Test
     fun browserOpenFailureCarriesReason() {
         assertEquals("无法打开浏览器（没有可用的浏览器），可改用验证码登录", SyncModel.browserOpenFailed("没有可用的浏览器"))
+    }
+
+    // ── 同步内容：资源类开关 ──
+
+    @Test
+    fun resourceSwitchesDefaultOnRoundTripAndKeepOlderSettings() {
+        val old = SyncModel.parseForm("""{"settings":{"content":{"stats":false}}}""")
+        assertTrue(old.content.schemas && old.content.themes && old.content.extensions)
+        val off = Form(content = SyncModel.Content(themes = false, schemas = false))
+        val c = JSONObject(off.toSettingsJson()).getJSONObject("content")
+        assertFalse(c.getBoolean("themes") || c.getBoolean("schemas"))
+        assertTrue(c.getBoolean("extensions") && c.getBoolean("learned"))
+        assertEquals(off.content, SyncModel.parseForm(off.toSettingsJson()).content)
+    }
+
+    @Test
+    fun wizardStepNumbersFollowWhereContentSits() {
+        // 加入已有库：密钥 → 内容 → 身份
+        assertEquals(listOf(1, 2, 3, 4, 5), listOf(WizStep.STORAGE, WizStep.TEST, WizStep.KEY, WizStep.CONTENT, WizStep.IDENTITY).map { it.number(false) })
+        // 远端为空或已加入：内容在密钥、身份之前
+        assertEquals(3, WizStep.CONTENT.number(true))
+        assertEquals(4, WizStep.KEY.number(true))
+        assertEquals(4, WizStep.IDENTITY.number(true))
+        assertNull(WizStep.DONE.number(true))
+    }
+
+    @Test
+    fun maskKeepsHostAndHidesPathAndAccount() {
+        assertEquals("m***", SyncModel.maskWord("me"))
+        assertEquals("a***@example.com", SyncModel.maskWord("alice@example.com"))
+        assertEquals("", SyncModel.maskWord(""))
+        assertEquals("https://dav.jianguoyun.com/d***/W***", SyncModel.maskUrl("https://dav.jianguoyun.com/dav/WindInput"))
+        assertEquals("http://192.168.5.51:8080", SyncModel.maskUrl("http://192.168.5.51:8080"))
+        assertEquals("https://host.example.com/x***", SyncModel.maskUrl("https://u:pw@host.example.com/x?token=1"))
+        assertFalse("pw" in SyncModel.maskUrl("https://u:pw@host.example.com/x?token=1"))
+    }
+
+    @Test
+    fun cloudContentLineCoversWaitingEmptyAndKnown() {
+        assertTrue("正在统计" in SyncModel.cloudContentLine(null, false))
+        assertTrue("正在统计" in SyncModel.cloudContentLine(SyncModel.Usage(total = 1), true))
+        assertTrue("还没有数据" in SyncModel.cloudContentLine(SyncModel.Usage(), false))
+        assertEquals("云端已占用 4.0 KB。", SyncModel.cloudContentLine(SyncModel.Usage(total = 4096), false))
+        val l = SyncModel.cloudContentLine(SyncModel.Usage(total = 4096, resources = SyncModel.ResourceUsage(schemas = 1, themes = 2048)), false)
+        assertTrue("方案 1 B" in l && "主题 2.0 KB" in l && "扩展 0 B" in l)
+    }
+
+    @Test
+    fun usageParsesResourcesAndRowsListThem() {
+        val st = SyncModel.parseStatus("""{"usage":{"total":3000,"blobs":2000,"resources":{"themes":2000,"schemas":10}}}""")
+        val r = st.usage!!.resources!!
+        assertEquals(2000L, r.themes)
+        assertEquals(0L, r.extensions)
+        val labels = SyncModel.usageRows(st.usage!!, emptyList()).map { it.first }
+        assertTrue("其中方案" in labels && "其中主题" in labels)
+        assertNull(SyncModel.parseStatus("""{"usage":{"total":1}}""").usage!!.resources)
+    }
+
+    @Test
+    fun localSizesSumResourceDirsIncludingMobileSkins() {
+        val root = kotlin.io.path.createTempDirectory("sync-sizes").toFile()
+        try {
+            fun w(path: String, n: Int) = java.io.File(root, path).apply { parentFile!!.mkdirs() }.writeBytes(ByteArray(n))
+            w("themes/a/theme.toml", 100)
+            w("mobile/skins/x/skin.toml", 400)
+            w("schemas/w.schema.yaml", 7)
+            w("data/wubi/user.dict.yaml", 9999)
+            assertEquals(SyncModel.LocalSizes(schemas = 7, themes = 500, extensions = 0), SyncModel.localSizes(root))
+            assertEquals(SyncModel.LocalSizes(), SyncModel.localSizes(java.io.File(root, "missing")))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun resourceDescMarksLargeOnes() {
+        assertEquals("说明 · 本机 2.0 KB", SyncModel.resourceDesc("说明", 2048))
+        assertTrue(SyncModel.resourceDesc("说明", SyncModel.LARGE_LOCAL_BYTES).endsWith("，较大"))
     }
 }

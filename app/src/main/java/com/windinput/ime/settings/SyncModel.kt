@@ -158,6 +158,8 @@ internal object SyncModel {
         val devices: List<DeviceUsage> = emptyList(),
         /** 设备清单等小项 */
         val other: Long = 0,
+        /** 文件数据里仅由某资源类别引用的部分；远端清单解不开时为 null */
+        val resources: ResourceUsage? = null,
         val provider: ProviderUsage? = null,
     ) {
         /** 存储服务的剩余空间；没有总容量也没有剩余为 null */
@@ -169,6 +171,9 @@ internal object SyncModel {
     data class ProviderUsage(val used: Long = 0, val available: Long? = null, val quota: Long? = null)
 
     data class DeviceUsage(val id: String, val learned: Long = 0, val stats: Long = 0)
+
+    /** 远端各资源类别（方案、主题、扩展）占的字节数 */
+    data class ResourceUsage(val schemas: Long = 0, val themes: Long = 0, val extensions: Long = 0)
 
     private fun JSONObject.optLongOrNull(key: String): Long? = if (has(key) && !isNull(key)) optLong(key) else null
 
@@ -185,6 +190,9 @@ internal object SyncModel {
             blobsUnreferenced = o.optLongOrNull("blobs_unreferenced"),
             devices = devs,
             other = o.optLong("other"),
+            resources = o.optJSONObject("resources")?.let {
+                ResourceUsage(it.optLong("schemas"), it.optLong("themes"), it.optLong("extensions"))
+            },
             provider = o.optJSONObject("provider")?.let {
                 ProviderUsage(it.optLong("used"), it.optLongOrNull("available"), it.optLongOrNull("quota"))
             },
@@ -424,6 +432,11 @@ internal object SyncModel {
             "文件数据" to usageSize(u.blobs),
             "其中等待回收的旧版本" to (u.blobsUnreferenced?.let(::usageSize) ?: UNREFERENCED_UNKNOWN),
         )
+        u.resources?.let { r ->
+            rows += "其中方案" to usageSize(r.schemas)
+            rows += "其中主题" to usageSize(r.themes)
+            rows += "其中扩展" to usageSize(r.extensions)
+        }
         for (d in u.devices) {
             rows += deviceUsageLabel(d.id, roster) to "学习数据 ${usageSize(d.learned)} · 打字统计 ${usageSize(d.stats)}"
         }
@@ -454,7 +467,48 @@ internal object SyncModel {
     // ───────────────────────────── 同步内容 ─────────────────────────────
 
     /** 各类内容是否参与同步（本机设置，不随同步传播），缺省全开 */
-    data class Content(val learned: Boolean = true, val completion: Boolean = true, val stats: Boolean = true)
+    data class Content(
+        val learned: Boolean = true,
+        val completion: Boolean = true,
+        val stats: Boolean = true,
+        /** 体量较大的资源类：关闭即整类退出同步（本机文件保留） */
+        val schemas: Boolean = true,
+        val themes: Boolean = true,
+        val extensions: Boolean = true,
+    )
+
+    const val SCHEMAS_DESC = "输入方案"
+    const val THEMES_DESC = "皮肤"
+    const val RESOURCE_OFF_HINT = "已关闭的类别不再同步。云端空间要等其他设备也关闭、并过一段时间后才会释放，各类占用见存储区的「明细」。"
+
+    /** 本机体量达到它就在说明里标「较大」 */
+    const val LARGE_LOCAL_BYTES = 50L shl 20
+
+    /** 本机用户目录里各类资源的体量（字节），只读元数据；皮肤在 `themes/` 与 `mobile/skins/` */
+    data class LocalSizes(val schemas: Long = 0, val themes: Long = 0, val extensions: Long = 0)
+
+    private fun dirSize(dir: java.io.File): Long =
+        dir.listFiles()?.sumOf { if (it.isDirectory) dirSize(it) else it.length() } ?: 0L
+
+    fun localSizes(userRoot: java.io.File): LocalSizes = LocalSizes(
+        schemas = dirSize(java.io.File(userRoot, "schemas")),
+        themes = dirSize(java.io.File(userRoot, "themes")) + dirSize(java.io.File(userRoot, "mobile/skins")),
+        extensions = dirSize(java.io.File(userRoot, "extensions")),
+    )
+
+    /** 资源类开关的说明：基础说明加本机现有体量，较大时标出 */
+    fun resourceDesc(base: String, bytes: Long): String =
+        "$base · 本机 ${usageSize(bytes)}" + if (bytes >= LARGE_LOCAL_BYTES) "，较大" else ""
+
+    /** 向导内容步顶上一行：云端已有什么。统计中或还没统计过时提示等待 */
+    fun cloudContentLine(u: Usage?, busy: Boolean): String = when {
+        u == null || busy -> "正在统计云端内容…"
+        u.total == 0L -> "云端还没有数据。"
+        u.resources != null ->
+            "云端已有：方案 ${usageSize(u.resources.schemas)} · 主题 ${usageSize(u.resources.themes)} · " +
+                "扩展 ${usageSize(u.resources.extensions)}（共 ${usageSize(u.total)}）"
+        else -> "云端已占用 ${usageSize(u.total)}。"
+    }
 
     /** 内容开关改动：只改 content，其余设置原样（setSettings 是整份覆盖） */
     fun contentSwitchSteps(saved: Form, content: Content): List<Step> =
@@ -583,7 +637,11 @@ internal object SyncModel {
             if (skipCertVerify) s.put("skip_cert_verify", true) else s.remove("skip_cert_verify")
             // 全开是缺省，不写
             if (content != Content()) {
-                s.put("content", JSONObject().put("learned", content.learned).put("completion", content.completion).put("stats", content.stats))
+                s.put(
+                    "content",
+                    JSONObject().put("learned", content.learned).put("completion", content.completion).put("stats", content.stats)
+                        .put("schemas", content.schemas).put("themes", content.themes).put("extensions", content.extensions),
+                )
             } else {
                 s.remove("content")
             }
@@ -629,7 +687,10 @@ internal object SyncModel {
             deviceName = s.optString("device_name"),
             skipCertVerify = s.optBoolean("skip_cert_verify"),
             content = s.optJSONObject("content")?.let {
-                Content(it.optBoolean("learned", true), it.optBoolean("completion", true), it.optBoolean("stats", true))
+                Content(
+                    it.optBoolean("learned", true), it.optBoolean("completion", true), it.optBoolean("stats", true),
+                    it.optBoolean("schemas", true), it.optBoolean("themes", true), it.optBoolean("extensions", true),
+                )
             } ?: Content(),
             raw = s.toString(),
         )
@@ -707,12 +768,34 @@ internal object SyncModel {
     /** 勾选「跳过证书验证」后的提示 */
     const val SKIP_CERT_WARN = "跳过后无法确认连到的是不是你的服务器，存储密码可能被冒充者截获；同步内容仍在本机加密。只在自建服务用自签名证书时打开。"
 
-    /** 向导区的存储摘要：类型与主机（S3 另带桶名），不含路径与用户名 */
+    /** 遮蔽名字或账号：保留首字符，邮箱保留域名（与官方同步的 `a***@example.com` 一致） */
+    fun maskWord(s: String): String {
+        val t = s.trim()
+        fun mask(w: String) = if (w.isEmpty()) "" else "${w.first()}***"
+        val at = t.indexOf('@')
+        return if (at > 0) mask(t.substring(0, at)) + t.substring(at) else mask(t)
+    }
+
+    /** 遮蔽地址：协议与主机原样显示，路径各段只留首字符，去掉账号密码与查询串 */
+    fun maskUrl(url: String): String {
+        val u = url.trim()
+        val scheme = if ("://" in u) u.substringBefore("://") else ""
+        val rest = u.substringAfter("://", u).split('?', '#').first()
+        val authority = rest.substringBefore('/')
+        val path = if ('/' in rest) rest.substringAfter('/') else ""
+        val sb = StringBuilder()
+        if (scheme.isNotEmpty()) sb.append(scheme).append("://")
+        sb.append(authority.substringAfterLast('@'))
+        if (path.isNotEmpty()) path.split('/').forEach { sb.append('/').append(maskWord(it)) }
+        return sb.toString()
+    }
+
+    /** 向导区的存储摘要：类型与主机（S3 另带桶名），不含路径；桶名遮蔽 */
     fun storageBrief(f: Form): String = when {
         f.kind == BackendKind.UNKNOWN -> UNKNOWN_BACKEND_TEXT
         f.backendBlank -> "未设置"
         f.kind == BackendKind.OFFICIAL -> officialLabel(f)
-        f.s3 -> "S3 · ${urlHost(f.s3Endpoint)} · ${f.s3Bucket.trim()}"
+        f.s3 -> "S3 · ${urlHost(f.s3Endpoint)} · ${maskWord(f.s3Bucket)}"
         else -> "WebDAV · ${urlHost(f.wdUrl)}"
     }
 
@@ -727,8 +810,9 @@ internal object SyncModel {
     fun serverSubtitle(f: Form): String {
         val base = when {
             f.kind == BackendKind.OFFICIAL -> f.officialAccount.trim().let { if (it.isEmpty()) "" else "账号 $it" }
-            f.s3 -> "${f.s3Endpoint.trim()} · ${f.s3Bucket.trim()}" + f.s3Prefix.trim().let { if (it.isEmpty()) "" else "/$it" }
-            else -> "${f.wdUrl.trim()} · 用户 ${f.wdUser.trim()}"
+            f.s3 -> "${maskUrl(f.s3Endpoint)} · ${maskWord(f.s3Bucket)}" +
+                f.s3Prefix.trim().trim('/').let { if (it.isEmpty()) "" else maskUrl("/$it") }
+            else -> "${maskUrl(f.wdUrl)} · 用户 ${maskWord(f.wdUser)}"
         }
         return if (f.skipCertVerify && f.kind != BackendKind.OFFICIAL) "$base · 跳过证书验证" else base
     }
@@ -749,9 +833,9 @@ internal object SyncModel {
             f.kind == BackendKind.UNKNOWN -> return UNKNOWN_BACKEND_TEXT
             f.backendBlank -> "未设置"
             f.kind == BackendKind.OFFICIAL -> officialLabel(f)
-            f.s3 -> "S3 · ${f.s3Endpoint.trim()} · ${f.s3Bucket.trim()}" +
-                f.s3Prefix.trim().let { if (it.isEmpty()) "" else "/$it" }
-            else -> "WebDAV · ${f.wdUrl.trim()} · 用户 ${f.wdUser.trim()}"
+            f.s3 -> "S3 · ${maskUrl(f.s3Endpoint)} · ${maskWord(f.s3Bucket)}" +
+                f.s3Prefix.trim().trim('/').let { if (it.isEmpty()) "" else maskUrl("/$it") }
+            else -> "WebDAV · ${maskUrl(f.wdUrl)} · 用户 ${maskWord(f.wdUser)}"
         }
         // 官方同步不用这个开关
         return if (f.skipCertVerify && !f.backendBlank && f.kind != BackendKind.OFFICIAL) "$base · 跳过证书验证" else base
@@ -924,25 +1008,47 @@ internal object SyncModel {
 
     // ───────────────────────────── 向导 ─────────────────────────────
 
-    enum class WizStep(val number: Int?) {
-        STORAGE(1), TEST(2),
+    enum class WizStep {
+        STORAGE, TEST,
         /** 官方同步代替测试连接：登录清风账号，成功后存设置、测连接 */
-        LOGIN(2),
-        KEY(3), IDENTITY(4), DONE(null)
+        LOGIN,
+        /** 选要同步的内容：连上存储、看清云端有什么之后，第一次同步之前定下来 */
+        CONTENT,
+        KEY, IDENTITY, DONE;
+
+        /**
+         * 标题里的「n / 5」；完成页不编号。[contentFirst]：内容步排在同步密钥之前（远端还没有库、或本机已加入）；
+         * 否则先粘贴密钥、看到云端有什么，再选内容、确认身份。
+         */
+        fun number(contentFirst: Boolean): Int? = when (this) {
+            STORAGE -> 1
+            TEST, LOGIN -> 2
+            CONTENT -> if (contentFirst) 3 else 4
+            KEY -> if (contentFirst) 4 else 3
+            IDENTITY -> if (contentFirst) 4 else 5
+            DONE -> null
+        }
     }
+
+    private fun identityOrDone(needs: Boolean) = if (needs) WizStep.IDENTITY else WizStep.DONE
 
     /**
      * 当前步骤成功后去哪一步。[joined] 是测试连接时本机已加入（重新配置）；[mode] 是第 3 步的做法：
-     * 生成同步密钥为 "init"（首台设备，核心自动确认身份，跳过第 4 步），粘贴加入为 "import"；第 1 步选了官方同步为 "official"。
+     * 生成同步密钥为 "init"（首台设备，核心自动确认身份，跳过确认身份），粘贴加入为 "import"；第 1 步选了官方同步为 "official"；
+     * 测试通过时远端还没有同步库为 "empty"。
+     *
+     * 内容步在第一次同步之前：远端没有库时先选内容再生成密钥（此时还没有密钥，同步不会开跑）；
+     * 加入已有库时先粘贴密钥、看到云端有什么，再选内容；内容步选完去哪由界面状态记着。
      */
     fun nextStep(step: WizStep, joined: Boolean, mode: String, needsIdentity: Boolean): WizStep = when (step) {
         WizStep.STORAGE -> if (mode == "official") WizStep.LOGIN else WizStep.TEST
-        WizStep.TEST, WizStep.LOGIN -> if (!joined) WizStep.KEY else if (needsIdentity) WizStep.IDENTITY else WizStep.DONE
-        WizStep.KEY -> if (mode == "init") WizStep.DONE else WizStep.IDENTITY
+        WizStep.TEST, WizStep.LOGIN -> if (joined || mode == "empty") WizStep.CONTENT else WizStep.KEY
+        WizStep.KEY -> if (mode == "init") WizStep.DONE else WizStep.CONTENT
+        WizStep.CONTENT -> identityOrDone(needsIdentity)
         WizStep.IDENTITY, WizStep.DONE -> WizStep.DONE
     }
 
-    /** 「上一步」的去处：同步密钥生效之后就回不去了 */
+    /** 「上一步」的去处：同步密钥生效之后、连接通过之后就回不去了 */
     fun backStep(step: WizStep): WizStep? = when (step) {
         WizStep.TEST, WizStep.LOGIN, WizStep.KEY -> WizStep.STORAGE
         else -> null
@@ -953,7 +1059,7 @@ internal object SyncModel {
         from == WizStep.KEY && mode == "init" -> "同步已开启。本机是第一台设备，其他设备加入时粘贴刚才的同步密钥即可。"
         from == WizStep.LOGIN && mode == "relogin_off" -> "已重新登录。同步仍处于关闭状态，需要时在状态区打开。"
         from == WizStep.LOGIN && mode == "relogin" -> "已重新登录，同步会继续。"
-        from == WizStep.TEST || from == WizStep.LOGIN -> "本机此前已加入，同步已重新开启。"
+        from == WizStep.TEST || from == WizStep.LOGIN || from == WizStep.CONTENT -> "本机此前已加入，同步已重新开启。"
         from == WizStep.IDENTITY -> "已确认本机身份，同步会在后台开始。"
         else -> "已加入同步库，同步会在后台开始。"
     }

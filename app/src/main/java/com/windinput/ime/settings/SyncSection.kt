@@ -334,6 +334,21 @@ private fun MainPage(ui: SyncUiState) {
             title = "打字统计",
             summary = "本机统计上传、其他设备统计下载",
         )
+        SwitchPreference(
+            checked = c.schemas,
+            enabled = !ui.busy,
+            onCheckedChange = { ui.setContent(c.copy(schemas = it)) },
+            title = "方案",
+            summary = SyncModel.resourceDesc(SyncModel.SCHEMAS_DESC, ui.localSizes.schemas),
+        )
+        SwitchPreference(
+            checked = c.themes,
+            enabled = !ui.busy,
+            onCheckedChange = { ui.setContent(c.copy(themes = it)) },
+            title = "皮肤",
+            summary = SyncModel.resourceDesc(SyncModel.THEMES_DESC, ui.localSizes.themes),
+        )
+        if (!c.schemas || !c.themes) Body { Muted(SyncModel.RESOURCE_OFF_HINT) }
     }
 
     // ── 安全 ──
@@ -479,13 +494,13 @@ private fun IntervalDialog(ui: SyncUiState) {
 
 // ───────────────────────────── 流程 ─────────────────────────────
 
-/** 设置数据同步：存储 → 测试连接 → 同步密钥 → 本机身份 → 完成 */
+/** 设置数据同步：存储 → 测试连接 → 同步密钥与同步内容（云端为空时先选内容） → 本机身份 → 完成 */
 @Composable
 private fun WizardFlow(ui: SyncUiState) {
     val step = ui.wizStep
     // 先说明这一页是什么：首次配置与重新配置是同一个向导
     if (step == WizStep.STORAGE) Intro(if (ui.mode == SyncModel.PageMode.CONFIGURED) WIZARD_LEAD_RECONFIGURE else WIZARD_LEAD_FIRST)
-    val n = step.number?.let { "（$it / 4）" } ?: ""
+    val n = step.number(ui.wizContentFirst)?.let { "（$it / 5）" } ?: ""
     Card(modifier = Modifier.fillMaxWidth()) {
         Body {
             when (step) {
@@ -508,6 +523,10 @@ private fun WizardFlow(ui: SyncUiState) {
                             }
                         }
                     }
+                }
+                WizStep.CONTENT -> {
+                    Head("同步内容$n", "词库、短语和设置始终同步。")
+                    ContentChoices(ui)
                 }
                 WizStep.KEY -> if (!ui.wizRemoteInit) {
                     Head("生成同步密钥$n", "同步数据在本机用同步密钥加密后才上传，存储服务看不到内容。")
@@ -556,7 +575,30 @@ private fun WizardFlow(ui: SyncUiState) {
     MessageLine(ui)
 }
 
-private const val WIZARD_LEAD_FIRST = "按 4 步完成配置：连接存储、测试连接、设置同步密钥、确认本机身份。"
+/** 向导内容步：顶上一行云端已有什么，下面每项一个开关；默认值取当前配置 */
+@Composable
+private fun ContentChoices(ui: SyncUiState) {
+    val c = ui.wizContent
+    val hint = ui.wizContentHint
+    if (hint.isNotEmpty()) Text(text = hint, color = MiuixTheme.colorScheme.primary)
+    SwitchPreference(checked = c.learned, onCheckedChange = { ui.wizContent = c.copy(learned = it) }, title = "学习数据", summary = "临时词、选词计数、联想历史")
+    SwitchPreference(checked = c.completion, onCheckedChange = { ui.wizContent = c.copy(completion = it) }, title = "补全历史", summary = "邮箱后缀、网址、快捷输入历史")
+    SwitchPreference(checked = c.stats, onCheckedChange = { ui.wizContent = c.copy(stats = it) }, title = "打字统计", summary = "本机统计上传、其他设备统计下载")
+    SwitchPreference(
+        checked = c.schemas,
+        onCheckedChange = { ui.wizContent = c.copy(schemas = it) },
+        title = "方案",
+        summary = SyncModel.resourceDesc(SyncModel.SCHEMAS_DESC, ui.localSizes.schemas),
+    )
+    SwitchPreference(
+        checked = c.themes,
+        onCheckedChange = { ui.wizContent = c.copy(themes = it) },
+        title = "皮肤",
+        summary = SyncModel.resourceDesc(SyncModel.THEMES_DESC, ui.localSizes.themes),
+    )
+}
+
+private const val WIZARD_LEAD_FIRST = "按 5 步完成配置：连接存储、测试连接、选择同步内容、设置同步密钥、确认本机身份。"
 private const val WIZARD_LEAD_RECONFIGURE =
     "重新走一遍配置，用来修改存储地址、账号密码或换到另一个存储。表单已填入当前存储，密码留空则沿用；点「下一步」即保存存储设置。"
 
@@ -1245,6 +1287,20 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     /** 最近一次第 2 步发出的表单与其中 set_secret 的步号（重试用；不含机密） */
     private var wizSent: Pair<Form, Int?>? = null
     var wizRemoteInit by mutableStateOf(false)
+    /** 向导内容步的开关（与同步页的内容卡各自独立，向导打开时取当前配置） */
+    var wizContent by mutableStateOf(SyncModel.Content())
+    /** 内容步排在同步密钥之前（影响标题里的步骤号）；选完内容后去的步骤 */
+    var wizContentFirst by mutableStateOf(false)
+    private var wizContentThen: WizStep? = null
+    /** 本机各类资源的体量，说明里显示 */
+    var localSizes by mutableStateOf(SyncModel.LocalSizes())
+    /** 内容步顶上一行：云端已有什么 */
+    val wizContentHint: String
+        get() = when {
+            wizContentFirst && !wizRemoteInit -> "云端还没有数据。"
+            wizContentFirst -> status.usage?.let { SyncModel.cloudContentLine(it, status.usageBusy) } ?: ""
+            else -> SyncModel.cloudContentLine(status.usage, status.usageBusy)
+        }
     private var wizJoined = false
     private var wizNeedsIdentity = false
     var wizErr by mutableStateOf("")
@@ -1344,6 +1400,9 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
 
     /** 页面开着时的轮询：首次读取失败（核心还没就绪）时接着重试，别一直停在「读取中…」；清除结果未知时连设置一起读 */
     suspend fun pollLoop() {
+        localSizes = withContext(Dispatchers.IO) {
+            (context as? WindInputApp)?.let { SyncModel.localSizes(it.dataDirs.userRoot) } ?: SyncModel.LocalSizes()
+        }
         reload()
         while (currentCoroutineContext().isActive) {
             delay(POLL_MS)
@@ -1622,6 +1681,9 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         wizCanRetry = false
         wizSent = null
         wizRemoteInit = false
+        wizContentThen = null
+        wizContentFirst = false
+        wizContent = saved.content
         wizJoined = false
         wizNeedsIdentity = false
         wizErr = ""
@@ -1962,8 +2024,17 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
                 go(WizStep.TEST, WizStep.STORAGE, "")
                 runWizardTest(steps)
             }
-            WizStep.TEST -> if (wizTestOk) {
-                go(SyncModel.nextStep(WizStep.TEST, wizJoined, "", wizNeedsIdentity), WizStep.TEST, "")
+            WizStep.TEST -> if (wizTestOk) afterConnected(WizStep.TEST, wizJoined, wizNeedsIdentity, "")
+            // 选好内容：存进设置，再去内容步之后的地方（存储设置已在测试连接那步存下）
+            WizStep.CONTENT -> {
+                val form = (wizSent?.first ?: saved).copy(enabled = true, content = wizContent)
+                run(listOf(Step.SetSettings(form.toSettingsJson()))) { r ->
+                    if (flow != SyncFlow.WIZARD) return@run
+                    when (r) {
+                        is StepsResult.Ok -> wizContentThen?.let { wizContentThen = null; go(it, WizStep.CONTENT, "") }
+                        is StepsResult.Failed -> wizErr = SyncModel.keyErrorText("保存同步内容", r.error)
+                    }
+                }
             }
             // 登录成功后自动往下走
             WizStep.LOGIN -> {}
@@ -1981,6 +2052,27 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
             WizStep.IDENTITY -> confirmIdentity()
             WizStep.DONE -> closeFlow()
         }
+    }
+
+    /** 连接测试（或官方登录）通过之后：已加入或远端为空去内容步，否则去同步密钥步；重新登录不问内容 */
+    private fun afterConnected(from: WizStep, joined: Boolean, needs: Boolean, mode: String) {
+        val next = SyncModel.nextStep(from, joined, if (wizRemoteInit) "" else "empty", needs)
+        val identityOrDone = if (needs) WizStep.IDENTITY else WizStep.DONE
+        when {
+            next == WizStep.CONTENT && mode == "relogin" -> go(identityOrDone, from, mode)
+            next == WizStep.CONTENT -> enterContent(if (joined) identityOrDone else WizStep.KEY, from, mode, first = true)
+            else -> go(next, from, mode)
+        }
+    }
+
+    /** 进内容步：开关取当前配置；[then] 是选完后去的步骤；[first] 表示内容步排在同步密钥之前 */
+    private fun enterContent(then: WizStep, from: WizStep, mode: String, first: Boolean) {
+        wizContentFirst = first
+        wizContentThen = then
+        wizContent = saved.content
+        go(WizStep.CONTENT, from, mode)
+        // 已加入同步库、还没选内容时统计一次云端，选择才有依据
+        if (!first) refreshUsage()
     }
 
     /** 第 2 步「重试」：密码已存上，只重发设置与测试 */
@@ -2063,7 +2155,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
                     val st = SyncModel.parseStatus(r.replies.last())
                     status = st
                     clearSecrets()
-                    go(SyncModel.nextStep(WizStep.KEY, false, "import", st.needsIdentity), WizStep.KEY, "import")
+                    enterContent(WizStep.IDENTITY, WizStep.KEY, "import", first = false)
                 }
                 is StepsResult.Failed -> if (SyncModel.REMOTE_EMPTY in r.error) {
                     // 远端其实是空的：改成生成形态
@@ -2291,7 +2383,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
                         wizRemoteInit = JSONObject(reply).optBoolean("remote_initialized")
                         wizJoined = JSONObject(reply).optBoolean("joined")
                         wizNeedsIdentity = st.needsIdentity
-                        go(SyncModel.nextStep(WizStep.LOGIN, wizJoined, "", st.needsIdentity), WizStep.LOGIN, if (relogin) "relogin" else "")
+                        afterConnected(WizStep.LOGIN, wizJoined, st.needsIdentity, if (relogin) "relogin" else "")
                     }
                 }
                 is StepsResult.Failed -> {
