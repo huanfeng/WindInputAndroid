@@ -162,7 +162,7 @@ class ClipSyncModelTest {
         assertEquals(JoinFail.NOT_FOUND, ClipSyncModel.joinError("没找到该设备，请确认对方已打开配对窗口").first)
         val (k, t) = ClipSyncModel.joinError("这台设备的文件同步正在使用另一把同步密钥，不能被配对码换掉。")
         assertEquals(JoinFail.FILES_ON, k)
-        assertTrue(t, "导入配置文本" in t && "或在本机重置同步" in t)
+        assertTrue(t, "配置文本" in t && "存储设置" in t && "或在本机重置同步" in t)
         assertEquals("加入失败：x", ClipSyncModel.joinError("x").second)
     }
 
