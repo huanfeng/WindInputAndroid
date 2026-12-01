@@ -297,7 +297,7 @@ class WindInputImeService :
 
     override fun onDestroy() {
         SyncHub.attachClip(null)
-        SyncHub.clipStop(this)
+        SyncHub.serviceDestroyed()
         imageWriter?.clear()
         clipboardStore.stop()
         super.onDestroy()
@@ -685,8 +685,8 @@ class WindInputImeService :
         session.candidateComments = userConfig.getBoolean("ui.android.candidate_comment", true)
         // 数据同步：到期（距上次满同步间隔）才起一轮，全程在后台线程，不碰主线程
         SyncHub.syncIfDue(this)
-        // 局域网剪贴板：键盘显示期间才监听与发现（Android 10+ 也只在此期间读得到剪贴板）
-        SyncHub.clipStart(this)
+        // 局域网剪贴板：键盘显示期间才监听与发现（Android 10+ 也只在此期间读得到剪贴板）；熄屏、不在 Wi-Fi 时不跑
+        SyncHub.keyboardShown(this)
         applyOneHand() // 设置页改了单手模式：弹键盘时按新配置摆
         KeyHaptics.init(this)
         KeyHaptics.enabled = userConfig.getBoolean("ui.android.haptic", true)
@@ -794,7 +794,8 @@ class WindInputImeService :
         abandonComposition()
         // 「词库准备中」不在这里撤：它画在条区里随窗口一起收；撤了再弹键盘时词库还没好，提示却没了
         selecting = false
-        SyncHub.clipStop(this)
+        // 15 秒后才真停：切应用时键盘收起又弹出，不必每次重建
+        SyncHub.keyboardHidden()
         imageWriter?.clear()
         super.onFinishInputView(finishingInput)
     }

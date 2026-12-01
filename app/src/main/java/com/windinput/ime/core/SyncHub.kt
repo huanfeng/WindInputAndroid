@@ -1,12 +1,20 @@
 package com.windinput.ime.core
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.windinput.ime.WindInputApp
 import com.windinput.ime.settings.CoreAccess
 import com.windinput.ime.settings.SyncModel
@@ -25,9 +33,10 @@ import uniffi.wind_android.WindCore
  * 同步的设置、状态、机密都在其下 `sync/`；用户目录与核心的 `user_root` 同一个。
  * 备份规则排除了 `rust/data/WindInput/sync/`（见 res/xml/backup_rules.xml）。
  *
- * 局域网剪贴板同步（设计 docs/design/sync-clipboard.md §5.3，主仓）：引擎在核心里，只在键盘显示期间运行
- * （[clipStart] / [clipStop]）；期间持有 Wi-Fi 组播锁（不持有时多数机型的 Wi-Fi 会滤掉 mDNS 组播包）。
- * 设置页的配对窗口 / 加入框开着时也持有（[holdMulticast]）。
+ * 局域网剪贴板同步（设计 docs/design/sync-clipboard.md §5.3、「Android 耗电」，主仓）：引擎在核心里，
+ * 只在键盘显示、亮屏、连着 Wi-Fi 或以太网时运行，键盘收起 15 秒后才停（判定在 [ClipGate]，接线见 [keyboardShown]）；
+ * 引擎在跑期间持有 Wi-Fi 组播锁（不持有时多数机型的 Wi-Fi 会滤掉 mDNS 组播包）。
+ * 设置页的配对窗口 / 加入框开着时也持有（[holdMulticast]）。不用 WakeLock、闹钟或前台服务。
  */
 object SyncHub {
 
@@ -107,14 +116,61 @@ object SyncHub {
         })
     }
 
+    // ── 剪贴板引擎启停：判定在 ClipGate，以下全在主线程 ──
+
+    private val gate = ClipGate()
+    private val stopTimer = Runnable { applyGate(gate.onStopTimer()) }
+    private var gateCtx: Context? = null
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private val lanNetworks = HashSet<Network>()
+    private var screenReceiver: BroadcastReceiver? = null
+    private var starts = 0
+    private var stops = 0
+
     /**
-     * 键盘弹出：开着「同步剪贴板」时起局域网监听与发现。主线程调用，实际工作在后台队列里。
+     * 键盘弹出（主线程）：开着「同步剪贴板」且网络合适时起局域网监听与发现；收起后 15 秒内再弹出则沿用在跑的引擎。
      * 从没进过同步设置页的用户没有设置文件：不建句柄、零开销。
      */
-    fun clipStart(context: Context) {
-        val dirs = (context.applicationContext as WindInputApp).dataDirs
-        if (handle == null && !File(dirs.localRoot, "sync/settings.toml").isFile) return
+    fun keyboardShown(context: Context) {
         val app = context.applicationContext
+        val dirs = (app as WindInputApp).dataDirs
+        if (handle == null && !File(dirs.localRoot, "sync/settings.toml").isFile) return
+        if (handle != null && !clipSettings().enabled) {
+            // 已关：停掉可能还在跑的引擎、撤掉监听；清掉同步来的条目
+            applyGate(gate.onDestroy())
+            clipHost?.onClipDisabled()
+            return
+        }
+        gateCtx = app
+        // 监听没挂着时网络状态可能过时：先查一次
+        if (!gate.watching) applyGate(gate.onNetwork(queryNet(app)))
+        applyGate(gate.onShown())
+    }
+
+    /** 键盘收起（主线程）：15 秒后停引擎（期间再弹出就接着用） */
+    fun keyboardHidden() = applyGate(gate.onHidden())
+
+    /** 输入法服务销毁（主线程）：立即停引擎、放组播锁、撤掉监听 */
+    fun serviceDestroyed() = applyGate(gate.onDestroy())
+
+    private fun applyGate(effects: List<ClipGate.Effect>) {
+        val app = gateCtx ?: return
+        for (e in effects) {
+            when (e) {
+                ClipGate.Effect.Start -> startEngine(app)
+                ClipGate.Effect.Stop -> stopEngine(app)
+                is ClipGate.Effect.ScheduleStop -> main.postDelayed(stopTimer, e.delayMs)
+                ClipGate.Effect.CancelStop -> main.removeCallbacks(stopTimer)
+                is ClipGate.Effect.Watch -> if (e.on) watch(app) else unwatch(app)
+            }
+        }
+    }
+
+    /** 起引擎：实际工作在后台队列里，排在前面的停止之后 */
+    private fun startEngine(app: Context) {
+        starts++
+        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "clip engine start #$starts (stops $stops)")
+        val dirs = (app as WindInputApp).dataDirs
         clipExec.execute {
             try {
                 val core = CoreAccess.obtainCore(app) ?: return@execute
@@ -133,9 +189,10 @@ object SyncHub {
         }
     }
 
-    /** 键盘收起：停局域网监听、放组播锁。没起过就什么都不做 */
-    fun clipStop(context: Context) {
-        val app = context.applicationContext
+    /** 停引擎、放组播锁。没起过就什么都不做 */
+    private fun stopEngine(app: Context) {
+        stops++
+        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "clip engine stop #$stops (starts $starts)")
         clipExec.execute {
             try {
                 handle?.clipStop()
@@ -144,6 +201,87 @@ object SyncHub {
             }
             holdMulticast(app, "clip", false)
         }
+    }
+
+    /** 当前网络合不合适：任一已连上的网络是 Wi-Fi 或以太网。需要 ACCESS_NETWORK_STATE；查不了时不拦 */
+    private fun queryNet(app: Context): ClipGate.Net = try {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        @Suppress("DEPRECATION")
+        ClipGate.netOf(cm?.allNetworks?.mapNotNull { n -> cm.getNetworkCapabilities(n)?.let(::transportsOf) })
+    } catch (e: Throwable) {
+        Log.w(TAG, "network query failed", e)
+        ClipGate.Net.UNKNOWN
+    }
+
+    private fun transportsOf(c: NetworkCapabilities): Set<ClipGate.Transport> = buildSet {
+        if (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) add(ClipGate.Transport.WIFI)
+        if (c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) add(ClipGate.Transport.ETHERNET)
+        if (c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) add(ClipGate.Transport.CELLULAR)
+        if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) add(ClipGate.Transport.VPN)
+        if (isEmpty()) add(ClipGate.Transport.OTHER)
+    }
+
+    /** 挂上网络回调（只认 Wi-Fi / 以太网，不要求能上互联网）与亮屏 / 熄屏广播，回调都在主线程 */
+    private fun watch(app: Context) {
+        if (netCallback == null) {
+            try {
+                val cm = app.getSystemService(ConnectivityManager::class.java)
+                val req = NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                val cb = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        lanNetworks += network
+                        applyGate(gate.onNetwork(ClipGate.Net.LAN))
+                    }
+
+                    override fun onLost(network: Network) {
+                        lanNetworks -= network
+                        applyGate(gate.onNetwork(if (lanNetworks.isEmpty()) ClipGate.Net.NO_LAN else ClipGate.Net.LAN))
+                    }
+                }
+                cm?.registerNetworkCallback(req, cb, main)
+                netCallback = cb.takeIf { cm != null }
+            } catch (e: Throwable) {
+                Log.w(TAG, "network callback failed", e)
+            }
+        }
+        if (screenReceiver == null) {
+            val r = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    when (i.action) {
+                        Intent.ACTION_SCREEN_OFF -> applyGate(gate.onScreen(false))
+                        Intent.ACTION_SCREEN_ON -> applyGate(gate.onScreen(true))
+                    }
+                }
+            }
+            val f = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+            try {
+                ContextCompat.registerReceiver(app, r, f, ContextCompat.RECEIVER_NOT_EXPORTED)
+                screenReceiver = r
+            } catch (e: Throwable) {
+                Log.w(TAG, "screen receiver failed", e)
+            }
+        }
+    }
+
+    private fun unwatch(app: Context) {
+        netCallback?.let { cb ->
+            try {
+                app.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb)
+            } catch (e: Throwable) {
+                Log.w(TAG, "unregister network callback failed", e)
+            }
+        }
+        netCallback = null
+        lanNetworks.clear()
+        screenReceiver?.let { r -> runCatching { app.unregisterReceiver(r) } }
+        screenReceiver = null
     }
 
     /** 本机复制（主线程，来自 [ClipboardStore.onCopied]）。引擎没在运行时核心忽略；没有句柄则不建 */
