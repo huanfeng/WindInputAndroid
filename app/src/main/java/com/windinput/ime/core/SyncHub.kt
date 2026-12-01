@@ -124,6 +124,8 @@ object SyncHub {
     private val gate = ClipGate()
     private val stopTimer = Runnable { applyGate(gate.onStopTimer()) }
     private var gateCtx: Context? = null
+    /** 键盘此刻是否显示（后台查网络回来时据此决定还起不起） */
+    private var keyboardUp = false
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     /** 已连上的 Wi-Fi / 以太网 → 它的网卡名 */
     private val lanNetworks = HashMap<Network, String?>()
@@ -146,22 +148,37 @@ object SyncHub {
             return
         }
         gateCtx = app
-        // 每次弹出都查一次网络：开关热点 / USB 共享没有网络回调
-        applyGate(gate.onNetwork(queryNet(app)))
-        applyGate(gate.onShown())
-        // 弹出即视为亮屏（熄屏期间广播可能没挂着）；万一此刻屏幕并未交互（锁屏界面等）再校准
-        val pm = app.getSystemService(PowerManager::class.java)
-        if (pm != null && !pm.isInteractive) applyGate(gate.onScreen(false))
+        keyboardUp = true
+        val interactive = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        if (gate.watching) {
+            // 网络回调挂着：网络状态由它保持最新，不再查
+            applyGate(gate.onShown(interactive))
+            return
+        }
+        // 监听没挂着：网络状态可能过时，在后台查一次（枚举网卡会阻塞），查完回主线程再判；期间键盘收起了就不起
+        clipExec.execute {
+            val net = queryNet(app)
+            main.post {
+                applyGate(gate.onNetwork(net))
+                if (keyboardUp) applyGate(gate.onShown(interactive))
+            }
+        }
     }
 
     /** 当前网络能不能做局域网配对 / 同步（Wi-Fi、以太网或本机热点；查不了时算能） */
     fun lanAvailable(context: Context): Boolean = queryNet(context.applicationContext) != ClipGate.Net.NO_LAN
 
     /** 键盘收起（主线程）：15 秒后停引擎（期间再弹出就接着用） */
-    fun keyboardHidden() = applyGate(gate.onHidden())
+    fun keyboardHidden() {
+        keyboardUp = false
+        applyGate(gate.onHidden())
+    }
 
     /** 输入法服务销毁（主线程）：立即停引擎、放组播锁、撤掉监听 */
-    fun serviceDestroyed() = applyGate(gate.onDestroy())
+    fun serviceDestroyed() {
+        keyboardUp = false
+        applyGate(gate.onDestroy())
+    }
 
     private fun applyGate(effects: List<ClipGate.Effect>) {
         val app = gateCtx ?: return
@@ -265,8 +282,12 @@ object SyncHub {
 
                     override fun onLost(network: Network) {
                         val iface = lanNetworks.remove(network)
-                        val net = if (lanNetworks.isNotEmpty()) ClipGate.Net.LAN else queryNet(app, skipIface = iface)
-                        applyGate(gate.onNetwork(net))
+                        if (lanNetworks.isNotEmpty()) return
+                        // 还可能开着热点：后台重查（排除刚断的那块网卡），回主线程再判
+                        clipExec.execute {
+                            val net = queryNet(app, skipIface = iface)
+                            main.post { if (lanNetworks.isEmpty()) applyGate(gate.onNetwork(net)) }
+                        }
                     }
                 }
                 cm?.registerNetworkCallback(req, cb, main)

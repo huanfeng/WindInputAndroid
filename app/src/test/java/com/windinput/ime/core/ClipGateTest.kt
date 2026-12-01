@@ -190,4 +190,13 @@ class ClipGateTest {
         assertFalse(ClipGate.isPrivateV4(b(8, 8, 8, 8)))
         assertFalse(ClipGate.isPrivateV4(ByteArray(16)))
     }
+
+    /** 弹出时屏幕并未交互（锁屏界面等）：不白起一次再停，只挂监听；亮屏后再起 */
+    @Test
+    fun shownWhileNotInteractiveDoesNotStart() {
+        val g = lanGate()
+        assertEquals(listOf(Effect.Watch(true)), g.onShown(interactive = false))
+        assertFalse(g.running)
+        assertEquals(listOf(Effect.Start), g.onScreen(true))
+    }
 }

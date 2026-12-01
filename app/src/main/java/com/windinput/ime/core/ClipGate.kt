@@ -53,10 +53,13 @@ class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
 
     private val wanted get() = shown && screenOn && net != Net.NO_LAN
 
-    /** 键盘弹出：键盘在显示，屏幕必然亮着（熄屏期间监听可能已撤掉，收不到亮屏广播） */
-    fun onShown(): List<Effect> {
+    /**
+     * 键盘弹出。`interactive` 是此刻屏幕是否可交互（调用方先查好再传）：熄屏期间监听可能已撤掉、收不到亮屏广播，
+     * 亮屏状态以这里为准；不可交互（锁屏界面等）时不起，免得白起一次再停。
+     */
+    fun onShown(interactive: Boolean = true): List<Effect> {
         shown = true
-        screenOn = true
+        screenOn = interactive
         return settle()
     }
 
