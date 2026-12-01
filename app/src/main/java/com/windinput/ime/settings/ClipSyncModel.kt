@@ -17,7 +17,13 @@ internal object ClipSyncModel {
     const val AUTO_WRITE = "自动写入剪贴板"
     const val AUTO_WRITE_DESC = "收到后直接写入本机剪贴板；关闭时在键盘的剪贴板面板里取用，不改动剪贴板"
     const val IMAGES = "同步图片"
-    const val IMAGES_DESC = "仅同一局域网内，单张不超过 10 MB"
+    const val IMAGES_DESC = "仅同一局域网内；单张上限在「高级选项」里设"
+    const val NOTIFY = "接收提示"
+    const val NOTIFY_DESC = "收到时弹出提示：完整（说明怎么取用）、简短（只说来源）或不提示"
+    const val ADVANCED = "高级选项"
+    const val ADVANCED_DESC = "单张图片上限等"
+    const val IMAGE_MAX = "单张图片上限"
+    const val IMAGE_MAX_HINT = "仅同一局域网内同步；大图传输较慢"
     const val PAIR = "设备配对"
     const val PAIR_DESC = "给新设备配对，或让本机加入另一台设备的同步圈"
     const val SUBNET_HINT = "只在同一局域网内、键盘弹出期间收发（键盘收起时复制的先留 10 分钟，下次弹出时发出）；不同网段的设备本版本不会互相同步"
@@ -27,7 +33,7 @@ internal object ClipSyncModel {
         "被密码管理器标记的内容不会发送。\n" +
         "手机只在键盘弹出期间收发：键盘收起时复制的文字先在内存里留至多 10 分钟，下次弹出键盘时发出。" +
         "收到的内容默认不会写进剪贴板，会出现在键盘的剪贴板面板里（标出来源设备）；" +
-        "也可以在这里改成自动写入。"
+        "打开「自动写入剪贴板」后可直接粘贴。收到时的提示可在「接收提示」里改为简短或关闭。"
 
     const val REPLACE_WARN = "此设备已有同步密钥。加入后将改用对方的密钥；若这台设备此前和别的设备配对或同步过，那些设备将不再与它互通。确定要加入吗？"
 
@@ -40,10 +46,27 @@ internal object ClipSyncModel {
 
     const val HOST_HINT = "在另一台设备上打开「加入设备」，选择本机并输入下面的 6 位数字。码只能用一次，输错 3 次即作废。"
 
-    /** 收到剪贴板的提示（不带正文） */
-    fun receivedToast(from: String): String = "收到来自 ${from.ifBlank { "其他设备" }} 的剪贴板，可在剪贴板面板取用"
+    /**
+     * 收到剪贴板的提示（不带正文）；null = 不提示。完整：自动写入时说可直接粘贴，否则说去剪贴板面板取；
+     * 简短只说来源。
+     */
+    fun receivedToast(from: String, notify: SyncModel.ClipNotify, autoWrite: Boolean): String? {
+        val head = "收到来自 ${from.ifBlank { "其他设备" }} 的剪贴板"
+        return when (notify) {
+            SyncModel.ClipNotify.OFF -> null
+            SyncModel.ClipNotify.BRIEF -> head
+            SyncModel.ClipNotify.FULL -> if (autoWrite) "$head，已写入剪贴板，可直接粘贴" else "$head，可在剪贴板面板取用"
+        }
+    }
 
-    fun statusLine(enabled: Boolean): String = if (enabled) "已启用（仅局域网）" else "未启用"
+    /** 状态行（单行；跨网段等较长的说明在卡底另起一行） */
+    fun statusLine(enabled: Boolean): String = if (enabled) "已启用 · 仅局域网" else "未启用"
+
+    /** 高级选项框保存：输入取整夹到 1..200 后与已保存的比；没变或不是数字为 null（只关框） */
+    fun advancedClip(saved: SyncModel.Clip, input: String): SyncModel.Clip? {
+        val mb = input.trim().toIntOrNull()?.let(SyncModel::clampImageMb) ?: return null
+        return if (mb == saved.imageMaxMb) null else saved.copy(imageMaxMb = mb)
+    }
 
     // ── 开关 ──
 

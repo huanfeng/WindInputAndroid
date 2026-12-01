@@ -35,6 +35,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 配对框开着时读附近设备与窗口状态的间隔 */
@@ -60,6 +61,9 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
     var joinCode by mutableStateOf("")
     var joinErr by mutableStateOf("")
     var replaceOpen by mutableStateOf(false)
+    var advancedOpen by mutableStateOf(false)
+    /** 高级选项框里的单张上限（MB）草稿，保存时才写 */
+    var imageMbDraft by mutableStateOf("")
     private var bad = ClipSyncModel.Bad()
     /** 每次新码回来 +1：旧轮询带回的上一个窗口的收尾状态不算数 */
     private var epoch = 0
@@ -119,6 +123,38 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
         val saved = ui.saved
         if (ui.busy || saved.clip.images == on) return
         saveOption(saved.clip.copy(images = on))
+    }
+
+    fun setNotify(n: SyncModel.ClipNotify) {
+        val saved = ui.saved
+        if (ui.busy || saved.clip.notify == n) return
+        saveOption(saved.clip.copy(notify = n))
+    }
+
+    // ── 高级选项 ──
+
+    fun openAdvanced() {
+        imageMbDraft = ui.saved.clip.imageMaxMb.toString()
+        advancedOpen = true
+    }
+
+    fun closeAdvanced() {
+        advancedOpen = false
+    }
+
+    /** 没改（或不是数字）只关框；忙时提示稍后、框留着 */
+    fun saveAdvanced() {
+        val c = ClipSyncModel.advancedClip(ui.saved.clip, imageMbDraft)
+        if (c == null) {
+            advancedOpen = false
+            return
+        }
+        if (ui.busy) {
+            ui.say("有操作正在进行，请稍后再保存", true)
+            return
+        }
+        advancedOpen = false
+        saveOption(c)
     }
 
     private fun saveOption(c: SyncModel.Clip) {
@@ -294,6 +330,7 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
     /** 离开同步页：关掉两个配对框（发码端的窗口一并关闭） */
     fun dispose() {
         introOpen = false
+        advancedOpen = false
         closeHost()
         closeJoin()
     }
@@ -324,6 +361,14 @@ internal fun ClipSyncCard(ui: SyncUiState) {
                 title = ClipSyncModel.AUTO_WRITE,
                 summary = ClipSyncModel.AUTO_WRITE_DESC,
             )
+            WindowDropdownPreference(
+                items = SyncModel.ClipNotify.entries.map { it.label },
+                selectedIndex = clip.notify.ordinal,
+                title = ClipSyncModel.NOTIFY,
+                summary = ClipSyncModel.NOTIFY_DESC,
+                enabled = !ui.busy,
+                onSelectedIndexChange = { i -> SyncModel.ClipNotify.entries.getOrNull(i)?.let(c::setNotify) },
+            )
             SwitchPreference(
                 checked = clip.images,
                 enabled = !ui.busy,
@@ -331,6 +376,9 @@ internal fun ClipSyncCard(ui: SyncUiState) {
                 title = ClipSyncModel.IMAGES,
                 summary = ClipSyncModel.IMAGES_DESC,
             )
+            InfoRow(ClipSyncModel.ADVANCED, ClipSyncModel.ADVANCED_DESC) {
+                MiniButton("高级选项…", enabled = !ui.busy) { c.openAdvanced() }
+            }
             InfoRow(ClipSyncModel.PAIR, ClipSyncModel.PAIR_DESC) {
                 MiniButton("添加设备…", enabled = !ui.busy) { c.openHost() }
                 MiniButton("加入设备…", enabled = !ui.busy) { c.openJoin() }
@@ -352,6 +400,7 @@ internal fun ClipSyncCard(ui: SyncUiState) {
             onDismiss = { c.cancelIntro() },
         )
     }
+    if (c.advancedOpen) AdvancedDialog(ui, c)
     if (c.hostOpen) HostDialog(c)
     if (c.joinOpen) JoinDialog(ui, c)
     if (c.replaceOpen) {
@@ -362,6 +411,33 @@ internal fun ClipSyncCard(ui: SyncUiState) {
             onConfirm = { c.confirmReplace() },
             onDismiss = { c.replaceOpen = false },
         )
+    }
+}
+
+@Composable
+private fun AdvancedDialog(ui: SyncUiState, c: ClipUi) {
+    Dialog(onDismissRequest = { c.closeAdvanced() }) {
+        Card(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
+            Column(Modifier.padding(20.dp)) {
+                Text("剪贴板同步 · 高级选项", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                TextField(
+                    value = c.imageMbDraft,
+                    onValueChange = { v -> c.imageMbDraft = v.filter { it in '0'..'9' }.take(3) },
+                    label = "${ClipSyncModel.IMAGE_MAX}（1–${SyncModel.CLIP_IMAGE_MAX_MB} MB）",
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                Spacer(Modifier.height(8.dp))
+                Muted(ClipSyncModel.IMAGE_MAX_HINT)
+                Spacer(Modifier.height(16.dp))
+                DialogButtons {
+                    TextButton(text = "取消", onClick = { c.closeAdvanced() })
+                    TextButton(text = "保存", enabled = !ui.busy, onClick = { c.saveAdvanced() })
+                }
+            }
+        }
     }
 }
 

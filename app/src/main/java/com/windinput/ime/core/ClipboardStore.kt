@@ -64,6 +64,9 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
     /** 「同步图片」开着没有（每次复制图片时问一次） */
     var imagesOn: () -> Boolean = { false }
 
+    /** 单张图片上限（MB，随设置）；读剪贴板图片时取一次 */
+    var imageMaxMb: () -> Int = { com.windinput.ime.settings.SyncModel.CLIP_IMAGE_DEFAULT_MB }
+
     /** 本机复制了图片（PNG，IO 线程上调用） */
     var onImageCopied: ((ByteArray) -> Unit)? = null
 
@@ -150,24 +153,26 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
     private fun readImage(uri: Uri, mimes: List<String>) {
         if (io.isShutdown) return
         val on = imagesOn()
+        val maxMb = imageMaxMb()
+        val maxBytes = ClipImages.maxBytes(maxMb)
         io.execute {
             val size = runCatching { resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }
                 .getOrNull() ?: -1L
-            val read = when (ClipImages.readDecision(on, mimes, size)) {
+            val read = when (ClipImages.readDecision(on, mimes, size, maxBytes)) {
                 ClipImages.Read.SKIP -> {
                     // 剪贴板已换成别的东西：让同步作废防回弹记忆，但不发
                     main.post { onCopied?.invoke("", true) }
                     return@execute
                 }
                 ClipImages.Read.TOO_LARGE -> ClipImages.ImageRead.TooLarge
-                ClipImages.Read.PNG -> readCapped(uri)
-                ClipImages.Read.CONVERT -> when (val raw = readCapped(uri)) {
+                ClipImages.Read.PNG -> readCapped(uri, maxBytes)
+                ClipImages.Read.CONVERT -> when (val raw = readCapped(uri, maxBytes)) {
                     is ClipImages.ImageRead.Ok ->
                         toPng(raw.png)?.let { ClipImages.ImageRead.Ok(it) } ?: ClipImages.ImageRead.Failed
                     else -> raw
                 }
             }
-            val notice = ClipImages.readNotice(read)
+            val notice = ClipImages.readNotice(read, maxMb)
             if (notice != null || read !is ClipImages.ImageRead.Ok) {
                 main.post { onImageNotice?.invoke(notice ?: ClipImages.READ_FAILED) }
                 return@execute
@@ -177,16 +182,16 @@ class ClipboardStore(context: Context) : ClipboardManager.OnPrimaryClipChangedLi
     }
 
     /** 读至多上限 + 1 字节：超过上限是 TooLarge，打不开 / 读不了是 Failed */
-    private fun readCapped(uri: Uri): ClipImages.ImageRead = try {
+    private fun readCapped(uri: Uri, maxBytes: Long): ClipImages.ImageRead = try {
         resolver.openInputStream(uri)?.use { input ->
             val out = ByteArrayOutputStream()
             val buf = ByteArray(64 * 1024)
-            var total = 0
+            var total = 0L
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break
                 total += n
-                if (total > ClipImages.MAX_BYTES) return ClipImages.ImageRead.TooLarge
+                if (total > maxBytes) return ClipImages.ImageRead.TooLarge
                 out.write(buf, 0, n)
             }
             ClipImages.ImageRead.Ok(out.toByteArray())

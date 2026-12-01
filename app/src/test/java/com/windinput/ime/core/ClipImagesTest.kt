@@ -9,6 +9,8 @@ import org.junit.Test
 /** 同步来的图片在剪贴板历史里的纯逻辑，以及读图 / 插图的判定。 */
 class ClipImagesTest {
 
+    private val MAX = ClipImages.maxBytes(50)
+
     private val thumb = byteArrayOf(0x89.toByte(), 'P'.code.toByte())
 
     @Test
@@ -53,13 +55,13 @@ class ClipImagesTest {
 
     @Test
     fun readDecisionNeedsImagesSwitchAndImageMime() {
-        assertEquals(ClipImages.Read.SKIP, ClipImages.readDecision(false, listOf("image/png"), 10))
-        assertEquals(ClipImages.Read.SKIP, ClipImages.readDecision(true, listOf("text/plain"), 10))
-        assertEquals(ClipImages.Read.PNG, ClipImages.readDecision(true, listOf("image/png"), 10))
-        assertEquals(ClipImages.Read.CONVERT, ClipImages.readDecision(true, listOf("image/jpeg"), 10))
-        assertEquals(ClipImages.Read.TOO_LARGE, ClipImages.readDecision(true, listOf("image/png"), ClipImages.MAX_BYTES + 1L))
+        assertEquals(ClipImages.Read.SKIP, ClipImages.readDecision(false, listOf("image/png"), 10, MAX))
+        assertEquals(ClipImages.Read.SKIP, ClipImages.readDecision(true, listOf("text/plain"), 10, MAX))
+        assertEquals(ClipImages.Read.PNG, ClipImages.readDecision(true, listOf("image/png"), 10, MAX))
+        assertEquals(ClipImages.Read.CONVERT, ClipImages.readDecision(true, listOf("image/jpeg"), 10, MAX))
+        assertEquals(ClipImages.Read.TOO_LARGE, ClipImages.readDecision(true, listOf("image/png"), MAX + 1L, MAX))
         // 大小未知（-1）先读，读时再按上限截
-        assertEquals(ClipImages.Read.PNG, ClipImages.readDecision(true, listOf("image/png"), -1))
+        assertEquals(ClipImages.Read.PNG, ClipImages.readDecision(true, listOf("image/png"), -1, MAX))
     }
 
     @Test
@@ -81,7 +83,7 @@ class ClipImagesTest {
 
     @Test
     fun settingsSwitchTextMatchesDesktop() {
-        assertEquals("仅同一局域网内，单张不超过 10 MB", com.windinput.ime.settings.ClipSyncModel.IMAGES_DESC)
+        assertEquals("仅同一局域网内；单张上限在「高级选项」里设", com.windinput.ime.settings.ClipSyncModel.IMAGES_DESC)
     }
 
     // ---- 取回的明文图片在 cacheDir 里的留存（至多 1 张、至多 2 分钟） ----
@@ -112,11 +114,12 @@ class ClipImagesTest {
 
     @Test
     fun readFailureIsNotReportedAsTooLarge() {
-        assertEquals(ClipImages.READ_FAILED, ClipImages.readNotice(ClipImages.ImageRead.Failed))
-        assertEquals(ClipImages.TOO_LARGE, ClipImages.readNotice(ClipImages.ImageRead.TooLarge))
-        val big = ByteArray(ClipImages.MAX_BYTES + 1)
-        assertEquals(ClipImages.TOO_LARGE, ClipImages.readNotice(ClipImages.ImageRead.Ok(big)))
-        assertNull(ClipImages.readNotice(ClipImages.ImageRead.Ok(byteArrayOf(1))))
+        assertEquals(ClipImages.READ_FAILED, ClipImages.readNotice(ClipImages.ImageRead.Failed, 2))
+        assertEquals("图片超过 2 MB，未同步", ClipImages.readNotice(ClipImages.ImageRead.TooLarge, 2))
+        val big = ByteArray(2 * 1024 * 1024 + 1)
+        assertEquals(ClipImages.tooLarge(2), ClipImages.readNotice(ClipImages.ImageRead.Ok(big), 2))
+        assertNull("上限随设置", ClipImages.readNotice(ClipImages.ImageRead.Ok(big), 3))
+        assertNull(ClipImages.readNotice(ClipImages.ImageRead.Ok(byteArrayOf(1)), 2))
     }
 
     /** 取图要几十秒：点选时记下的输入框与完成时的不同（换了应用 / 输入框），不能插进去 */

@@ -524,8 +524,51 @@ internal object SyncModel {
         else -> "云端已占用 ${usageSize(u.total)}。"
     }
 
-    /** 局域网剪贴板同步（设置里的 `clip`）；全关是缺省，不写出 */
-    data class Clip(val enabled: Boolean = false, val autoWrite: Boolean = false, val images: Boolean = false)
+    /** 收到剪贴板时的提示：完整（说明怎么取）/ 简短（只说来源）/ 不提示；线上为 `full` / `brief` / `off` */
+    enum class ClipNotify(val wire: String, val label: String) {
+        FULL("full", "完整"),
+        BRIEF("brief", "简短"),
+        OFF("off", "关闭"),
+        ;
+
+        companion object {
+            /** 不认识的值按完整（同核心） */
+            fun of(s: String?): ClipNotify = entries.firstOrNull { it.wire == s } ?: FULL
+        }
+    }
+
+    /** 单张图片上限（MB）：出厂值与可设范围，同核心 `wind_sync_ipc` */
+    const val CLIP_IMAGE_DEFAULT_MB = 50
+    const val CLIP_IMAGE_MAX_MB = 200
+
+    /** 越界的单张上限夹到 1..200 */
+    fun clampImageMb(v: Int): Int = v.coerceIn(1, CLIP_IMAGE_MAX_MB)
+
+    /** 局域网剪贴板同步（设置里的 `clip`）；全关是缺省，不写出；提示方式与单张上限是缺省值时也不写出 */
+    data class Clip(
+        val enabled: Boolean = false,
+        val autoWrite: Boolean = false,
+        val images: Boolean = false,
+        val notify: ClipNotify = ClipNotify.FULL,
+        val imageMaxMb: Int = CLIP_IMAGE_DEFAULT_MB,
+    ) {
+        fun toJson(): JSONObject = JSONObject().put("enabled", enabled).put("auto_write", autoWrite).put("images", images).also {
+            if (notify != ClipNotify.FULL) it.put("notify", notify.wire)
+            if (imageMaxMb != CLIP_IMAGE_DEFAULT_MB) it.put("image_max_mb", imageMaxMb)
+        }
+
+        companion object {
+            fun parse(o: JSONObject): Clip = Clip(
+                enabled = o.optBoolean("enabled"),
+                autoWrite = o.optBoolean("auto_write"),
+                images = o.optBoolean("images"),
+                notify = ClipNotify.of(o.optString("notify").ifEmpty { null }),
+                imageMaxMb = o.optDouble("image_max_mb").let { d ->
+                    if (d.isNaN()) CLIP_IMAGE_DEFAULT_MB else clampImageMb(d.coerceIn(-1e9, 1e9).toInt())
+                },
+            )
+        }
+    }
 
     /** 内容开关改动：只改 content，其余设置原样（setSettings 是整份覆盖） */
     fun contentSwitchSteps(saved: Form, content: Content): List<Step> =
@@ -666,7 +709,7 @@ internal object SyncModel {
                 s.remove("content")
             }
             if (clip != Clip()) {
-                s.put("clip", JSONObject().put("enabled", clip.enabled).put("auto_write", clip.autoWrite).put("images", clip.images))
+                s.put("clip", clip.toJson())
             } else {
                 s.remove("clip")
             }
@@ -717,9 +760,7 @@ internal object SyncModel {
                     it.optBoolean("schemas", true), it.optBoolean("themes", true), it.optBoolean("extensions", true),
                 )
             } ?: Content(),
-            clip = s.optJSONObject("clip")?.let {
-                Clip(it.optBoolean("enabled"), it.optBoolean("auto_write"), it.optBoolean("images"))
-            } ?: Clip(),
+            clip = s.optJSONObject("clip")?.let(Clip::parse) ?: Clip(),
             raw = s.toString(),
         )
         val b = s.optJSONObject("backend")

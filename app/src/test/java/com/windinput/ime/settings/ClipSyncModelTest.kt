@@ -27,6 +27,59 @@ class ClipSyncModelTest {
         assertTrue(o.getJSONObject("clip").getBoolean("auto_write"))
         // 全关是缺省，不写出
         assertFalse(JSONObject(f.copy(clip = SyncModel.Clip()).toSettingsJson()).has("clip"))
+        // 提示方式、单张上限是缺省值时不写出
+        val c = o.getJSONObject("clip")
+        assertFalse(c.has("notify"))
+        assertFalse(c.has("image_max_mb"))
+    }
+
+    @Test
+    fun notifyAndImageLimitRoundTripAndClamp() {
+        val f = SyncModel.parseForm("""{"settings":{"clip":{"enabled":true,"notify":"off","image_max_mb":120}}}""")
+        assertEquals(SyncModel.ClipNotify.OFF, f.clip.notify)
+        assertEquals(120, f.clip.imageMaxMb)
+        val c = JSONObject(f.copy(intervalMin = 30).toSettingsJson()).getJSONObject("clip")
+        assertEquals("off", c.getString("notify"))
+        assertEquals(120, c.getInt("image_max_mb"))
+        val b = SyncModel.parseForm("""{"settings":{"clip":{"notify":"brief"}}}""")
+        assertEquals(SyncModel.ClipNotify.BRIEF, b.clip.notify)
+        assertEquals("brief", JSONObject(b.toSettingsJson()).getJSONObject("clip").getString("notify"))
+        val odd = SyncModel.parseForm("""{"settings":{"clip":{"notify":"loud","image_max_mb":999}}}""")
+        assertEquals(SyncModel.ClipNotify.FULL, odd.clip.notify)
+        assertEquals(200, odd.clip.imageMaxMb)
+        assertEquals(1, SyncModel.parseForm("""{"settings":{"clip":{"image_max_mb":0}}}""").clip.imageMaxMb)
+        assertEquals(50, SyncModel.parseForm("""{"settings":{"clip":{"image_max_mb":"x"}}}""").clip.imageMaxMb)
+        // 只改了提示方式（开关全关）也要写出
+        assertTrue(JSONObject(SyncModel.Form(clip = SyncModel.Clip(notify = SyncModel.ClipNotify.BRIEF)).toSettingsJson()).has("clip"))
+    }
+
+    @Test
+    fun optionStepsCarryNotifyAndImageLimit() {
+        val saved = webdav.copy(clip = SyncModel.Clip(enabled = true, notify = SyncModel.ClipNotify.BRIEF, imageMaxMb = 8))
+        val step = ClipSyncModel.optionSteps(saved, saved.clip.copy(autoWrite = true)).single() as Step.SetSettings
+        val c = JSONObject(step.json).getJSONObject("clip")
+        assertEquals("brief", c.getString("notify"))
+        assertEquals(8, c.getInt("image_max_mb"))
+        assertTrue(c.getBoolean("auto_write"))
+    }
+
+    @Test
+    fun advancedDialogClampsAndSkipsUnchanged() {
+        val saved = SyncModel.Clip(enabled = true)
+        assertEquals(200, ClipSyncModel.advancedClip(saved, "500")?.imageMaxMb)
+        assertEquals(1, ClipSyncModel.advancedClip(saved, "0")?.imageMaxMb)
+        assertEquals(12, ClipSyncModel.advancedClip(saved, " 12 ")?.imageMaxMb)
+        assertNull("没变不写", ClipSyncModel.advancedClip(saved, "50"))
+        assertNull("不是数字只关框", ClipSyncModel.advancedClip(saved, ""))
+        assertFalse(ClipSyncModel.IMAGE_MAX_HINT.contains("帧"))
+        assertTrue(ClipSyncModel.IMAGE_MAX_HINT.contains("大图"))
+    }
+
+    @Test
+    fun statusLineIsOneShortLine() {
+        assertEquals("已启用 · 仅局域网", ClipSyncModel.statusLine(true))
+        assertFalse(ClipSyncModel.statusLine(true).contains('\n'))
+        assertTrue(ClipSyncModel.INTRO.contains("自动写入") && ClipSyncModel.INTRO.contains("接收提示"))
     }
 
     @Test
@@ -133,7 +186,23 @@ class ClipSyncModelTest {
 
     @Test
     fun receivedToastNamesDeviceWithoutContent() {
-        assertEquals("收到来自 desk 的剪贴板，可在剪贴板面板取用", ClipSyncModel.receivedToast("desk"))
-        assertEquals("收到来自 其他设备 的剪贴板，可在剪贴板面板取用", ClipSyncModel.receivedToast(""))
+        val full = SyncModel.ClipNotify.FULL
+        assertEquals("收到来自 desk 的剪贴板，可在剪贴板面板取用", ClipSyncModel.receivedToast("desk", full, false))
+        assertEquals("收到来自 其他设备 的剪贴板，可在剪贴板面板取用", ClipSyncModel.receivedToast("", full, false))
+    }
+
+    /** 提示方式 × 自动写入 × 文字 / 图片 */
+    @Test
+    fun receivedToastMatrix() {
+        val (full, brief, off) = Triple(SyncModel.ClipNotify.FULL, SyncModel.ClipNotify.BRIEF, SyncModel.ClipNotify.OFF)
+        assertEquals("收到来自 desk 的剪贴板，已写入剪贴板，可直接粘贴", ClipSyncModel.receivedToast("desk", full, true))
+        for (w in listOf(false, true)) {
+            assertEquals("收到来自 desk 的剪贴板", ClipSyncModel.receivedToast("desk", brief, w))
+            assertNull(ClipSyncModel.receivedToast("desk", off, w))
+        }
+        val img = com.windinput.ime.core.ClipImages
+        assertEquals("收到来自 desk 的图片，可在剪贴板面板取用", img.receivedToast("desk", full))
+        assertEquals("收到来自 desk 的图片", img.receivedToast("desk", brief))
+        assertNull(img.receivedToast("desk", off))
     }
 }

@@ -245,6 +245,7 @@ class WindInputImeService :
         // 局域网剪贴板同步：本机复制交给核心（引擎只在键盘显示期间运行，见 SyncHub）；收到的进剪贴板历史
         clipboardStore.onCopied = { text, sensitive -> SyncHub.onLocalCopy(text, sensitive) }
         clipboardStore.imagesOn = { SyncHub.imagesEnabled() }
+        clipboardStore.imageMaxMb = { SyncHub.clipSettings().imageMaxMb }
         clipboardStore.onImageCopied = { png -> SyncHub.onLocalImage(png) }
         clipboardStore.onImageNotice = { showToast(it) }
         val images = ClipImageWriter(
@@ -257,7 +258,10 @@ class WindInputImeService :
             override fun onClipReceived(id: String, from: String, text: String, notify: Boolean) {
                 if (!clipboardStore.addFromSync(text, from, id)) return
                 // 提示不带正文；粘贴建议与本机复制一样，只在键盘上显示
-                if (notify) showToast(ClipSyncModel.receivedToast(from))
+                if (notify) {
+                    val c = SyncHub.clipSettings()
+                    ClipSyncModel.receivedToast(from, c.notify, c.autoWrite)?.let(::showToast)
+                }
                 if (!directInput && clipSuggestionEnabled) barView?.showClipSuggestion(text)
             }
 
@@ -274,7 +278,7 @@ class WindInputImeService :
 
             override fun onImageOffered(id: String, from: String, size: Int, thumb: ByteArray, notify: Boolean) {
                 if (!clipboardStore.addImageFromSync(id, from, size, thumb)) return
-                if (notify) showToast(ClipImages.receivedToast(from))
+                if (notify) ClipImages.receivedToast(from, SyncHub.clipSettings().notify)?.let(::showToast)
             }
 
             override fun writeImage(png: ByteArray): Boolean {

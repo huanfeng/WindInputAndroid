@@ -2,11 +2,12 @@ package com.windinput.ime.core
 
 /**
  * 剪贴板图片同步的纯判定（不碰 Android，JVM 单测直接测）：读不读、要不要转 PNG、能不能直接插进输入框、显示文案。
- * 上限与桌面一致：单张 10 MB（设计 docs/design/sync-clipboard.md §7，主仓）。
+ * 单张上限随设置（`clip.image_max_mb`，1–200 MB，出厂 50；设计 docs/design/sync-clipboard.md §7，主仓）。
  */
 object ClipImages {
 
-    const val MAX_BYTES = 10 * 1024 * 1024
+    /** 单张上限（字节） */
+    fun maxBytes(mb: Int): Long = mb.toLong() * 1024 * 1024
 
     enum class Read { SKIP, PNG, CONVERT, TOO_LARGE }
 
@@ -14,10 +15,10 @@ object ClipImages {
      * 本机剪贴板变了、首项是 URI 时：图片同步关着或不是图片不读；PNG 原样读，其余图片解码后转 PNG；
      * 已知大小超过上限不读、提示一次。`size` 取不到传 -1（读时再按上限截）。
      */
-    fun readDecision(imagesOn: Boolean, mimeTypes: List<String>, size: Long): Read {
+    fun readDecision(imagesOn: Boolean, mimeTypes: List<String>, size: Long, maxBytes: Long): Read {
         if (!imagesOn) return Read.SKIP
         val image = mimeTypes.firstOrNull { it.startsWith("image/") } ?: return Read.SKIP
-        if (size > MAX_BYTES) return Read.TOO_LARGE
+        if (size > maxBytes) return Read.TOO_LARGE
         return if (image == "image/png") Read.PNG else Read.CONVERT
     }
 
@@ -57,7 +58,15 @@ object ClipImages {
         else -> "%.1f MB".format(n / 1024.0 / 1024.0)
     }
 
-    fun receivedToast(from: String): String = "收到来自 ${from.ifBlank { "其他设备" }} 的图片，可在剪贴板面板取用"
+    /** 收到图片的提示；null = 不提示。图片从不自动写入，完整提示总是指向剪贴板面板 */
+    internal fun receivedToast(from: String, notify: com.windinput.ime.settings.SyncModel.ClipNotify): String? {
+        val head = "收到来自 ${from.ifBlank { "其他设备" }} 的图片"
+        return when (notify) {
+            com.windinput.ime.settings.SyncModel.ClipNotify.OFF -> null
+            com.windinput.ime.settings.SyncModel.ClipNotify.BRIEF -> head
+            com.windinput.ime.settings.SyncModel.ClipNotify.FULL -> "$head，可在剪贴板面板取用"
+        }
+    }
 
     /** 读本机剪贴板图片的结果：读到了、超过上限、读不了（权限被拒、来源已失效、解码失败）。 */
     sealed interface ImageRead {
@@ -67,9 +76,9 @@ object ClipImages {
     }
 
     /** 读图结果要给的提示；null 表示照常发出。只有真超限才说超限 */
-    fun readNotice(r: ImageRead): String? = when (r) {
-        is ImageRead.Ok -> if (r.png.size > MAX_BYTES) TOO_LARGE else null
-        ImageRead.TooLarge -> TOO_LARGE
+    fun readNotice(r: ImageRead, maxMb: Int): String? = when (r) {
+        is ImageRead.Ok -> if (r.png.size > maxBytes(maxMb)) tooLarge(maxMb) else null
+        ImageRead.TooLarge -> tooLarge(maxMb)
         ImageRead.Failed -> READ_FAILED
     }
 
@@ -86,7 +95,7 @@ object ClipImages {
     const val KEEP_IMAGES = 1
     const val MAX_KEEP_MS = 2 * 60 * 1000L
 
-    const val TOO_LARGE = "图片超过 10 MB，未同步"
+    fun tooLarge(mb: Int): String = "图片超过 $mb MB，未同步"
     const val READ_FAILED = "读取图片失败"
     const val COMMITTED = "图片已插入"
     const val ON_CLIPBOARD = "图片已放入剪贴板，长按输入框粘贴"

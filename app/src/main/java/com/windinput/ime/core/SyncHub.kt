@@ -157,13 +157,16 @@ object SyncHub {
     }
 
     /** 开着「同步剪贴板」与「同步图片」（读设置内存副本，开销可忽略）。没有句柄为 false */
-    fun imagesEnabled(): Boolean = try {
-        handle?.let { h -> SyncModel.parseForm(h.getSettings()).clip.let { it.enabled && it.images } } ?: false
+    fun imagesEnabled(): Boolean = clipSettings().let { it.enabled && it.images }
+
+    /** 剪贴板同步设置（读核心里的内存副本）；没有句柄或读不出为缺省 */
+    internal fun clipSettings(): SyncModel.Clip = try {
+        handle?.let { h -> SyncModel.parseForm(h.getSettings()).clip } ?: SyncModel.Clip()
     } catch (e: Throwable) {
-        false
+        SyncModel.Clip()
     }
 
-    /** 本机复制了图片（PNG，≤ 10 MB；IO 线程调用）。引擎没在运行时核心忽略 */
+    /** 本机复制了图片（PNG，不超过设置的单张上限；IO 线程调用）。引擎没在运行时核心忽略 */
     fun onLocalImage(png: ByteArray) {
         val h = handle ?: return
         try {
