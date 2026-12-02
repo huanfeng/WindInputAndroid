@@ -689,6 +689,16 @@ class SyncModelTest {
     }
 
     @Test
+    fun officialUsageRowsMatchAccountLine() {
+        val o = SyncModel.Official(used = 3L * 1024 * 1024, quota = 500L * 1024 * 1024)
+        assertEquals("3.0 MB / 500.0 MB", SyncModel.officialUsageLine(o))
+        assertEquals(
+            listOf("已用" to "3.0 MB", "剩余" to "497.0 MB", "总容量" to "500.0 MB"),
+            SyncModel.officialUsageRows(o),
+        )
+    }
+
+    @Test
     fun usageRowsFullDetail() {
         val u = SyncModel.parseStatus(usageJson).usage!!
         val roster = listOf(Device("d1", "我的手机"))

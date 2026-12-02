@@ -257,6 +257,13 @@ internal object SyncModel {
     /** 官方同步「已用空间」行的值：`已用 / 总量` */
     fun officialUsageLine(o: Official): String = "${usageSize(o.used)} / ${usageSize(o.quota)}"
 
+    /** 官方同步的明细各行：与「已用空间」同一份账号用量；服务端不给分项，不列文件数据等分类 */
+    fun officialUsageRows(o: Official): List<Pair<String, String>> = listOf(
+        "已用" to usageSize(o.used),
+        "剩余" to usageSize((o.quota - o.used).coerceAtLeast(0)),
+        "总容量" to usageSize(o.quota),
+    )
+
     /** 官方同步「已用空间」行的说明：按账号状态给出到期、已满或只读提示；日期按 [zone] */
     @Suppress("UNUSED_PARAMETER")
     fun officialUsageDesc(o: Official, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): String {

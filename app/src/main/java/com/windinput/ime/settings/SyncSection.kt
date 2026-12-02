@@ -944,7 +944,9 @@ private fun UsageFlow(ui: SyncUiState) {
         if (u == null) {
             Body { Muted("未统计") }
         } else {
-            for ((label, value) in SyncModel.usageRows(u, ui.devices)) NavRow(label, value)
+            val o = ui.status.official.takeIf { ui.saved.kind == SyncModel.BackendKind.OFFICIAL }
+            val rows = if (o != null) SyncModel.officialUsageRows(o) else SyncModel.usageRows(u, ui.devices)
+            for ((label, value) in rows) NavRow(label, value)
             val desc = SyncModel.usageDesc(ui.status, LocalDate.now())
             Body {
                 if (desc.isNotEmpty()) Muted(desc)
