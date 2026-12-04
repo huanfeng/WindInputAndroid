@@ -831,6 +831,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_set_schema_enabled(
     ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_set_schema_order(
+    ): Int
     external fun uniffi_wind_android_checksum_method_windcore_set_schema_setting(
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_set_tooltip_section_enabled(
@@ -1023,6 +1025,8 @@ internal object UniffiLib {
     external fun uniffi_wind_android_fn_method_windcore_set_schema_dict_enabled(`ptr`: Long,`schemaId`: RustBuffer.ByValue,`dictId`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_method_windcore_set_schema_enabled(`ptr`: Long,`id`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_windcore_set_schema_order(`ptr`: Long,`order`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_method_windcore_set_schema_setting(`ptr`: Long,`schemaId`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1368,6 +1372,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_set_schema_enabled() != 53133) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_set_schema_order() != 52880) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_set_schema_setting() != 26762) {
@@ -3088,6 +3095,11 @@ public interface WindCoreInterface {
     fun `setSchemaEnabled`(`id`: kotlin.String, `on`: kotlin.Boolean)
     
     /**
+     * 调整启用方案的顺序（同键盘里切换方案的顺序）。只写盘，生效要另发 [`EngineCommand::ReloadConfig`]。
+     */
+    fun `setSchemaOrder`(`order`: List<kotlin.String>)
+    
+    /**
      * 写一项方案设置（值一律字符串：`"true"` / `"3"` / `"english"`），等于方案文件原值即删键。
      * 写完使该方案引擎失效并重载配置。只接受 [`Self::schema_settings`] 列出的键。
      */
@@ -4264,6 +4276,23 @@ open class WindCore: Disposable, AutoCloseable, WindCoreInterface
         
         FfiConverterString.lower(`id`),
         FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 调整启用方案的顺序（同键盘里切换方案的顺序）。只写盘，生效要另发 [`EngineCommand::ReloadConfig`]。
+     */
+    @Throws(ConfigException::class)override fun `setSchemaOrder`(`order`: List<kotlin.String>)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ConfigException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_set_schema_order(
+        it,
+        
+        FfiConverterSequenceString.lower(`order`),_status)
 }
     }
     

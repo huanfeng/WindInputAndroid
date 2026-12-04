@@ -951,6 +951,13 @@ impl WindCore {
             .map_err(|reason| ConfigError::Rejected { reason })
     }
 
+    /// 调整启用方案的顺序（同键盘里切换方案的顺序）。只写盘，生效要另发 [`EngineCommand::ReloadConfig`]。
+    pub fn set_schema_order(&self, order: Vec<String>) -> Result<(), ConfigError> {
+        self.core
+            .set_schema_order(&order)
+            .map_err(|reason| ConfigError::Rejected { reason })
+    }
+
     /// 候选提示（长按候选那张卡）的各段及当前开关，顺序即显示顺序。
     pub fn tooltip_sections(&self) -> Vec<TooltipSectionStateInfo> {
         self.core

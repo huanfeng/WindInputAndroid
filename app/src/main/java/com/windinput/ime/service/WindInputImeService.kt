@@ -22,6 +22,7 @@ import com.windinput.ime.core.EditOp
 import com.windinput.ime.core.EngineCmd
 import com.windinput.ime.core.FakeSession
 import com.windinput.ime.core.ImeSession
+import com.windinput.ime.core.HiddenSchemas
 import com.windinput.ime.core.KeySource
 import com.windinput.ime.core.RecentStore
 import com.windinput.ime.core.RustCoreLoader
@@ -940,7 +941,10 @@ class WindInputImeService :
 
     /** 键盘列表的展开项：方案 × 布局（能用九宫格的方案多一项九宫格） */
     private fun keyboardEntries(schemas: List<SchemaEntry>): List<Pair<SchemaEntry, Boolean>> =
-        KeyboardChoices.expand(schemas, t9Capable(schemas))
+        KeyboardChoices.expand(HiddenSchemas.visible(schemas, hiddenSchemas()), t9Capable(schemas))
+
+    /** 设置里「在手机上隐藏」的方案 id（见 [HiddenSchemas]），每次弹出列表时现读 */
+    private fun hiddenSchemas(): Set<String> = HiddenSchemas.parse(userConfig.getString(HiddenSchemas.KEY, ""))
 
     /** 展开项里「当前」那项：方案按 [currentSchemaIndex]，布局按这个方案记着的布局 */
     private fun currentEntryIndex(schemas: List<SchemaEntry>, entries: List<Pair<SchemaEntry, Boolean>>): Int {
@@ -1911,7 +1915,7 @@ class WindInputImeService :
         session.runCommand(cmd)
     }
 
-    override fun quickSchemas(): List<SchemaEntry> = session.schemas()
+    override fun quickSchemas(): List<SchemaEntry> = HiddenSchemas.visible(session.schemas(), hiddenSchemas())
 
     override fun onOpenPanel(target: QuickPanelWindow.Target) {
         val wm = windowManager ?: return
