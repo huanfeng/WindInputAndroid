@@ -276,6 +276,9 @@ internal const val SUB_NUMPAD_SYMBOLS = "数字键盘符号"
 /** 关于页里代码画的二级页 */
 internal const val SUB_PRIVACY = "隐私政策"
 
+/** 关于页的「检查更新」二级页：检查、自动检查、更新通道 */
+internal const val SUB_UPDATE = "检查更新"
+
 /** 方案页的「高级」二级页：导入方案、已隐藏的方案 */
 internal const val SUB_SCHEME_ADVANCED = "高级"
 
@@ -285,7 +288,7 @@ private const val SECTION_QUICK_INPUT = "快捷输入"
 
 /** 代码画的二级页名：清单里的 section 不能叫这些，否则会被遮住（SettingsManifestTest 核对） */
 internal val RESERVED_SUBPAGES =
-    setOf(DICT_WORDS, DICT_ADD, DICT_PHRASES, DICT_STATS, SUB_NUMPAD_SYMBOLS, SUB_KEYMAP_EDITOR, SUB_PRIVACY, SUB_SCHEME_ADVANCED)
+    setOf(DICT_WORDS, DICT_ADD, DICT_PHRASES, DICT_STATS, SUB_NUMPAD_SYMBOLS, SUB_KEYMAP_EDITOR, SUB_PRIVACY, SUB_UPDATE, SUB_SCHEME_ADVANCED)
 
 /**
  * 方案与双拼布局的显示态，挂在设置页顶层（不随某一页的组合进出而丢）。
@@ -534,7 +537,7 @@ private fun SettingsApp(
                 )
                 r.detail == DETAIL_QUICK_SOURCES -> QuickSourcesSection(values)
                 moreSectionOf(r.detail) != null -> MoreScreen(manifest, page, moreSectionOf(r.detail)!!, values)
-                else -> SubScreen(manifest, page, r.sub, values, session, schemaState, ::openScheme) { id, name ->
+                else -> SubScreen(manifest, page, r.sub, values, session, schemaState, versionName, ::openScheme) { id, name ->
                     detailTitles[id] = name
                     go(r.copy(detail = id))
                 }
@@ -833,6 +836,7 @@ private fun SubScreen(
     values: SettingsValues,
     session: ImeSession?,
     schemaState: SchemaState?,
+    versionName: String,
     onOpenScheme: (id: String, name: String) -> Unit,
     /** 打开本组下的第三层页面（[DETAIL_QUICK_SOURCES]、「更多设置」），name 作标题 */
     onOpenDetail: (id: String, name: String) -> Unit,
@@ -845,6 +849,7 @@ private fun SubScreen(
         page.id == SettingsActivity.PAGE_KEYBOARD && sub == SUB_NUMPAD_SYMBOLS -> NumpadSymbolsSection()
         page.id == SettingsActivity.PAGE_KEYBOARD && sub == SUB_KEYMAP_EDITOR -> KeymapEditorSection()
         page.id == "about" && sub == SUB_PRIVACY -> PrivacySection()
+        page.id == "about" && sub == SUB_UPDATE -> UpdateSection(versionName)
         page.id == "schema" && sub == SUB_SCHEME_ADVANCED -> SchemeAdvancedSection(schemaState, onOpenScheme)
         else -> {
             // 恢复本组看得见的这层（进阶项归「更多设置」页）；随开关收起的项也算在内
@@ -1226,25 +1231,11 @@ private const val EMOJI_SECTION = "Emoji/OpenCC"
 
 // ── 关于 ─────────────────────────────────────────────────────────
 
-/** 「检查更新」行的状态：null = 还没点过（此前不联网） */
-private sealed interface UpdateState {
-    data object Checking : UpdateState
-    data class Done(val result: UpdateCheck.Result) : UpdateState
-}
-
 @Composable
 private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
     var showLicenses by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var collecting by remember { mutableStateOf(false) }
-    var update by remember {
-        mutableStateOf<UpdateState?>(UpdateAuto.found?.let { UpdateState.Done(UpdateCheck.Result.Available(it)) })
-    }
-    // 更新偏好（同电脑版：自动检查 + 更新通道）；自动检查默认关，见 UpdateAuto
-    val updateConfig = remember(context) { UserConfig((context.applicationContext as WindInputApp).dataDirs.keyboardConfigFile) }
-    var autoCheck by remember { mutableStateOf(updateConfig.getBoolean(UpdateAuto.AUTO_KEY, false)) }
-    var channel by remember { mutableStateOf(UpdateAuto.channel(updateConfig, versionName)) }
+    var diagnostics by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         BasicComponent(
             title = "清风输入法",
@@ -1255,91 +1246,15 @@ private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
             onOpenSub(SUB_PRIVACY)
         }
         NavRow(
-            "检查更新",
-            when (val u = update) {
-                null -> "查询官网上的最新版本"
-                UpdateState.Checking -> "正在检查…"
-                is UpdateState.Done -> when (val r = u.result) {
-                    is UpdateCheck.Result.UpToDate -> "已是最新版本（${r.latest}）"
-                    is UpdateCheck.Result.Available ->
-                        "发现新版本 ${r.latest.version}" + (if (r.latest.isBeta) "（测试版）" else "") +
-                            (if (r.latest.size > 0) "（${r.latest.size / 1048576} MB）" else "") +
-                            "，点击下载"
-                    is UpdateCheck.Result.Failed -> "检查失败：${r.reason}"
-                }
-            },
+            SUB_UPDATE,
+            UpdateAuto.found?.let { "发现新版本 ${it.version}" } ?: "自动检查、更新通道",
             icon = SettingsIcons.website,
-        ) {
-            val done = (update as? UpdateState.Done)?.result
-            if (done is UpdateCheck.Result.Available) {
-                Diagnostics.openUrl(context, done.latest.apkUrl)
-                return@NavRow
-            }
-            if (update == UpdateState.Checking) return@NavRow
-            update = UpdateState.Checking
-            scope.launch {
-                val r = withContext(Dispatchers.IO) { UpdateCheck.check(versionName, channel == UpdateAuto.CHANNEL_BETA) }
-                update = UpdateState.Done(r)
-            }
-        }
-        WithTitleInfo(
-            "自动检查更新",
-            "打开设置页时联网查一次官网，24 小时内最多一次，发现新版本在首页提示。默认关闭；没打开时只有点「检查更新」才联网。",
-        ) {
-            SwitchPreference(
-                checked = autoCheck,
-                onCheckedChange = {
-                    autoCheck = it
-                    updateConfig.put(UpdateAuto.AUTO_KEY, it)
-                },
-                title = "自动检查更新",
-            )
-        }
-        WithTitleInfo(
-            "更新通道",
-            "测试版先于正式版发布，可能不稳定。从测试版改回正式版不会降级，要等下一个正式版。",
-        ) {
-            WindowDropdownPreference(
-                items = UpdateAuto.CHANNEL_LABELS,
-                selectedIndex = if (channel == UpdateAuto.CHANNEL_BETA) 1 else 0,
-                title = "更新通道",
-                onSelectedIndexChange = { i ->
-                    channel = if (i == 1) UpdateAuto.CHANNEL_BETA else UpdateAuto.CHANNEL_STABLE
-                    updateConfig.put(UpdateAuto.CHANNEL_KEY, channel)
-                    update = null
-                    UpdateAuto.found = null
-                },
-            )
-        }
+            highlight = UpdateAuto.found != null,
+        ) { onOpenSub(SUB_UPDATE) }
         NavRow("反馈问题", "在 GitHub 提交问题或建议", icon = SettingsIcons.feedback) {
             Diagnostics.openIssues(context)
         }
-        NavRow(
-            "分享诊断信息",
-            if (collecting) "正在收集…" else "版本、机型与最近的日志，不含输入内容",
-            icon = SettingsIcons.diagnostics,
-        ) {
-            if (collecting) return@NavRow
-            collecting = true
-            scope.launch {
-                val text = withContext(Dispatchers.IO) { Diagnostics.collect(context, versionName) }
-                collecting = false
-                Diagnostics.share(context, text)
-            }
-        }
-        NavRow(
-            "导出诊断压缩包",
-            if (collecting) "正在收集…" else "完整日志打成 zip，不含输入内容",
-            icon = SettingsIcons.diagnostics,
-        ) {
-            if (collecting) return@NavRow
-            collecting = true
-            scope.launch {
-                val zip = withContext(Dispatchers.IO) { runCatching { Diagnostics.buildZip(context, versionName) }.getOrNull() }
-                collecting = false
-                if (zip != null) Diagnostics.shareZip(context, zip)
-            }
-        }
+        NavRow("诊断信息", "导出日志，附在反馈里", icon = SettingsIcons.diagnostics) { diagnostics = true }
         NavRow(
             if (showLicenses) "开源许可 ▴" else "开源许可 ▾",
             "词库与程序库的来源和许可证",
@@ -1347,6 +1262,7 @@ private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
         ) { showLicenses = !showLicenses }
     }
     if (showLicenses) LicensesSection()
+    if (diagnostics) DiagnosticsDialog(versionName) { diagnostics = false }
 }
 
 // ── 通用行（miuix-preference）────────────────────────────────────

@@ -96,7 +96,16 @@ class DiagnosticsTest {
         val text = Diagnostics.readme("0.5.4-dev.2")
         assertTrue(text.contains("0.5.4-dev.2"))
         assertTrue(text.contains("停留约 2 秒"))
-        assertTrue(text.contains("导出诊断压缩包"))
+        assertTrue(text.contains("诊断信息 → 诊断包"))
         assertTrue(text.contains("不含输入的文字"))
+    }
+
+    @Test
+    fun fullLogcatIsUnfilteredAndReadmeWarnsAboutInput() {
+        val cmd = Diagnostics.fullLogcatCommand()
+        assertTrue("--pid" !in cmd)
+        assertEquals("*:V", cmd.last())
+        assertTrue("WindTestPad:S" !in cmd)
+        assertTrue(Diagnostics.readmeFull("1.0").contains("包含你输入的文字"))
     }
 }

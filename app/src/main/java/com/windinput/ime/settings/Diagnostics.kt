@@ -37,6 +37,9 @@ object Diagnostics {
     /** 压缩包里的日志取几行：跨进程（含崩溃前的那次运行），比分享文本里的尾部大得多 */
     const val ZIP_LOG_LINES = 5000
 
+    /** 完整日志包里的行数（调试级别很啰嗦，要取多些） */
+    const val FULL_LOG_LINES = 30000
+
     private const val TAG = "Diagnostics"
     private const val ZIP_DIR = "diagnostics"
 
@@ -72,7 +75,7 @@ object Diagnostics {
 
         反馈键盘显示问题（如下方空白）时的操作：
         1. 打开出问题的界面，让键盘弹出并停留约 2 秒；
-        2. 设置 → 关于 → 导出诊断压缩包，发给开发者；
+        2. 设置 → 关于 → 诊断信息 → 诊断包，发给开发者；
         3. 另附一张截图，标出空白的位置。
 
         包内文件：
@@ -83,6 +86,23 @@ object Diagnostics {
         隐私：只含数值、开关、应用包名与输入类型位，不含输入的文字；
         不含设备序列号、IMEI 或账号。本应用不联网，发给谁由你在系统分享面板里选。
     """.trimIndent() + "\n"
+
+    /** 完整日志包的 README：说明含输入内容，以及怎么复现 */
+    internal fun readmeFull(versionName: String): String = """
+        清风输入法完整日志包（版本 $versionName）
+
+        ⚠ 本包含调试级别日志，**包含你输入的文字**（上屏内容、自造词、逐键记录等）。
+        只发给你信任的人；导出后建议在 设置 → 高级 → 调试 把日志级别改回「警告」。
+
+        包内文件：
+        - diagnostics.txt  版本、系统、机型、键盘设置、窗口与 insets 数值、界面诊断轨迹、最近日志
+        - logcat-full.txt  全部级别日志（含输入内容与测试台输入框原文）
+        - logcat-crash.txt / crash.txt  系统崩溃缓冲区与最近一次崩溃栈
+    """.trimIndent() + "\n"
+
+    /** 完整日志命令：全部级别、不静音任何标签、不按 pid 过滤 */
+    internal fun fullLogcatCommand(): List<String> =
+        listOf("logcat", "-d", "-t", FULL_LOG_LINES.toString(), "-v", "threadtime", "*:V")
 
     /** 只读本进程的日志（应用读不到别的进程），过滤见类注释 */
     internal fun logcatCommand(pid: Int): List<String> = listOf(
@@ -131,6 +151,36 @@ object Diagnostics {
         }
         return out
     }
+
+    /** 完整日志包（**后台线程调用**）：含输入内容。需要日志级别在调试及以上才有输入内容 */
+    fun buildFullZip(context: Context, versionName: String): File {
+        val dir = File(context.cacheDir, ZIP_DIR).apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val out = File(dir, "WindInput-fulllog-$versionName-$stamp.zip")
+        val entries = linkedMapOf(
+            "README.txt" to readmeFull(versionName),
+            "diagnostics.txt" to collect(context, versionName),
+            "logcat-full.txt" to readLogcat(fullLogcatCommand()).joinToString("\n"),
+            "logcat-crash.txt" to readLogcat(zipLogcatCommand(true)).joinToString("\n"),
+            "crash.txt" to (CrashLog.last(context) ?: "（无）"),
+        )
+        ZipOutputStream(out.outputStream().buffered()).use { zip ->
+            for ((name, text) in entries) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(text.toByteArray())
+                zip.closeEntry()
+            }
+        }
+        return out
+    }
+
+    /** 把日志级别调到调试（写核心用户层配置）；重启输入法后生效。成功返回 true */
+    fun enableVerboseLog(context: Context): Boolean = runCatching {
+        val core = CoreAccess.obtainCore(context) ?: return false
+        core.configSet(LogLevel.KEY, uniffi.wind_android.ConfigValue.Str("debug"))
+        true
+    }.getOrDefault(false)
 
     fun shareZip(context: Context, zip: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
@@ -204,13 +254,5 @@ object Diagnostics {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ISSUE_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { Log.w(TAG, "打不开反馈页", it) }
-    }
-
-    fun share(context: Context, text: String) {
-        val send = Intent(Intent.ACTION_SEND)
-            .setType("text/plain")
-            .putExtra(Intent.EXTRA_SUBJECT, "清风输入法诊断信息")
-            .putExtra(Intent.EXTRA_TEXT, text)
-        context.startActivity(Intent.createChooser(send, "分享诊断信息").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
