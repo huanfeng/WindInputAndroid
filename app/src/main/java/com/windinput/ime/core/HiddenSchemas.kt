@@ -20,16 +20,13 @@ object HiddenSchemas {
         schemas.filter { it.id !in hidden || it.active }
 
     /**
-     * 在启用顺序 [order] 里把 [id] 往前（[delta] < 0）或往后（> 0）挪一位：与同方向最近的、
-     * 没被隐藏的方案互换（隐藏的不在列表里看得见，跨过它们才算「挪了一位」）。挪不动返回原列表。
+     * 把可见方案拖出的新顺序 [newVisible] 并回完整的启用顺序 [order]：隐藏的方案留在原位，
+     * 其余位置按 [newVisible] 依次回填。数量对不上（列表在拖动期间变了）时原样返回。
      */
-    fun move(order: List<String>, hidden: Set<String>, id: String, delta: Int): List<String> {
-        val from = order.indexOf(id)
-        if (from < 0 || delta == 0) return order
-        val step = if (delta < 0) -1 else 1
-        var to = from + step
-        while (to in order.indices && order[to] in hidden) to += step
-        if (to !in order.indices) return order
-        return order.toMutableList().also { java.util.Collections.swap(it, from, to) }
+    fun mergeVisibleOrder(order: List<String>, hidden: Set<String>, newVisible: List<String>): List<String> {
+        val slots = order.count { it !in hidden }
+        if (newVisible.size != slots || newVisible.toSet() != order.filter { it !in hidden }.toSet()) return order
+        val it = newVisible.iterator()
+        return order.map { id -> if (id in hidden) id else it.next() }
     }
 }

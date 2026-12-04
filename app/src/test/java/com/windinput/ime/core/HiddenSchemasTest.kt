@@ -20,25 +20,22 @@ class HiddenSchemasTest {
     }
 
     @Test
-    fun `上移下移与相邻互换`() {
+    fun `拖动后的可见顺序并回完整顺序`() {
+        assertEquals(listOf("c", "a", "b"), HiddenSchemas.mergeVisibleOrder(listOf("a", "b", "c"), emptySet(), listOf("c", "a", "b")))
+    }
+
+    @Test
+    fun `隐藏的方案留在原位`() {
+        assertEquals(
+            listOf("c", "h", "a"),
+            HiddenSchemas.mergeVisibleOrder(listOf("a", "h", "c"), setOf("h"), listOf("c", "a")),
+        )
+    }
+
+    @Test
+    fun `数量或成员对不上时原样返回`() {
         val o = listOf("a", "b", "c")
-        assertEquals(listOf("b", "a", "c"), HiddenSchemas.move(o, emptySet(), "b", -1))
-        assertEquals(listOf("a", "c", "b"), HiddenSchemas.move(o, emptySet(), "b", +1))
-    }
-
-    @Test
-    fun `到头挪不动`() {
-        val o = listOf("a", "b")
-        assertEquals(o, HiddenSchemas.move(o, emptySet(), "a", -1))
-        assertEquals(o, HiddenSchemas.move(o, emptySet(), "b", +1))
-        assertEquals(o, HiddenSchemas.move(o, emptySet(), "zzz", +1))
-    }
-
-    @Test
-    fun `跨过隐藏的方案才算挪一位`() {
-        val o = listOf("a", "h", "c")
-        assertEquals(listOf("c", "h", "a"), HiddenSchemas.move(o, setOf("h"), "a", +1))
-        // 后面只剩隐藏的：挪不动
-        assertEquals(listOf("a", "h"), HiddenSchemas.move(listOf("a", "h"), setOf("h"), "a", +1))
+        assertEquals(o, HiddenSchemas.mergeVisibleOrder(o, emptySet(), listOf("a", "b")))
+        assertEquals(o, HiddenSchemas.mergeVisibleOrder(o, emptySet(), listOf("a", "b", "x")))
     }
 }

@@ -1364,7 +1364,7 @@ adb_q shell am start -n "$PKG/.settings.SettingsActivity"
 sleep 3
 check "首页有「开始使用」" "yes" "$(has_text 开始使用)"
 tap_text "方案"
-check "方案页有方案列表与导入入口" "yes" "$(has_text 导入方案)"
+check "方案页有方案列表与高级入口" "yes" "$(has_text 高级)"
 tap_text "五笔"   # 点行进该方案的设置页
 check "方案设置页有分组入口" "yes" "$(has_text 上屏)"
 tap_text "上屏"
