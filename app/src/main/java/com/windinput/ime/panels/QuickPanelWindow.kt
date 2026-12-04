@@ -86,7 +86,7 @@ class QuickPanelWindow(
 
     enum class Target { EMOJI, CLIPBOARD, TEXT_EDIT, KEYBOARD_SELECT }
 
-    private companion object {
+    internal companion object {
         const val COLUMNS = 4
         const val TILE_HEIGHT_DP = 64
         const val MIN_TILE_HEIGHT_DP = 40
@@ -96,6 +96,13 @@ class QuickPanelWindow(
         const val PREVIEW_ROW_DP = 50
 
         const val EDIT_HINT = "按住拖动调顺序，点 ⊖ 移除，点 ＋ 加入"
+
+        /**
+         * 「简入繁出」格是否摆出来。引擎的 s2tShown 默认 false（简繁没开就不显示），所以
+         * 引擎状态还没推送（null）时也不能摆：否则首次打开多出一格，状态一到又少一格
+         * （首次 12 格、进一次设置回来 11 格）。
+         */
+        fun s2tTileVisible(s2tShown: Boolean?): Boolean = s2tShown == true
     }
 
     /**
@@ -272,7 +279,7 @@ class QuickPanelWindow(
             listener.onQuickCommand(EngineCmd.ToggleWidth)
         }
         // 简繁格仅在用户启用简繁功能后出现（与桌面工具栏同一判据）
-        if (st?.s2tShown != false) {
+        if (s2tTileVisible(st?.s2tShown)) {
             add("繁", "简入繁出", selected = st?.s2tEnabled ?: false) {
                 listener.onQuickCommand(EngineCmd.ToggleS2t)
             }
