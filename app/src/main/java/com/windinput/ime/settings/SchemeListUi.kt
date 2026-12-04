@@ -186,9 +186,9 @@ internal fun <T> DragReorderColumn(
 @Composable
 internal fun DragHandle(enabled: Boolean) {
     val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Canvas(Modifier.padding(end = 14.dp).size(width = 18.dp, height = 14.dp)) {
+    Canvas(Modifier.padding(end = 10.dp).size(width = 12.dp, height = 9.dp)) {
         if (!enabled) return@Canvas
-        val stroke = 2.dp.toPx()
+        val stroke = 1.5.dp.toPx()
         for (i in 0..2) {
             val y = stroke / 2 + i * (size.height - stroke) / 2
             drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke, cap = StrokeCap.Round)
