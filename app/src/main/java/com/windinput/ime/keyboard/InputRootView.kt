@@ -50,6 +50,14 @@ class InputRootView(context: Context) : LinearLayout(context) {
 
     private var extraBottom = 0
 
+    /** 切换避让方式后立即按当前窗口 insets 重算（没有 insets 时等下一次派发） */
+    fun setAvoidMode(mode: String) {
+        if (mode == avoidMode) return
+        avoidMode = mode
+        UiTrace.add(UiTrace.INSETS, "避让方式 → $mode")
+        requestApplyInsets()
+    }
+
     private fun applySpacer() {
         val h = insetBottom.coerceAtLeast(0) + extraBottom
         if (bottomSpacer.layoutParams.height != h) {
@@ -104,7 +112,7 @@ class InputRootView(context: Context) : LinearLayout(context) {
             }
         } else {
             @Suppress("DEPRECATION")
-            insets.systemWindowInsetBottom
+            if (avoidMode == AVOID_NONE) 0 else insets.systemWindowInsetBottom
         }
         lastInsetBottom = bottom
         UiTrace.add(UiTrace.INSETS, "${if (portrait) "竖" else "横"} 取值=$bottom 当前避让=$insetBottom 额外留空=$extraBottom | ${UiTrace.describeInsets(insets)} | ${UiTrace.describeNavVisibility(insets)}")
@@ -162,6 +170,18 @@ class InputRootView(context: Context) : LinearLayout(context) {
         /** 纯手势导航下的避让上限（dp）：盖住手势条即可，荣耀识别区 40dp 垫满就是空白反馈 */
         private const val GESTURE_BAR_CAP_DP = 16
 
+        const val AVOID_AUTO = "auto"
+        const val AVOID_GESTURE_NONE = "gesture_none"
+        const val AVOID_GESTURE_FULL = "gesture_full"
+        const val AVOID_NONE = "none"
+
+        /**
+         * 导航避让方式（设置项 ui.android.nav_avoid，OEM 兼容开关）。服务在构造根视图前、
+         * 每次弹出键盘时写入；纯函数默认读它，首帧估值与 insets 派发因此用同一个口径。
+         */
+        @Volatile
+        var avoidMode: String = AVOID_AUTO
+
         /** 进程内记住上次的真值：API 26–29 没有 WindowMetrics，重建输入视图时用它 */
         private var lastInsetBottom = -1
 
@@ -174,8 +194,13 @@ class InputRootView(context: Context) : LinearLayout(context) {
          * 空白不明显所以之前没暴露。手势条本身浮在键盘上，远低于识别区高度，
          * 垫到手势条典型高度 16dp 为止。（tappableElement 荣耀报 0，不作依据。）
          */
-        internal fun chooseBottomAvoidance(nav: Int, gesture: Int, density: Float): Int =
-            if (nav > 0) nav else minOf(gesture, (GESTURE_BAR_CAP_DP * density).toInt())
+        internal fun chooseBottomAvoidance(nav: Int, gesture: Int, density: Float, mode: String = avoidMode): Int =
+            when (mode) {
+                AVOID_NONE -> 0
+                AVOID_GESTURE_NONE -> nav
+                AVOID_GESTURE_FULL -> maxOf(nav, gesture)
+                else -> if (nav > 0) nav else minOf(gesture, (GESTURE_BAR_CAP_DP * density).toInt())
+            }
 
         /**
          * 一次避让取值是怎么算出来的（纯函数，单测见 InputRootViewDiagnosticsTest）：走了 nav 分支
@@ -229,6 +254,7 @@ class InputRootView(context: Context) : LinearLayout(context) {
             }
             // 26–29：没有 WindowMetrics，取系统资源里的导航栏高度
             val id = context.resources.getIdentifier("navigation_bar_height", "dimen", "android")
+            if (avoidMode == AVOID_NONE) return 0
             return if (id != 0) context.resources.getDimensionPixelSize(id) else 0
         }
     }

@@ -47,4 +47,30 @@ class InputRootViewInsetsTest {
         val cap = px(16, 3.5f)
         assertEquals(cap, InputRootView.chooseBottomAvoidance(nav = 0, gesture = cap, density = 3.5f))
     }
+
+    // ---- 「导航避让方式」选项（荣耀等 OEM 兼容开关） ----
+
+    @Test
+    fun `手势导航不避让时只认导航栏`() {
+        assertEquals(0, InputRootView.chooseBottomAvoidance(nav = 0, gesture = 140, density = 3.5f, mode = "gesture_none"))
+        assertEquals(140, InputRootView.chooseBottomAvoidance(nav = 140, gesture = 56, density = 3.5f, mode = "gesture_none"))
+    }
+
+    @Test
+    fun `完全不避让恒为0`() {
+        assertEquals(0, InputRootView.chooseBottomAvoidance(nav = 140, gesture = 140, density = 3.5f, mode = "none"))
+    }
+
+    @Test
+    fun `手势导航垫满识别区即旧行为`() {
+        assertEquals(140, InputRootView.chooseBottomAvoidance(nav = 0, gesture = 140, density = 3.5f, mode = "gesture_full"))
+        assertEquals(140, InputRootView.chooseBottomAvoidance(nav = 140, gesture = 56, density = 3.5f, mode = "gesture_full"))
+    }
+
+    @Test
+    fun `自动与未知值走默认规则`() {
+        val auto = InputRootView.chooseBottomAvoidance(nav = 0, gesture = 140, density = 3.5f, mode = "auto")
+        assertEquals(px(16, 3.5f), auto)
+        assertEquals(auto, InputRootView.chooseBottomAvoidance(nav = 0, gesture = 140, density = 3.5f, mode = "乱写"))
+    }
 }

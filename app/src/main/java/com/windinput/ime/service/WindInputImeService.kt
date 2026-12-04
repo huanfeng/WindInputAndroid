@@ -255,6 +255,7 @@ class WindInputImeService :
         // 深浅色：uiMode 变化会让系统重跑本方法，下面所有视图都按新调色板构造
         Palette.apply(this, userConfig.getString("ui.android.theme", "system"))
         // 根视图自理手势条/导航栏避让（IME 窗口不吃系统自动 padding）
+        InputRootView.avoidMode = userConfig.getString("ui.android.nav_avoid", InputRootView.AVOID_AUTO)
         val root = InputRootView(this)
         inputRoot = root
         applyGaps()
@@ -1332,6 +1333,7 @@ class WindInputImeService :
     /** 键盘边距（设置页「键盘布局 → 边距」）；每次弹出键盘重读，改完不用重启 */
     private fun applyGaps() {
         val d = resources.displayMetrics.density
+        inputRoot?.setAvoidMode(userConfig.getString("ui.android.nav_avoid", InputRootView.AVOID_AUTO))
         inputRoot?.setGaps(
             bottomPx = (userConfig.getInt("ui.android.keyboard_bottom_gap", 0) * d).toInt(),
             sidePx = (userConfig.getInt("ui.android.keyboard_side_gap", 0) * d).toInt(),

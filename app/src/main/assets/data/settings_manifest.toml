@@ -2592,6 +2592,23 @@ unit = "dp"
 [[item]]
 page = "keyboard"
 section = "边距"
+key = "ui.android.nav_avoid"
+source = "android"
+type = "select"
+title = "导航条避让"
+summary = "键盘下方出现多余空白时，换一种避让方式"
+detail = "部分机型（如荣耀）报的手势区偏高会多出空白。自动最多垫 16dp；手势导航不避让则不垫；垫满手势区是旧行为，手势条盖住末排时用。"
+default = "auto"
+options = [
+  { value = "auto", label = "自动" },
+  { value = "gesture_none", label = "手势导航不避让" },
+  { value = "none", label = "完全不避让" },
+  { value = "gesture_full", label = "垫满手势区" },
+]
+
+[[item]]
+page = "keyboard"
+section = "边距"
 key = "ui.android.keyboard_side_gap"
 source = "android"
 type = "int"

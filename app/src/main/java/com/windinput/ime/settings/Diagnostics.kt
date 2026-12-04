@@ -62,7 +62,8 @@ object Diagnostics {
     internal fun keyboardSettingsLine(readInt: (key: String, default: Int) -> Int?): String {
         fun v(key: String, default: Int) = readInt(key, default)?.toString() ?: "?"
         return "竖屏键行高 ${v("ui.android.row_height_portrait", 60)}dp  横屏键行高 ${v("ui.android.row_height_landscape", 44)}dp  " +
-            "底部留空 ${v("ui.android.keyboard_bottom_gap", 0)}dp  侧边留空 ${v("ui.android.keyboard_side_gap", 0)}dp"
+            "底部留空 ${v("ui.android.keyboard_bottom_gap", 0)}dp  侧边留空 ${v("ui.android.keyboard_side_gap", 0)}dp  " +
+            "避让方式 ${com.windinput.ime.keyboard.InputRootView.avoidMode}"
     }
 
     /** 压缩包里的 README：让收到包的人（和导出包的用户）知道里面是什么、怎么复现 */
