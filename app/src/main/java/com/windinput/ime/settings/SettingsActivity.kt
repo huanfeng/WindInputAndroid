@@ -269,13 +269,16 @@ internal const val SUB_NUMPAD_SYMBOLS = "数字键盘符号"
 /** 关于页里代码画的二级页 */
 internal const val SUB_PRIVACY = "隐私政策"
 
+/** 方案页的「高级」二级页：导入方案、已隐藏的方案 */
+internal const val SUB_SCHEME_ADVANCED = "高级"
+
 /** 输入页的「快捷输入」组：清单项之后，代码画「快捷候选来源」入口 */
 private const val SECTION_QUICK_INPUT = "快捷输入"
 
 
 /** 代码画的二级页名：清单里的 section 不能叫这些，否则会被遮住（SettingsManifestTest 核对） */
 internal val RESERVED_SUBPAGES =
-    setOf(DICT_WORDS, DICT_ADD, DICT_PHRASES, DICT_STATS, SUB_NUMPAD_SYMBOLS, SUB_KEYMAP_EDITOR, SUB_PRIVACY)
+    setOf(DICT_WORDS, DICT_ADD, DICT_PHRASES, DICT_STATS, SUB_NUMPAD_SYMBOLS, SUB_KEYMAP_EDITOR, SUB_PRIVACY, SUB_SCHEME_ADVANCED)
 
 /**
  * 方案与双拼布局的显示态，挂在设置页顶层（不随某一页的组合进出而丢）。
@@ -511,7 +514,7 @@ private fun SettingsApp(
                 )
                 r.detail == DETAIL_QUICK_SOURCES -> QuickSourcesSection(values)
                 moreSectionOf(r.detail) != null -> MoreScreen(manifest, page, moreSectionOf(r.detail)!!, values)
-                else -> SubScreen(manifest, page, r.sub, values, session, schemaState) { id, name ->
+                else -> SubScreen(manifest, page, r.sub, values, session, schemaState, ::openScheme) { id, name ->
                     detailTitles[id] = name
                     go(r.copy(detail = id))
                 }
@@ -724,9 +727,8 @@ private fun PageScreen(
     onOpenScheme: (id: String, name: String) -> Unit,
     onOpenSub: (String) -> Unit,
 ) {
-    val schemaList = remember { SchemaListState() }
     when (page.id) {
-        "schema" -> SchemaSection(schemaState, onOpenScheme, schemaList)
+        "schema" -> SchemaSection(schemaState, onOpenScheme)
         "stats" -> StatsSection()
         "dict" -> DictOverview(session, onOpen = onOpenSub)
         PAGE_SYNC -> syncUi?.let { SyncSection(it) }
@@ -764,7 +766,11 @@ private fun PageScreen(
         if (page.id == "advanced") ResetSection(values)
     }
     // 隐藏的方案收在方案页的最末尾
-    if (page.id == "schema") HiddenSchemasCard(schemaList, onOpenScheme)
+    if (page.id == "schema") {
+        Card(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            NavRow(SUB_SCHEME_ADVANCED, "导入方案、已隐藏的方案", icon = SettingsIcons.import) { onOpenSub(SUB_SCHEME_ADVANCED) }
+        }
+    }
 }
 
 /**
@@ -807,6 +813,7 @@ private fun SubScreen(
     values: SettingsValues,
     session: ImeSession?,
     schemaState: SchemaState?,
+    onOpenScheme: (id: String, name: String) -> Unit,
     /** 打开本组下的第三层页面（[DETAIL_QUICK_SOURCES]、「更多设置」），name 作标题 */
     onOpenDetail: (id: String, name: String) -> Unit,
 ) {
@@ -818,6 +825,7 @@ private fun SubScreen(
         page.id == SettingsActivity.PAGE_KEYBOARD && sub == SUB_NUMPAD_SYMBOLS -> NumpadSymbolsSection()
         page.id == SettingsActivity.PAGE_KEYBOARD && sub == SUB_KEYMAP_EDITOR -> KeymapEditorSection()
         page.id == "about" && sub == SUB_PRIVACY -> PrivacySection()
+        page.id == "schema" && sub == SUB_SCHEME_ADVANCED -> SchemeAdvancedSection(schemaState, onOpenScheme)
         else -> {
             // 恢复本组看得见的这层（进阶项归「更多设置」页）；随开关收起的项也算在内
             PageResetInTitle(values) { sectionItems(manifest, page.id, sub).filterNot { it.advanced } }
@@ -993,16 +1001,92 @@ internal fun ItemRow(raw: SettingItem, values: ItemValues, enabled: Boolean = tr
  * 以及删掉某个方案后设置页还列着一个选不动的死项。
  */
 @Composable
-private fun SchemaSection(state: SchemaState?, onOpenScheme: (id: String, name: String) -> Unit, list: SchemaListState) {
+private fun SchemaSection(state: SchemaState?, onOpenScheme: (id: String, name: String) -> Unit) {
     val st = state ?: return
     if (st.schemas.isEmpty()) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // ViewModel：转屏不丢导入状态与缓存文件
+    val hidden by HiddenSchemaState.state(context)
+    val (installed, reload) = rememberInstalledSchemas()
+    val activeId = st.schemas.firstOrNull { it.active }?.id
+    val enabledOrder = installed.filter { it.enabled }.map { it.id }
+
+    SmallTitle("输入方案 · 长按拖动排序")
+    Card(modifier = Modifier.fillMaxWidth()) {
+        DragReorderColumn(
+            items = installed.filter { it.id !in hidden },
+            id = { it.id },
+            canDrag = { it.enabled },
+            onCommit = { visible ->
+                val next = HiddenSchemas.mergeVisibleOrder(enabledOrder, hidden, visible.filter { it.enabled }.map { it.id })
+                if (next != enabledOrder) {
+                    scope.launch {
+                        val error = withContext(Dispatchers.IO) { setSchemaOrder(context, next) }
+                        if (error != null) android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+                        reload()
+                        st.refresh()
+                    }
+                }
+            },
+        ) { s, modifier ->
+            InstalledSchemaRow(s, activeId, modifier, onOpenScheme) { reload(); scope.launch { st.refresh() } }
+        }
+    }
+}
+
+/** 已装方案列表（后台线程读核心）；返回 (列表, 重新读取) */
+@Composable
+private fun rememberInstalledSchemas(): Pair<List<uniffi.wind_android.InstalledSchemaInfo>, () -> Unit> {
+    val context = LocalContext.current
+    var installed by remember { mutableStateOf<List<uniffi.wind_android.InstalledSchemaInfo>>(emptyList()) }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reload) {
+        installed = withContext(Dispatchers.IO) {
+            runCatching { CoreAccess.obtainCore(context)?.installedSchemas() }.getOrNull().orEmpty()
+        }
+    }
+    return installed to { reload++ }
+}
+
+/** 方案列表里的一行：开关启用 / 停用，点行或齿轮进该方案的设置 */
+@Composable
+private fun InstalledSchemaRow(
+    s: uniffi.wind_android.InstalledSchemaInfo,
+    activeId: String?,
+    modifier: Modifier,
+    onOpenScheme: (id: String, name: String) -> Unit,
+    onChanged: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val label = s.name.ifEmpty { s.id }
+    SchemaListRow(
+        title = label,
+        summary = schemaRowSummary(s, activeId),
+        enabled = s.enabled,
+        modifier = modifier,
+        onEnabledChange = { on ->
+            scope.launch {
+                val error = withContext(Dispatchers.IO) { setSchemaEnabled(context, s.id, on) }
+                if (error != null) android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+                onChanged()
+            }
+        },
+        onOpen = { onOpenScheme(s.id, label) },
+    )
+}
+
+/** 方案页「高级」：导入方案；已隐藏的方案（与方案页同样的行，进设置页把「在手机上隐藏」关掉就回到列表） */
+@Composable
+private fun SchemeAdvancedSection(state: SchemaState?, onOpenScheme: (id: String, name: String) -> Unit) {
+    val st = state ?: return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val owner = remember(context) { context.findComponentActivity() } ?: return
     val importer = remember(owner) { ViewModelProvider(owner)[SchemeImportController::class.java] }
+    val (installed, reload) = rememberInstalledSchemas()
     DisposableEffect(importer) {
-        importer.onChanged = { scope.launch { st.refresh() } }
+        importer.onChanged = { scope.launch { st.refresh(); reload() } }
         onDispose { importer.onChanged = {} }
     }
     // .wpkg 没有标准 MIME，和 .zip 一起放行：application/octet-stream 兜底
@@ -1012,114 +1096,24 @@ private fun SchemaSection(state: SchemaState?, onOpenScheme: (id: String, name: 
         }
     }
     SchemeImportDialogs(importer)
-
-    var installed by list::installed
-    var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reload) {
-        installed = withContext(Dispatchers.IO) {
-            runCatching { CoreAccess.obtainCore(context)?.installedSchemas() }.getOrNull().orEmpty()
-        }
-    }
+    val hidden by HiddenSchemaState.state(context)
     val activeId = st.schemas.firstOrNull { it.active }?.id
 
-    // 在手机上隐藏的方案（只存键盘侧配置，不动核心里的启用与同步数据）；调整顺序 / 隐藏的编辑态
-    val keyboardConfig = remember(context) { UserConfig((context.applicationContext as WindInputApp).dataDirs.keyboardConfigFile) }
-    remember(list) { list.hidden = HiddenSchemas.parse(keyboardConfig.getString(HiddenSchemas.KEY, "")) }
-    var hidden by list::hidden
-    var editing by list::editing
-    fun setHidden(next: Set<String>) {
-        hidden = next
-        keyboardConfig.put(HiddenSchemas.KEY, HiddenSchemas.format(next))
-    }
-    val enabledOrder = installed.filter { it.enabled }.map { it.id }
-    fun reorder(id: String, delta: Int) {
-        val next = HiddenSchemas.move(enabledOrder, hidden, id, delta)
-        if (next == enabledOrder) return
-        scope.launch {
-            val error = withContext(Dispatchers.IO) { setSchemaOrder(context, next) }
-            if (error != null) android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
-            reload++
-            st.refresh()
-        }
-    }
-
-    SmallTitle("输入方案")
     Card(modifier = Modifier.fillMaxWidth()) {
-        for (s in installed.filter { it.id !in hidden }) {
-            val label = s.name.ifEmpty { s.id }
-            if (editing) {
-                BasicComponent(
-                    title = label,
-                    summary = schemaRowSummary(s, activeId),
-                    endActions = {
-                        if (s.enabled) {
-                            TextButton(text = "↑", onClick = { reorder(s.id, -1) })
-                            TextButton(text = "↓", onClick = { reorder(s.id, +1) })
-                        }
-                        TextButton(text = "隐藏", onClick = { setHidden(hidden + s.id) })
-                    },
-                )
-            } else {
-                SchemaListRow(
-                    title = label,
-                    summary = schemaRowSummary(s, activeId),
-                    enabled = s.enabled,
-                    onEnabledChange = { on ->
-                        scope.launch {
-                            val error = withContext(Dispatchers.IO) { setSchemaEnabled(context, s.id, on) }
-                            if (error != null) android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
-                            reload++
-                            st.refresh()
-                        }
-                    },
-                    onOpen = { onOpenScheme(s.id, label) },
-                )
-            }
-        }
         NavRow(
-            title = if (editing) "完成" else "调整顺序、隐藏方案",
-            summary = if (editing) null else "排序决定键盘里切换方案的顺序；隐藏只影响本机显示",
-        ) { editing = !editing }
-        if (!editing) {
-            NavRow(
-                title = "导入方案",
-                summary = "安装电脑版或文档站分发的方案包（.wpkg / .zip）",
-                icon = SettingsIcons.import,
-            ) { picker.launch(arrayOf("application/zip", "application/octet-stream")) }
-        }
+            title = "导入方案",
+            summary = "安装电脑版或文档站分发的方案包（.wpkg / .zip）",
+            icon = SettingsIcons.import,
+        ) { picker.launch(arrayOf("application/zip", "application/octet-stream")) }
     }
-}
-
-/** 方案页列表的共享状态：方案列表在页首，「已隐藏的方案」在页尾，两处共用 */
-internal class SchemaListState {
-    var installed by mutableStateOf<List<uniffi.wind_android.InstalledSchemaInfo>>(emptyList())
-    var hidden by mutableStateOf<Set<String>>(emptySet())
-    var editing by mutableStateOf(false)
-}
-
-/** 隐藏的方案从页首列表和键盘切换里消失，设置入口收在方案页最末尾；点「显示」恢复 */
-@Composable
-private fun HiddenSchemasCard(list: SchemaListState, onOpenScheme: (id: String, name: String) -> Unit) {
-    val context = LocalContext.current
-    val hiddenRows = list.installed.filter { it.id in list.hidden }
-    if (hiddenRows.isEmpty()) return
-    val keyboardConfig = remember(context) { UserConfig((context.applicationContext as WindInputApp).dataDirs.keyboardConfigFile) }
     SmallTitle("已隐藏的方案")
     Card(modifier = Modifier.fillMaxWidth()) {
-        for (s in hiddenRows) {
-            val label = s.name.ifEmpty { s.id }
-            BasicComponent(
-                title = label,
-                summary = "仅在本机隐藏 · 点击进入设置",
-                onClick = { onOpenScheme(s.id, label) },
-                endActions = {
-                    TextButton(text = "显示", onClick = {
-                        val next = list.hidden - s.id
-                        list.hidden = next
-                        keyboardConfig.put(HiddenSchemas.KEY, HiddenSchemas.format(next))
-                    })
-                },
-            )
+        val rows = installed.filter { it.id in hidden }
+        if (rows.isEmpty()) {
+            BasicComponent(title = "没有隐藏的方案", summary = "在方案的设置页最下方打开「在手机上隐藏」")
+        }
+        for (s in rows) {
+            InstalledSchemaRow(s, activeId, Modifier, onOpenScheme) { reload(); scope.launch { st.refresh() } }
         }
     }
 }
@@ -1163,8 +1157,10 @@ private fun SchemaListRow(
     enabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     BasicComponent(
+        modifier = modifier,
         title = title,
         summary = summary,
         onClick = onOpen,

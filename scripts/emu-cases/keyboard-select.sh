@@ -92,7 +92,7 @@ reset_pad
 ks_open
 tap_ime 键盘管理
 sleep 2
-check "进到方案页（方案列表）" "yes" "$(has_text 导入方案)"
+check "进到方案页（方案列表）" "yes" "$(has_text 所有拼音方案共用)"
 back_to_pad
 reset_pad
 

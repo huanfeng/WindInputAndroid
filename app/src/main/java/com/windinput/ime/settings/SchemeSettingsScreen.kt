@@ -346,6 +346,7 @@ private fun SchemeFirstScreen(
     }
     // 删除放最底下：只对用户导入的方案出现，自带方案没有
     d.installed?.let { SchemeRemovalCard(it, onRemoved) }
+    HideOnPhoneCard(d.props.id)
     if (copying) {
         SchemeCopyDialog(
             sourceName = d.props.name.ifEmpty { d.props.id },

@@ -59,7 +59,7 @@ check "标题栏有「恢复默认」" "yes" "$(has_text 恢复默认)"
 check "行内不标「已自定义」" "no" "$(dump_xml | grep -q '已自定义' && echo yes || echo no)"
 ss_back
 ss_back
-check "返回回到方案列表" "yes" "$(has_text 导入方案)"
+check "返回回到方案列表" "yes" "$(has_text 所有拼音方案共用)"
 ss_tap_desc "「清风英文」的设置"
 check "英文方案没有整句输入" "no" "$(dump_xml | grep -q 'text="整句输入（实验性）"' && echo yes || echo no)"
 ss_open_group 自定义行为
