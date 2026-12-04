@@ -411,6 +411,15 @@ private fun SettingsApp(
         values = v
     }
 
+    // 打开设置时自动检查更新（用户在关于页打开才查；24 小时内最多一次，见 UpdateAuto）
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                UpdateAuto.runIfDue(UserConfig((context.applicationContext as WindInputApp).dataDirs.keyboardConfigFile), versionName)
+            }
+        }
+    }
+
     val schemaState = remember(session) { session?.let { SchemaState(it, appScope) } }
     LaunchedEffect(schemaState) { schemaState?.refresh() }
 
@@ -710,7 +719,7 @@ private fun pageSummary(
             ?: sectionList(manifest, page.id)
         "dict" -> "我的词条 · 添加词条 · 命令短语 · 词库统计"
         "sync" -> "WebDAV / S3 · 同步密钥加密 · 设备组"
-        "about" -> "版本 $versionName"
+        "about" -> "版本 $versionName" + (UpdateAuto.found?.let { " · 发现新版本 ${it.version}" } ?: "")
         else -> sectionList(manifest, page.id)
     }
 }
@@ -1218,8 +1227,6 @@ private const val EMOJI_SECTION = "Emoji/OpenCC"
 // ── 关于 ─────────────────────────────────────────────────────────
 
 /** 「检查更新」行的状态：null = 还没点过（此前不联网） */
-private const val UPDATE_BETA_KEY = "ui.android.update_beta"
-
 private sealed interface UpdateState {
     data object Checking : UpdateState
     data class Done(val result: UpdateCheck.Result) : UpdateState
@@ -1231,10 +1238,13 @@ private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var collecting by remember { mutableStateOf(false) }
-    var update by remember { mutableStateOf<UpdateState?>(null) }
-    // 接收测试版：默认关；当前装的本来就是测试构建（版本号带 -）时默认开
-    val betaConfig = remember(context) { UserConfig((context.applicationContext as WindInputApp).dataDirs.keyboardConfigFile) }
-    var includeBeta by remember { mutableStateOf(betaConfig.getBoolean(UPDATE_BETA_KEY, '-' in versionName)) }
+    var update by remember {
+        mutableStateOf<UpdateState?>(UpdateAuto.found?.let { UpdateState.Done(UpdateCheck.Result.Available(it)) })
+    }
+    // 更新偏好（同电脑版：自动检查 + 更新通道）；自动检查默认关，见 UpdateAuto
+    val updateConfig = remember(context) { UserConfig((context.applicationContext as WindInputApp).dataDirs.keyboardConfigFile) }
+    var autoCheck by remember { mutableStateOf(updateConfig.getBoolean(UpdateAuto.AUTO_KEY, false)) }
+    var channel by remember { mutableStateOf(UpdateAuto.channel(updateConfig, versionName)) }
     Card(modifier = Modifier.fillMaxWidth()) {
         BasicComponent(
             title = "清风输入法",
@@ -1268,19 +1278,30 @@ private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
             if (update == UpdateState.Checking) return@NavRow
             update = UpdateState.Checking
             scope.launch {
-                val r = withContext(Dispatchers.IO) { UpdateCheck.check(versionName, includeBeta) }
+                val r = withContext(Dispatchers.IO) { UpdateCheck.check(versionName, channel == UpdateAuto.CHANNEL_BETA) }
                 update = UpdateState.Done(r)
             }
         }
         SwitchPreference(
-            checked = includeBeta,
+            checked = autoCheck,
             onCheckedChange = {
-                includeBeta = it
-                betaConfig.put(UPDATE_BETA_KEY, it)
-                update = null
+                autoCheck = it
+                updateConfig.put(UpdateAuto.AUTO_KEY, it)
             },
-            title = "接收测试版更新",
-            summary = "检查更新时也看测试版；测试版先于正式版发布，可能不稳定",
+            title = "打开设置时自动检查更新",
+            summary = "默认关闭。打开后每次进设置页会联网查一次官网（24 小时内最多一次），发现新版本在首页提示",
+        )
+        WindowDropdownPreference(
+            items = UpdateAuto.CHANNEL_LABELS,
+            selectedIndex = if (channel == UpdateAuto.CHANNEL_BETA) 1 else 0,
+            title = "更新通道",
+            summary = "测试版先于正式版发布，可能不稳定；改回正式版不会降级，等下一个正式版",
+            onSelectedIndexChange = { i ->
+                channel = if (i == 1) UpdateAuto.CHANNEL_BETA else UpdateAuto.CHANNEL_STABLE
+                updateConfig.put(UpdateAuto.CHANNEL_KEY, channel)
+                update = null
+                UpdateAuto.found = null
+            },
         )
         NavRow("反馈问题", "在 GitHub 上提交问题或建议（浏览器打开）", icon = SettingsIcons.feedback) {
             Diagnostics.openIssues(context)
