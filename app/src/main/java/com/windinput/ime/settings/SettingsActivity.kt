@@ -505,6 +505,7 @@ private fun SettingsApp(
                     onOpenGroup = { go(r.copy(detail = it)) },
                     onOpenScheme = ::openScheme,
                     onLoaded = { detailTitles[schemeSub(schemeId)] = it },
+                    onRemoved = { backDispatcher?.onBackPressed() ?: go(r.up()) },
                 )
                 r.detail == DETAIL_QUICK_SOURCES -> QuickSourcesSection(values)
                 moreSectionOf(r.detail) != null -> MoreScreen(manifest, page, moreSectionOf(r.detail)!!, values)
@@ -1041,7 +1042,6 @@ private fun SchemaSection(state: SchemaState?, onOpenScheme: (id: String, name: 
             icon = SettingsIcons.import,
         ) { picker.launch(arrayOf("application/zip", "application/octet-stream")) }
     }
-    if (installed.isNotEmpty()) UserSchemasCard(installed, onChanged = { reload++; scope.launch { st.refresh() } })
 }
 
 /** 启用 / 停用一个方案并重载（后台线程）。英文与最后一个中文方案关不掉，原因由核心给 */
@@ -1266,18 +1266,16 @@ private fun ChoiceRow(title: String, selected: Boolean, onClick: () -> Unit, sum
 private fun SelectRow(item: SettingItem, value: String, enabled: Boolean = true, onValueChange: (String) -> Unit) {
     val labels = item.options.map { it.second }
     val index = item.options.indexOfFirst { it.first == value }.coerceAtLeast(0)
-    // 下拉组件没有尾部插槽，ⓘ 只能挨在它右边（当前值与箭头之后）
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // 下拉组件的标题没有后插槽，ⓘ 由 WithTitleInfo 叠在标题后面
+    WithTitleInfo(item.title, item.detail) {
         WindowDropdownPreference(
             items = labels,
             selectedIndex = index,
             title = item.title,
             summary = item.summary,
-            modifier = Modifier.weight(1f),
             enabled = enabled,
             onSelectedIndexChange = { i -> item.options.getOrNull(i)?.let { onValueChange(it.first) } },
         )
-        item.detail?.let { Box(Modifier.padding(end = 8.dp)) { InfoButton(item.title, it) } }
     }
 }
 
@@ -1380,15 +1378,16 @@ internal fun ToggleLine(
     detail: String? = null,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    SwitchPreference(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        title = title,
-        summary = summary,
-        // ⓘ 放在开关左边：点它只看说明，不会顺带拨动开关
-        endActions = { detail?.let { InfoButton(title, it) } },
-        enabled = enabled,
-    )
+    // ⓘ 叠在标题后面（点它只看说明，不会顺带拨动开关）
+    WithTitleInfo(title, detail) {
+        SwitchPreference(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            title = title,
+            summary = summary,
+            enabled = enabled,
+        )
+    }
 }
 
 /** 自己画标题的行（数值、文本框）：标题后面紧跟 ⓘ */

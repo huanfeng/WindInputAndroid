@@ -501,63 +501,51 @@ private fun Panel(
 // ── 已装方案：删除 / 恢复自带版本 ─────────────────────────────────
 
 /**
- * 用户层有同名文件的已装方案：用户导入的可「删除」，覆盖了自带方案的可「恢复自带版本」。
- * 纯自带方案不出现在这里，也就没有任何删除入口。
+ * 方案设置页最下方的「删除方案」：用户导入的方案可删（二次确认）；覆盖了自带方案的可「恢复
+ * 自带版本」；纯自带方案不出现，也就没有任何删除入口。成功后调 [onDone]（页面退回方案列表）。
  */
 @Composable
-internal fun UserSchemasCard(installed: List<InstalledSchemaInfo>, onChanged: () -> Unit) {
-    val mine = installed.filter { it.user }
-    if (mine.isEmpty()) return
+internal fun SchemeRemovalCard(info: InstalledSchemaInfo, onDone: () -> Unit) {
+    if (!info.user) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var target by remember { mutableStateOf<InstalledSchemaInfo?>(null) }
-    SectionTitle("导入的方案")
+    var asking by remember { mutableStateOf(false) }
+    val restore = info.builtin
+    val label = info.name.ifEmpty { info.id }
     Card(Modifier.fillMaxWidth()) {
-        for (s in mine) {
-            NavRow(
-                title = s.name.ifEmpty { s.id },
-                summary = when {
-                    SchemeBusy.busy -> "正在处理其它方案操作，请稍候"
-                    s.builtin -> "覆盖了自带方案 · 点此恢复自带版本"
-                    else -> "用户导入 · 点此删除"
-                },
-            ) { if (!SchemeBusy.busy) target = s }
-        }
+        NavRow(
+            title = if (restore) "恢复自带版本" else "删除方案",
+            summary = when {
+                SchemeBusy.busy -> "正在处理其它方案操作，请稍候"
+                restore -> "你导入的文件覆盖了自带方案，点此回到自带版本"
+                else -> "删除「$label」及它的词库文件"
+            },
+        ) { if (!SchemeBusy.busy) asking = true }
     }
-    val t = target ?: return
-    val restore = t.builtin
-    val label = t.name.ifEmpty { t.id }
-    Panel(
+    if (!asking) return
+    ConfirmDialog(
         title = if (restore) "恢复自带版本" else "删除方案",
-        onDismiss = { target = null },
-        buttons = {
-            TextButton(text = "取消", onClick = { target = null })
-            TextButton(
-                text = if (restore) "恢复" else "删除",
-                onClick = {
-                    target = null
-                    if (!SchemeBusy.tryAcquire()) {
-                        Toast.makeText(context, SchemeBusy.MESSAGE, Toast.LENGTH_SHORT).show()
-                        return@TextButton
-                    }
-                    scope.launch {
-                        val message = try {
-                            withContext(Dispatchers.IO) { deleteScheme(context, t.id, restore) }
-                        } finally {
-                            SchemeBusy.release()
-                        }
-                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                        onChanged()
-                    }
-                },
-            )
+        text = if (restore) "将删除你导入的「$label」覆盖文件，回到应用自带的版本。"
+        else "将删除「$label」及它的词库文件，不能撤销。其它方案还在用的文件会保留。",
+        confirmText = if (restore) "恢复" else "删除",
+        onDismiss = { asking = false },
+        onConfirm = {
+            asking = false
+            if (!SchemeBusy.tryAcquire()) {
+                Toast.makeText(context, SchemeBusy.MESSAGE, Toast.LENGTH_SHORT).show()
+                return@ConfirmDialog
+            }
+            scope.launch {
+                val message = try {
+                    withContext(Dispatchers.IO) { deleteScheme(context, info.id, restore) }
+                } finally {
+                    SchemeBusy.release()
+                }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                onDone()
+            }
         },
-    ) {
-        Text(
-            if (restore) "将删除你导入的「$label」覆盖文件，回到应用自带的版本。"
-            else "将删除「$label」及它的词库文件。其它方案还在用的文件会保留。",
-        )
-    }
+    )
 }
 
 /** 删除用户层方案；返回给用户看的结果文案（后台线程调用） */

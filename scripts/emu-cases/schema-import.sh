@@ -31,14 +31,25 @@ si_view() {   # 用文件关联打开 files/e2e-schema/<名字>
     sleep 2
 }
 si_user_file_exists() { adb_ shell ls "$SI_USER_SCHEMAS/$1" 2>/dev/null | grep -q "$1" && echo yes || echo no; }
-si_tap_last() {   # 点最后一个文字为 $1 的节点：方案名在上方方案列表与下方「导入的方案」卡里各出现一次，要点卡里那个
-    local node
-    node="$(dump_xml | sed 's/<node/\n<node/g' | grep -F " text=\"$1\"" | tail -1)"
-    [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]] || die "找不到文字为「$1」的节点"
-    adb_q shell input tap $(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) $(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
-    sleep 0.5
+si_open_scheme_bottom() {   # 方案显示名：设置 → 方案 → 点它的齿轮进方案设置页，翻到底露出「删除方案 / 恢复自带版本」
+    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity"
+    sleep 2
+    tap_text "方案"
+    sleep 1
+    local node try
+    for ((try = 0; try < 6; try++)); do
+        node="$(dump_xml | sed 's/<node/\n<node/g' | grep -F "content-desc=\"「$1」的设置\"" | head -1)"
+        if [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]]; then
+            adb_q shell input tap $(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) $(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
+            sleep 1.5
+            adb_q shell input swipe $(( GEO_W / 2 )) 1900 $(( GEO_W / 2 )) 500 300; sleep 0.8
+            return 0
+        fi
+        sleep 0.7
+    done
+    die "找不到「$1」的设置入口"
 }
-si_open_enabled_schemas() {   # 设置 → 方案（方案列表：开关 | 齿轮，下方是用户导入的方案），翻到底露出「导入的方案」卡
+si_open_enabled_schemas() {   # 设置 → 方案（方案列表：开关 | 齿轮；删除 / 恢复在各方案的设置页最下方）
     adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity"
     sleep 2
     tap_text "方案"
@@ -94,15 +105,23 @@ PY
 
     si_open_enabled_schemas
     check "已装方案列表出现 98 五笔" "yes" "$(si_has_text 五笔98)"
-    check "用户导入的方案可删除" "yes" "$(si_has_text '用户导入 · 点此删除')"
-    check "只有导入的两个方案有删除入口，自带方案没有" "2" "$(dump_xml | grep -o '点此删除\|点此恢复自带版本' | wc -l | tr -d ' ')"
+    si_open_scheme_bottom "五笔拼音"
+    check "自带方案的设置页没有删除入口" "no" "$(si_has_text 删除方案)"
+    adb_q shell input keyevent BACK; sleep 1
+    adb_q shell input keyevent BACK; sleep 1
+    si_open_scheme_bottom "五笔98"
+    check "用户导入的方案在设置页最下方有删除入口" "yes" "$(si_has_text 删除方案)"
+    adb_q shell input keyevent BACK; sleep 1
+    adb_q shell input keyevent BACK; sleep 1
     # 五笔98 被「五笔98拼音」当主方案引用：先删被依赖的会因共享而保留，所以先删混输方案，再删它
-    si_tap_last "五笔98拼音"
-    check "删除前二次确认" "yes" "$(si_has_text 删除方案)"
+    si_open_scheme_bottom "五笔98拼音"
+    tap_text "删除方案"
+    check "删除前二次确认" "yes" "$(si_has_text 不能撤销)"
     tap_text "删除"
     sleep 2
     check "删混输方案后文件已清掉" "no" "$(si_user_file_exists wubi98_pinyin.schema.toml)"
-    si_tap_last "五笔98"
+    si_open_scheme_bottom "五笔98"
+    tap_text "删除方案"
     tap_text "删除"
     sleep 2
     check "删除后列表里没有 98 五笔" "no" "$(si_has_text 五笔98)"
@@ -154,12 +173,16 @@ sleep 1
 
 si_open_enabled_schemas
 check "覆盖后列表显示新名字（引擎缓存已失效）" "yes" "$(si_has_text 覆盖版五笔拼音)"
-check "覆盖了自带的显示「恢复自带版本」" "yes" "$(si_has_text '覆盖了自带方案 · 点此恢复自带版本')"
-tap_text "覆盖了自带方案 · 点此恢复自带版本"
-check "恢复前二次确认" "yes" "$(si_has_text 恢复自带版本)"
+adb_q shell input keyevent BACK; sleep 1
+adb_q shell input keyevent BACK; sleep 1
+si_open_scheme_bottom "覆盖版五笔拼音"
+check "覆盖了自带的设置页显示「恢复自带版本」" "yes" "$(si_has_text 恢复自带版本)"
+tap_text "恢复自带版本"
+check "恢复前二次确认" "yes" "$(si_has_text 回到应用自带的版本)"
 tap_text "恢复"
 sleep 2
-check "恢复后不再显示覆盖项" "no" "$(si_has_text '覆盖了自带方案 · 点此恢复自带版本')"
+check "恢复后用户层不再有覆盖文件" "no" "$(si_user_file_exists wubi86_pinyin.schema.toml)"
+si_open_enabled_schemas
 check "恢复后用户层覆盖文件已删" "no" "$(si_user_file_exists wubi86_pinyin.schema.toml)"
 check "恢复后列表回到自带名字" "yes" "$(si_has_text 五笔拼音)"
 check "恢复后新名字消失" "no" "$(si_has_text 覆盖版五笔拼音)"
@@ -192,17 +215,20 @@ tap_text "导入"
 check "用户混输导入完成" "yes" "$(si_has_text 导入完成)"
 tap_text "完成"
 sleep 1
-si_open_enabled_schemas
-si_tap_last "我的混输"
+si_open_scheme_bottom "我的混输"
+tap_text "删除方案"
 tap_text "删除"
 sleep 2
+si_open_enabled_schemas
 check "删用户混输后混输已清掉" "no" "$(si_user_file_exists mymix.schema.toml)"
 check "删用户混输后 pinyin 覆盖仍在" "yes" "$(si_user_file_exists pinyin.schema.toml)"
 check "删用户混输后遮住自带词库的副本仍在" "yes" "$(si_user_file_exists pinyin/rime_frost.dict.yaml)"
 check "删用户混输后列表仍显示新全拼" "yes" "$(si_has_text 新全拼)"
-tap_text "覆盖了自带方案 · 点此恢复自带版本"
+si_open_scheme_bottom "新全拼"
+tap_text "恢复自带版本"
 tap_text "恢复"
 sleep 3
+si_open_enabled_schemas
 # 自带混输 wubi86_pinyin 引用 pinyin：此前共享保护会让恢复什么都删不掉
 check "恢复后列表回到自带名字「全拼」" "yes" "$(si_has_text 全拼)"
 check "恢复后新名字消失" "no" "$(si_has_text 新全拼)"

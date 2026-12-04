@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -28,7 +30,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -135,6 +139,31 @@ internal fun InfoButton(title: String, detail: String) {
         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
     )
     if (open) InfoDialog(title, detail) { open = false }
+}
+
+/**
+ * 给 miuix 的开关行 / 下拉行补上「标题后面的 ⓘ」：这两个组件的标题只能是字符串、没有标题后插槽，
+ * 只能把 ⓘ 叠在行上，位置按标题文字的实测宽度算（标题样式与 miuix 的 BasicComponent 一致：
+ * headline1 + Medium，行内边距 16dp）。这样开关、下拉、数值、文本几类行的 ⓘ 都紧跟在标题后面。
+ * [detail] 为空时原样画 [content]。
+ */
+@Composable
+internal fun WithTitleInfo(title: String, detail: String?, content: @Composable () -> Unit) {
+    if (detail == null) {
+        content()
+        return
+    }
+    val measurer = rememberTextMeasurer()
+    val style = MiuixTheme.textStyles.headline1.copy(fontWeight = FontWeight.Medium)
+    val size = remember(title, style) { measurer.measure(title, style).size }
+    val density = LocalDensity.current
+    Box {
+        content()
+        val x = with(density) { 16.dp + size.width.toDp() }
+        // 图标点按区 36dp，纵向对齐第一行标题的中线
+        val y = with(density) { 16.dp + (size.height / 2).toDp() - 18.dp }
+        Box(Modifier.offset(x = x, y = y)) { InfoButton(title, detail) }
+    }
 }
 
 /** 只读说明框：一个「知道了」 */

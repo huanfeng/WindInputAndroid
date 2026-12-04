@@ -182,6 +182,7 @@ internal fun SchemeSettingsScreen(
     onOpenGroup: (String) -> Unit,
     onOpenScheme: (id: String, name: String) -> Unit,
     onLoaded: (String) -> Unit,
+    onRemoved: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -265,7 +266,7 @@ internal fun SchemeSettingsScreen(
     // 组不在（直达链接指向的组，此方案没有，如关了九宫格能力的方案）：显示方案首页，不留空白页
     val g = group?.let { name -> groups.firstOrNull { it.name == name } }
     if (g == null) {
-        SchemeFirstScreen(d, type, groups, manifest, onOpenGroup)
+        SchemeFirstScreen(d, type, groups, manifest, onOpenGroup, onRemoved)
     } else {
         SchemeGroupScreen(d, schemeId, g, onOpenScheme, ::writeProp)
     }
@@ -316,6 +317,7 @@ private fun SchemeFirstScreen(
     groups: List<SchemeGroup>,
     manifest: SettingsManifestData,
     onOpenGroup: (String) -> Unit,
+    onRemoved: () -> Unit,
 ) {
     val context = LocalContext.current
     @Suppress("UNUSED_EXPRESSION") d.form.version
@@ -342,6 +344,8 @@ private fun SchemeFirstScreen(
             ) { copying = true }
         }
     }
+    // 删除放最底下：只对用户导入的方案出现，自带方案没有
+    d.installed?.let { SchemeRemovalCard(it, onRemoved) }
     if (copying) {
         SchemeCopyDialog(
             sourceName = d.props.name.ifEmpty { d.props.id },
