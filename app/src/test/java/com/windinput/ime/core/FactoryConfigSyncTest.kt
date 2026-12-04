@@ -34,6 +34,8 @@ class FactoryConfigSyncTest {
             "keys.page_keys",
             // 触屏没有翻页键，智能档直接把被滤的生僻字追加在末尾；电脑端出厂 false
             "input.scope_relax.always_append",
+            // 手机候选位少，临时英文的大小写变形候选出厂关（电脑端 true）
+            "input.temp_english.case_variants",
         )
 
         val ANDROID = File("src/main/assets/data/config.toml")

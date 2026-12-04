@@ -7,7 +7,7 @@
 # ── 安卓副本 ────────────────────────────────────────────────────────────────
 # 本文件是主仓 WindInput/data/config.toml 的副本，只有标了「安卓有意不同」的几处值不一样
 # （schema.active、debug.log_level、input.auto_pair.*、input.buffer_symbol_chars、
-# keys.page_keys）。同步方法：拷贝主仓文件，再把这几处
+# keys.page_keys、input.temp_english.case_variants）。同步方法：拷贝主仓文件，再把这几处
 # 改回来。守门测试 FactoryConfigSyncTest 比对两份的键集合与取值，主仓改了就会失败。
 #
 # ── 本文件的契约 ────────────────────────────────────────────────────────────
@@ -670,6 +670,9 @@ filter_mode = "smart"
 # 这一刀」，两者要能任意组合（常用字档 + 整词放行正是最常见的那一格）。
 # ⚠️ keep 档下，词里含用户亲手标成生僻的字也照样放行；单字被标成生僻仍照滤，两者不相干。
 rare_phrase = "keep"
+# 光标在编码中间时，候选只按光标前的内容查询，选中后余码保留。
+# 拼音（含双拼）、混输方案与临时拼音生效；光标在开头或末尾时仍按整串查询。
+caret_scoped_candidates = false
 # commit_newline：上屏文本里的换行**用什么字符表达**。keep(出厂) | cr | lf | crlf
 #   keep  原样透传，用户词条里写什么就上屏什么。
 #   cr    折成单个 CR —— Windows 富文本模型(Word/WPS/RichEdit/TOM)的段落分隔符。
@@ -1048,7 +1051,9 @@ raw_candidate = "always"
 #   且变形项没有词库带来的注释/词频，与词库候选交错时列表参差。
 #   只想要英文词库补全、不需要大小写变换的人可以关掉。
 #   同样作用于快捷输入里的英文（快捷输入缓冲恒小写，只出首字母大写 / 全大写两条）。
-case_variants = true
+# 安卓有意不同：出厂 false（电脑端 true）。手机候选条一屏放不了几条，临英打 D3 会出 D3 / d3 / D3 三条
+# 变形占掉候选位；要用的人在设置 → 方案 → 临时英文里打开。
+case_variants = false
 # case_follow_input：词库候选跟随输入的大小写，语义同 [schema.english] 那份。
 #   ⚠️ 临英由 Shift+字母进入，缓冲首字母恒大写 ⇒ 开着它，临英候选恒为首字母大写形态。
 #   不想要这个观感就把它关掉（词库候选保持词库原文，大小写仍可由变形候选取到）。
@@ -1532,6 +1537,8 @@ grid_index_fill = "rows"
 grid_pageupdown_screen = true
 # 首次按翻页键（或点翻页箭头）展开时，高亮同时下移一行；关闭则只展开、高亮不动。
 grid_expand_advance = true
+# 展开态下逐行的翻页键（如 =）是否一次跳过带序号的行、落到第一行没序号的行；关闭则一次一行。
+grid_page_skip_numbered = false
 # 展开态的分类标签（Tab / Shift+Tab 或鼠标点击切换）：all 全部、single 单字、phrase 词组、
 # rare 生僻、symbol 符号。只决定有哪些，顺序固定按这个次序；少于两个时不显示标签栏。
 grid_categories = ["all", "single", "phrase", "rare"]
