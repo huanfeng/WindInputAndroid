@@ -23,7 +23,7 @@ import java.io.File
 /** 三档恢复（键盘 / 输入两档的键见 [SettingsReset]；方案一档见 [SchemesReset]） */
 private enum class ResetTier(val title: String, val summary: String) {
     KEYBOARD("恢复键盘设置", "键盘高度、振动与按键音、手势、工具栏等键盘侧设置回到出厂值"),
-    ENGINE("恢复输入设置", "输入页、外观、模糊音等全局输入设置回到出厂值；各方案自己的设置不动"),
+    ENGINE("恢复输入设置", "输入页、外观、模糊音等全局输入设置回到出厂值；方案、扩展等共享数据不动"),
     SCHEMES("恢复所有方案设置", "每个方案的设置回到方案默认；启用的方案、扩展词库保留"),
 }
 

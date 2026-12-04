@@ -525,8 +525,10 @@ internal fun SchemeRemovalCard(info: InstalledSchemaInfo, onDone: () -> Unit) {
     if (!asking) return
     ConfirmDialog(
         title = if (restore) "恢复自带版本" else "删除方案",
-        text = if (restore) "将删除你导入的「$label」覆盖文件，回到应用自带的版本。"
-        else "将删除「$label」及它的词库文件，不能撤销。其它方案还在用的文件会保留。",
+        text = (
+            if (restore) "将删除你导入的「$label」覆盖文件，回到应用自带的版本。"
+            else "将删除「$label」及它的词库文件，不能撤销。其它方案还在用的文件会保留。"
+        ) + "\n若开启了方案同步，其它设备上的这个方案也会随同步删除。",
         confirmText = if (restore) "恢复" else "删除",
         onDismiss = { asking = false },
         onConfirm = {

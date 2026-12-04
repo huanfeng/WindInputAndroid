@@ -12,26 +12,27 @@ import java.io.File
  * - 键盘设置：K 侧 `<用户根>/mobile/keyboard.toml` 里的 `ui.android.*`（键盘高度、振动、手势、
  *   工具栏…），下次弹出键盘时 Service 重读。
  * - 输入设置：核心用户层 `<用户根>/config.toml` 里的引擎配置覆盖，
- *   只留 [ENGINE_KEEP]；写完发 ReloadConfig。
+ *   只留 [keepsEngineKey] 判定要留的键；写完发 ReloadConfig。
  */
 object SettingsReset {
 
     /**
-     * 恢复输入设置时留下的引擎键：
+     * 恢复输入设置时留下的引擎键。用户层 config.toml 会随同步带到电脑端，清掉共享的方案数据，
+     * 同步后电脑端的也跟着丢，所以「方案」「扩展」这类数据一律不动，只恢复纯设置：
      * - `version`：用户文件的迁移状态锚点（出厂 config.toml 头部注释），删了会被当成老文件再迁移一遍
-     * - `schema.active` / `schema.available`：当前方案与启用了哪些方案，是「方案」不是「输入设置」
+     * - `schema.*`：当前方案、启用了哪些方案、主方案、各方案的全局基线、混输 / 快捷输入成员等，是「方案」不是「输入设置」
+     * - `extensions.*`：已装扩展及其开关
      */
-    val ENGINE_KEEP = setOf("version", "schema.active", "schema.available")
+    fun keepsEngineKey(key: String): Boolean =
+        key == "version" || key.startsWith("schema.") || key.startsWith("extensions.")
 
     fun isKeyboardKey(key: String): Boolean = key.startsWith("ui.android.")
-
-    fun keepsEngineKey(key: String): Boolean = key in ENGINE_KEEP
 
     /** 恢复键盘设置，返回清掉了几项 */
     fun resetKeyboard(userConfig: UserConfig): Int = userConfig.removeIf(::isKeyboardKey)
 
     /**
-     * 恢复输入设置：引擎用户层只留 [ENGINE_KEEP]，返回清掉了几项。文件解析不了时不动它
+     * 恢复输入设置：引擎用户层只留 [keepsEngineKey] 判定要留的键，返回清掉了几项。文件解析不了时不动它
      * （核心自己会备份坏文件），抛异常给调用方提示。生效要另发 ReloadConfig。
      */
     fun resetEngine(file: File): Int {
