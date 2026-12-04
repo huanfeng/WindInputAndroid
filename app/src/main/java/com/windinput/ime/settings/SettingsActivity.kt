@@ -1218,6 +1218,8 @@ private const val EMOJI_SECTION = "Emoji/OpenCC"
 // ── 关于 ─────────────────────────────────────────────────────────
 
 /** 「检查更新」行的状态：null = 还没点过（此前不联网） */
+private const val UPDATE_BETA_KEY = "ui.android.update_beta"
+
 private sealed interface UpdateState {
     data object Checking : UpdateState
     data class Done(val result: UpdateCheck.Result) : UpdateState
@@ -1230,6 +1232,9 @@ private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var collecting by remember { mutableStateOf(false) }
     var update by remember { mutableStateOf<UpdateState?>(null) }
+    // 接收测试版：默认关；当前装的本来就是测试构建（版本号带 -）时默认开
+    val betaConfig = remember(context) { UserConfig((context.applicationContext as WindInputApp).dataDirs.keyboardConfigFile) }
+    var includeBeta by remember { mutableStateOf(betaConfig.getBoolean(UPDATE_BETA_KEY, '-' in versionName)) }
     Card(modifier = Modifier.fillMaxWidth()) {
         BasicComponent(
             title = "清风输入法",
@@ -1247,7 +1252,7 @@ private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
                 is UpdateState.Done -> when (val r = u.result) {
                     is UpdateCheck.Result.UpToDate -> "已是最新版本（${r.latest}），点击重新检查"
                     is UpdateCheck.Result.Available ->
-                        "发现新版本 ${r.latest.version}" +
+                        "发现新版本 ${r.latest.version}" + (if (r.latest.isBeta) "（测试版）" else "") +
                             (if (r.latest.size > 0) "（${r.latest.size / 1048576} MB）" else "") +
                             "，点击用浏览器下载，下载后点开安装即可覆盖升级"
                     is UpdateCheck.Result.Failed -> "检查失败：${r.reason}，点击重试"
@@ -1263,10 +1268,20 @@ private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
             if (update == UpdateState.Checking) return@NavRow
             update = UpdateState.Checking
             scope.launch {
-                val r = withContext(Dispatchers.IO) { UpdateCheck.check(versionName) }
+                val r = withContext(Dispatchers.IO) { UpdateCheck.check(versionName, includeBeta) }
                 update = UpdateState.Done(r)
             }
         }
+        SwitchPreference(
+            checked = includeBeta,
+            onCheckedChange = {
+                includeBeta = it
+                betaConfig.put(UPDATE_BETA_KEY, it)
+                update = null
+            },
+            title = "接收测试版更新",
+            summary = "检查更新时也看测试版；测试版先于正式版发布，可能不稳定",
+        )
         NavRow("反馈问题", "在 GitHub 上提交问题或建议（浏览器打开）", icon = SettingsIcons.feedback) {
             Diagnostics.openIssues(context)
         }
