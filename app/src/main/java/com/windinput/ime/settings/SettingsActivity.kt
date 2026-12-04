@@ -1251,21 +1251,21 @@ private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
             summary = "版本 $versionName",
             startAction = { WindInputLogo(Modifier.padding(end = 14.dp).size(40.dp)) },
         )
-        NavRow(SUB_PRIVACY, "输入与词库只存在本机；检查更新、启用数据同步后才联网；权限用途、数据删除方式", icon = SettingsIcons.privacy) {
+        NavRow(SUB_PRIVACY, "数据只存本机，联网只有更新与同步", icon = SettingsIcons.privacy) {
             onOpenSub(SUB_PRIVACY)
         }
         NavRow(
             "检查更新",
             when (val u = update) {
-                null -> "点一下才会联网，查询官网上的最新版本"
+                null -> "查询官网上的最新版本"
                 UpdateState.Checking -> "正在检查…"
                 is UpdateState.Done -> when (val r = u.result) {
-                    is UpdateCheck.Result.UpToDate -> "已是最新版本（${r.latest}），点击重新检查"
+                    is UpdateCheck.Result.UpToDate -> "已是最新版本（${r.latest}）"
                     is UpdateCheck.Result.Available ->
                         "发现新版本 ${r.latest.version}" + (if (r.latest.isBeta) "（测试版）" else "") +
                             (if (r.latest.size > 0) "（${r.latest.size / 1048576} MB）" else "") +
-                            "，点击用浏览器下载，下载后点开安装即可覆盖升级"
-                    is UpdateCheck.Result.Failed -> "检查失败：${r.reason}，点击重试"
+                            "，点击下载"
+                    is UpdateCheck.Result.Failed -> "检查失败：${r.reason}"
                 }
             },
             icon = SettingsIcons.website,
@@ -1282,33 +1282,41 @@ private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
                 update = UpdateState.Done(r)
             }
         }
-        SwitchPreference(
-            checked = autoCheck,
-            onCheckedChange = {
-                autoCheck = it
-                updateConfig.put(UpdateAuto.AUTO_KEY, it)
-            },
-            title = "打开设置时自动检查更新",
-            summary = "默认关闭。打开后每次进设置页会联网查一次官网（24 小时内最多一次），发现新版本在首页提示",
-        )
-        WindowDropdownPreference(
-            items = UpdateAuto.CHANNEL_LABELS,
-            selectedIndex = if (channel == UpdateAuto.CHANNEL_BETA) 1 else 0,
-            title = "更新通道",
-            summary = "测试版先于正式版发布，可能不稳定；改回正式版不会降级，等下一个正式版",
-            onSelectedIndexChange = { i ->
-                channel = if (i == 1) UpdateAuto.CHANNEL_BETA else UpdateAuto.CHANNEL_STABLE
-                updateConfig.put(UpdateAuto.CHANNEL_KEY, channel)
-                update = null
-                UpdateAuto.found = null
-            },
-        )
-        NavRow("反馈问题", "在 GitHub 上提交问题或建议（浏览器打开）", icon = SettingsIcons.feedback) {
+        WithTitleInfo(
+            "自动检查更新",
+            "打开设置页时联网查一次官网，24 小时内最多一次，发现新版本在首页提示。默认关闭；没打开时只有点「检查更新」才联网。",
+        ) {
+            SwitchPreference(
+                checked = autoCheck,
+                onCheckedChange = {
+                    autoCheck = it
+                    updateConfig.put(UpdateAuto.AUTO_KEY, it)
+                },
+                title = "自动检查更新",
+            )
+        }
+        WithTitleInfo(
+            "更新通道",
+            "测试版先于正式版发布，可能不稳定。从测试版改回正式版不会降级，要等下一个正式版。",
+        ) {
+            WindowDropdownPreference(
+                items = UpdateAuto.CHANNEL_LABELS,
+                selectedIndex = if (channel == UpdateAuto.CHANNEL_BETA) 1 else 0,
+                title = "更新通道",
+                onSelectedIndexChange = { i ->
+                    channel = if (i == 1) UpdateAuto.CHANNEL_BETA else UpdateAuto.CHANNEL_STABLE
+                    updateConfig.put(UpdateAuto.CHANNEL_KEY, channel)
+                    update = null
+                    UpdateAuto.found = null
+                },
+            )
+        }
+        NavRow("反馈问题", "在 GitHub 提交问题或建议", icon = SettingsIcons.feedback) {
             Diagnostics.openIssues(context)
         }
         NavRow(
             "分享诊断信息",
-            if (collecting) "正在收集…" else "版本、系统、机型、最近的日志与崩溃记录，不含你输入的文字；可附在反馈里",
+            if (collecting) "正在收集…" else "版本、机型与最近的日志，不含输入内容",
             icon = SettingsIcons.diagnostics,
         ) {
             if (collecting) return@NavRow
@@ -1321,7 +1329,7 @@ private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
         }
         NavRow(
             "导出诊断压缩包",
-            if (collecting) "正在收集…" else "比上一项多：更长的日志（含崩溃前那次运行）与系统崩溃缓冲，打成 zip；同样不含你输入的文字",
+            if (collecting) "正在收集…" else "完整日志打成 zip，不含输入内容",
             icon = SettingsIcons.diagnostics,
         ) {
             if (collecting) return@NavRow
@@ -1334,7 +1342,7 @@ private fun AboutSection(versionName: String, onOpenSub: (String) -> Unit) {
         }
         NavRow(
             if (showLicenses) "开源许可 ▴" else "开源许可 ▾",
-            "随包分发的词库数据与程序库的来源和许可证",
+            "词库与程序库的来源和许可证",
             icon = SettingsIcons.licenses,
         ) { showLicenses = !showLicenses }
     }
