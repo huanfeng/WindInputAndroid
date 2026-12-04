@@ -1840,7 +1840,7 @@ advanced = true
 # schema.mix_modes 里的结构化项，手机端不列；触发键在手机上只有「; 进不进」这一个开关。
 # 候选来源（mix_modes 的 members）与「历史条数上限」由代码画在「快捷候选来源」详情页（QuickSourcesSection），不在清单里
 [[item]]
-page = "input"
+page = "schema"
 section = "临时拼音"
 key = "input.temp_pinyin.enabled"
 source = "engine"
@@ -1850,7 +1850,7 @@ summary = "码表方案里临时打一个拼音字"
 detail = "如五笔里拆不出的字，打完回到原方案。也可点工具栏的「拼」进入。"
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时拼音"
 key = "input.temp_pinyin.trigger_keys"
 source = "engine"
@@ -1870,7 +1870,7 @@ options = [
 
 # 临时英文：中文方案里临时打一个英文词。手机上用 ⇧ 再点字母进入；触发键只对实体键盘有意义，收在「显示实体键盘设置」后面
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.enabled"
 source = "engine"
@@ -1880,7 +1880,7 @@ summary = "中文里临时打一个英文词"
 detail = "点 ⇧ 再点字母进入，打完回到中文。"
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.shift_behavior"
 source = "engine"
@@ -1894,7 +1894,7 @@ options = [
 ]
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.show_candidates"
 source = "engine"
@@ -1905,7 +1905,7 @@ detail = "关闭则只留所打原文一条。"
 enabled_when = "input.temp_english.enabled"
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.raw_candidate"
 source = "engine"
@@ -1921,7 +1921,7 @@ options = [
 ]
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.commit_space"
 source = "engine"
@@ -1932,7 +1932,7 @@ detail = "回车上屏不补。与英文方案的同名项各自独立；中文�
 enabled_when = "input.temp_english.enabled"
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.case_variants"
 source = "engine"
@@ -1944,7 +1944,7 @@ enabled_when = "input.temp_english.enabled"
 advanced = true
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.case_follow_input"
 source = "engine"
@@ -1956,7 +1956,7 @@ enabled_when = "input.temp_english.enabled"
 advanced = true
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.phrase_seg"
 source = "engine"
@@ -1968,7 +1968,7 @@ enabled_when = "input.temp_english.enabled"
 advanced = true
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.allow_symbols"
 source = "engine"
@@ -1980,7 +1980,7 @@ enabled_when = "input.temp_english.enabled"
 advanced = true
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.symbol_chars"
 source = "engine"
@@ -1992,7 +1992,7 @@ enabled_when = "input.temp_english.allow_symbols"
 advanced = true
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.shift_when_composing"
 source = "engine"
@@ -2008,7 +2008,7 @@ options = [
 ]
 
 [[item]]
-page = "input"
+page = "schema"
 section = "临时英文"
 key = "input.temp_english.trigger_keys"
 source = "engine"

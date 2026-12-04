@@ -47,7 +47,7 @@ class SettingsManifestTest {
     @Test
     fun sectionsKeepFirstAppearanceOrder() {
         assertEquals(
-            listOf("模糊音"),
+            listOf("模糊音", "临时拼音", "临时英文"),
             bundled.sectionsOf("schema").map { it.first },
         )
     }
@@ -292,9 +292,13 @@ class SettingsManifestTest {
     }
 
     @Test
-    fun schemaPageKeepsOnlyFuzzy() {
+    fun schemaPageKeepsOnlyFuzzyAndTempModes() {
+        // 与电脑版一致：全局的模糊音、临时拼音、临时英文在方案页（其余输入项在输入页）
         val keys = bundled.itemsOf("schema").map { it.key }
-        assertTrue("方案页只剩模糊音：$keys", keys.all { it.startsWith("input.fuzzy.") })
+        assertTrue(
+            "方案页只放模糊音与临时拼音 / 临时英文：$keys",
+            keys.all { it.startsWith("input.fuzzy.") || it.startsWith("input.temp_pinyin.") || it.startsWith("input.temp_english.") },
+        )
     }
 
     // ── 文案：短说明常驻一行，长的放进 ⓘ（docs/mobile-ux-reference.md「设置说明」）──────────

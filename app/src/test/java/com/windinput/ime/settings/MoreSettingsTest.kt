@@ -21,7 +21,7 @@ class MoreSettingsTest {
 
     @Test
     fun summaryListsFirstTitles() {
-        val items = bundled.itemsOf("input").filter { it.section == "临时英文" && it.advanced }
+        val items = bundled.itemsOf("schema").filter { it.section == "临时英文" && it.advanced }
         val s = moreSummary(items)
         assertTrue(s, s.startsWith(items.first().title))
         assertTrue(s, s.endsWith("等 ${items.size} 项"))
