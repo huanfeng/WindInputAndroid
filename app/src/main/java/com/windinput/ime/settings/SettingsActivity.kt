@@ -237,22 +237,29 @@ enum class ImeSetup {
  * 「启用的方案」里某个方案的设置页，值是方案 id）。最多三层，用三个字符串存住即可（转屏、
  * 进程回收后 rememberSaveable 能恢复），不必上导航库。
  */
-private data class Route(val page: String? = null, val sub: String? = null, val detail: String? = null) {
+private data class Route(
+    val page: String? = null,
+    val sub: String? = null,
+    val detail: String? = null,
+    /** 从某个二级页（如方案页的「高级」）进入的 [sub]：多算一层，返回回到它而不是一级页 */
+    val via: String? = null,
+) {
     val depth: Int get() = when {
         page == null -> 0
         sub == null -> 1
-        detail == null -> 2
-        else -> 3
+        detail == null -> 2 + (if (via != null) 1 else 0)
+        else -> 3 + (if (via != null) 1 else 0)
     }
 
     fun up(): Route = when {
         detail != null -> copy(detail = null)
+        sub != null && via != null -> Route(page, sub = via)
         sub != null -> copy(sub = null)
         else -> Route()
     }
 
     /** 存页面状态用的键（SaveableStateHolder 要求可放进 Bundle） */
-    val key: String get() = "$page/$sub/$detail"
+    val key: String get() = "$page/$sub/$detail/$via"
 }
 
 /** 词库页的二级页（不来自清单，代码画）；名字即路由，DictSection 的入口用同一份 */
@@ -350,6 +357,7 @@ private fun SettingsApp(
     var routePage by rememberSaveable { mutableStateOf(initialRoute.page) }
     var routeSub by rememberSaveable { mutableStateOf(initialRoute.sub) }
     var routeDetail by rememberSaveable { mutableStateOf(initialRoute.detail) }
+    var routeVia by rememberSaveable { mutableStateOf(initialRoute.via) }
     // 同步页子页的草稿不跨重建：直达或恢复到子页时回到同步页主页面（只在首次组合时看一次）
     remember {
         if (routePage == PAGE_SYNC) {
@@ -357,7 +365,7 @@ private fun SettingsApp(
             routeDetail = null
         }
     }
-    val route = Route(routePage, routeSub, routeDetail)
+    val route = Route(routePage, routeSub, routeDetail, routeVia)
     // 详情页标题（方案名）：进页前由入口填上，页内读到核心的方案名后再校正；转屏丢了就先显示 id
     val detailTitles = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     // 每一层的可保存状态（滚动位置、标题栏收起、搜索词…）按路由存住：进下一级再返回，
@@ -367,7 +375,7 @@ private fun SettingsApp(
     // 同步页的界面状态跨它的主页面与各子页，挂在这一层（进同步页时建、离开时丢）
     lateinit var syncHolder: SyncHolder
     fun go(r: Route) {
-        val old = Route(routePage, routeSub, routeDetail)
+        val old = Route(routePage, routeSub, routeDetail, routeVia)
         // 退出的各层不再留状态：下次进来从顶上开始，只有「还在栈里」的上级保持原位
         var popped = old
         while (popped.depth > r.depth) {
@@ -377,6 +385,7 @@ private fun SettingsApp(
         routePage = r.page
         routeSub = r.sub
         routeDetail = r.detail
+        routeVia = r.via
         syncHolder.onRoute(old.page, SyncFlow.current(old.sub, old.detail), r.page, SyncFlow.current(r.sub, r.detail))
     }
     syncHolder = remember {
@@ -496,7 +505,9 @@ private fun SettingsApp(
             val schemeId = schemeIdOf(r.sub)
             fun openScheme(id: String, name: String) {
                 detailTitles[schemeSub(id)] = name
-                go(Route(SettingsActivity.PAGE_SCHEMA, schemeSub(id)))
+                // 从「高级」页进的方案设置页多算一层：动画方向向前，返回回到「高级」
+                val via = if (r.sub == SUB_SCHEME_ADVANCED) SUB_SCHEME_ADVANCED else r.via
+                go(Route(SettingsActivity.PAGE_SCHEMA, schemeSub(id), via = via))
             }
             when {
                 page == null -> HomeScreen(setup, manifest, values, schemaState, versionName, actions) { go(Route(it)) }
