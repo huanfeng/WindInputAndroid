@@ -1,6 +1,17 @@
 package com.windinput.ime.settings
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -89,6 +100,7 @@ internal fun <T> DragReorderColumn(
     var dragId by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
     val heights = remember { mutableStateMapOf<String, Int>() }
+    val lastY = remember { HashMap<String, Float>() }
     LaunchedEffect(items) { if (dragId == null) order = items.map(id) }
 
     val byId = items.associateBy(id)
@@ -98,7 +110,22 @@ internal fun <T> DragReorderColumn(
             val k = id(item)
             key(k) {
                 val dragging = dragId == k
-                var mod: Modifier = Modifier.onSizeChanged { heights[k] = it.height }
+                // 换位动画：别的行被挤开时，从旧位置滑到新位置；松手的那一行从落点滑进槽位
+                val slide = remember { Animatable(0f) }
+                val scope = rememberCoroutineScope()
+                var mod: Modifier = Modifier
+                    .onSizeChanged { heights[k] = it.height }
+                    .onGloballyPositioned { c ->
+                        val y = c.positionInParent().y
+                        val last = lastY[k]
+                        lastY[k] = y
+                        if (last != null && dragId != k && abs(last - y) > 1f) {
+                            scope.launch {
+                                slide.snapTo(slide.value + last - y)
+                                slide.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+                            }
+                        }
+                    }
                 if (canDrag(item)) {
                     mod = mod.pointerInput(k) {
                         detectDragGesturesAfterLongPress(
@@ -122,8 +149,13 @@ internal fun <T> DragReorderColumn(
                                 }
                             },
                             onDragEnd = {
+                                val drop = offset
                                 dragId = null
                                 offset = 0f
+                                scope.launch {
+                                    slide.snapTo(drop)
+                                    slide.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+                                }
                                 val map = latest.value.associateBy(id)
                                 commit.value(order.mapNotNull(map::get))
                             },
@@ -135,15 +167,31 @@ internal fun <T> DragReorderColumn(
                         )
                     }
                 }
+                mod = mod.graphicsLayer { translationY = slide.value + if (dragging) offset else 0f }
                 if (dragging) {
                     mod = mod
                         .zIndex(1f)
-                        .graphicsLayer { translationY = offset }
                         .shadow(8.dp, RoundedCornerShape(16.dp))
                         .background(MiuixTheme.colorScheme.surfaceContainer)
+                } else if (slide.isRunning) {
+                    mod = mod.zIndex(0.5f)
                 }
                 row(item, mod)
             }
+        }
+    }
+}
+
+/** 拖动条：三道横线，放在可拖动行的最前面，提示这一行能长按拖动 */
+@Composable
+internal fun DragHandle(enabled: Boolean) {
+    val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    Canvas(Modifier.padding(end = 14.dp).size(width = 18.dp, height = 14.dp)) {
+        if (!enabled) return@Canvas
+        val stroke = 2.dp.toPx()
+        for (i in 0..2) {
+            val y = stroke / 2 + i * (size.height - stroke) / 2
+            drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke, cap = StrokeCap.Round)
         }
     }
 }

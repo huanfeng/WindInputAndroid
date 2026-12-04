@@ -1040,7 +1040,7 @@ private fun SchemaSection(state: SchemaState?, onOpenScheme: (id: String, name: 
                 }
             },
         ) { s, modifier ->
-            InstalledSchemaRow(s, activeId, modifier, onOpenScheme) { reload(); scope.launch { st.refresh() } }
+            InstalledSchemaRow(s, activeId, modifier, onOpenScheme, sortable = true) { reload(); scope.launch { st.refresh() } }
         }
     }
 }
@@ -1066,12 +1066,14 @@ private fun InstalledSchemaRow(
     activeId: String?,
     modifier: Modifier,
     onOpenScheme: (id: String, name: String) -> Unit,
+    sortable: Boolean = false,
     onChanged: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val label = s.name.ifEmpty { s.id }
     SchemaListRow(
+        draggable = if (sortable) s.enabled else null,
         title = label,
         summary = schemaRowSummary(s, activeId),
         enabled = s.enabled,
@@ -1169,9 +1171,12 @@ private fun SchemaListRow(
     onEnabledChange: (Boolean) -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    /** null = 不排序（没有拖动条）；true / false = 有拖动条位置，false 时留空对齐 */
+    draggable: Boolean? = null,
 ) {
     BasicComponent(
         modifier = modifier,
+        startAction = draggable?.let { { DragHandle(it) } },
         title = title,
         summary = summary,
         onClick = onOpen,
