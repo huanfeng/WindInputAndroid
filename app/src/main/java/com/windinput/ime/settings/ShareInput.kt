@@ -2,7 +2,7 @@ package com.windinput.ime.settings
 
 /**
  * 「发送到」分享入口的纯判定（不碰 Android，JVM 单测直接测）：分享来的是文本还是图片、文本能不能发、
- * 图片要不要转 PNG、解码时缩多少。上限与核心一致：文本 16 KB（UTF-8 字节），图片随设置的 `image_max_mb`。
+ * 图片原样发还是转 PNG、解码时缩多少。上限与核心一致：文本 16 KB（UTF-8 字节），图片随设置的 `image_max_mb`。
  */
 object ShareInput {
 
@@ -64,8 +64,8 @@ object ShareInput {
         data class Reject(val reason: ShareInput.Reject) : Plan()
     }
 
-    /** 逐张图片的处理决定 */
-    enum class ImageStep { PASS_PNG, CONVERT, TOO_LARGE }
+    /** 逐张图片的处理决定：PASS 原样发，CONVERT 解码转 PNG */
+    enum class ImageStep { PASS, CONVERT, TOO_LARGE }
 
     fun kindOf(mime: String?): Kind {
         val m = mime?.substringBefore(';')?.trim()?.lowercase() ?: return Kind.OTHER
@@ -99,18 +99,26 @@ object ShareInput {
         return Plan.Text(text)
     }
 
-    fun isPng(head: ByteArray): Boolean {
-        val sig = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
-        return head.size >= sig.size && sig.indices.all { head[it] == sig[it] }
+    /** 按魔数认对端能直接收的格式（与核心 `sniff_image_mime` 一致）：PNG / JPEG / GIF / WebP / BMP，其余 null */
+    fun sniffImageMime(head: ByteArray): String? {
+        fun at(i: Int, vararg b: Int) = head.size >= i + b.size && b.indices.all { head[i + it] == b[it].toByte() }
+        return when {
+            at(0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> "image/png"
+            at(0, 0xFF, 0xD8, 0xFF) -> "image/jpeg"
+            at(0, 0x47, 0x49, 0x46, 0x38, 0x37, 0x61) || at(0, 0x47, 0x49, 0x46, 0x38, 0x39, 0x61) -> "image/gif"
+            at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50) -> "image/webp"
+            at(0, 0x42, 0x4D) -> "image/bmp"
+            else -> null
+        }
     }
 
     /**
-     * 读到图片字节后：PNG 原样发（超限拒绝），其余解码转 PNG。`size` 未知传 -1。
-     * 非 PNG 源文件本身已超限时，转出来的 PNG 只会更大，同样拒绝。
+     * 读到图片字节后：认得的格式（[sniffImageMime]）原样发，其余（HEIC 等）解码转 PNG；超限拒绝。`size` 未知传 -1。
+     * 要转码的源文件本身已超限时，转出来的 PNG 只会更大，同样拒绝。
      */
-    fun imageStep(isPng: Boolean, size: Long, maxBytes: Long): ImageStep = when {
+    fun imageStep(mime: String?, size: Long, maxBytes: Long): ImageStep = when {
         size > maxBytes -> ImageStep.TOO_LARGE
-        isPng -> ImageStep.PASS_PNG
+        mime != null -> ImageStep.PASS
         else -> ImageStep.CONVERT
     }
 
@@ -127,8 +135,8 @@ object ShareInput {
         else -> Retry.WAIT
     }
 
-    /** PNG 能否原样直通：像素数在解码预算内（超了走转码缩小，对端才解得动） */
-    fun pngPassThrough(w: Int, h: Int): Boolean =
+    /** 能否原样直通：像素数在解码预算内（超了走转码缩小，对端才解得动） */
+    fun passThrough(w: Int, h: Int): Boolean =
         w > 0 && h > 0 && w.toLong() * h <= MAX_DECODE_PIXELS
 
     /** 取分享内容（文字与流）：任何一步抛异常（坏包裹、类型不符）都当没有可分享内容 */

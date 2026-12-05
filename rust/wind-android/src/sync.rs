@@ -39,7 +39,7 @@ pub struct SharePeer {
     pub online: bool,
 }
 
-/// 「发送到」的内容；图片须是 PNG。
+/// 「发送到」的内容；图片为 PNG / JPEG / WebP / GIF / BMP 原文件。
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum ShareContent {
     Text { text: String },
@@ -97,6 +97,22 @@ pub trait ClipListener: Send + Sync {
     fn write_image(&self, png: Vec<u8>) -> bool;
     /// 一句给用户的提示（图片只在局域网同步、超过上限、取图失败等），不含内容。
     fn on_notice(&self, text: String);
+    /// 互传收妥。文件类已落在构造时给的接收目录里的 `path`（应用私有），由宿主转存到下载目录并提示；
+    /// `to_clipboard` 为短文本，已经 `write_clipboard` 写进剪贴板，`path` 为空。
+    /// `kind`：0 文件、1 图片、2 文本。不含内容。
+    #[allow(clippy::too_many_arguments)]
+    fn on_transfer_done(
+        &self,
+        id: String,
+        from_name: String,
+        name: String,
+        size: u64,
+        kind: u8,
+        path: String,
+        to_clipboard: bool,
+    );
+    /// 互传没收成；`reason` 可直接展示。
+    fn on_transfer_failed(&self, from_name: String, reason: String);
 }
 
 /// 把 [`ClipListener`]（UniFFI 外部实现）接到门面的 [`ClipSink`] 上，理由同 `ListenerSink`。
@@ -137,6 +153,31 @@ impl ClipSink for ListenerClipSink {
     fn notice(&self, text: &str) {
         self.0.on_notice(text.into());
     }
+
+    fn transfer_done(
+        &self,
+        id: &str,
+        from_name: &str,
+        name: &str,
+        size: u64,
+        kind: u8,
+        path: &str,
+        to_clipboard: bool,
+    ) {
+        self.0.on_transfer_done(
+            id.into(),
+            from_name.into(),
+            name.into(),
+            size,
+            kind,
+            path.into(),
+            to_clipboard,
+        );
+    }
+
+    fn transfer_failed(&self, from_name: &str, reason: &str) {
+        self.0.on_transfer_failed(from_name.into(), reason.into());
+    }
 }
 
 /// 数据同步句柄，与 [`WindCore`] 同生命周期。
@@ -151,6 +192,7 @@ impl MobileSyncHandle {
     /// - `state_dir`：本地状态目录（与构造核心的 `local_root` 同一个）
     /// - `device_name`：系统里的设备名（取不到传空串）；`device_model`：厂商与型号。
     ///   设置里没填名称时作默认显示名，并派生新设备的设备号
+    /// - `receive_dir`：互传文件先落的目录（应用私有，如 `filesDir/transfer`）
     #[uniffi::constructor]
     pub fn new(
         core: Arc<WindCore>,
@@ -158,6 +200,7 @@ impl MobileSyncHandle {
         state_dir: String,
         device_name: String,
         device_model: String,
+        receive_dir: String,
     ) -> Arc<Self> {
         Arc::new(Self {
             inner: MobileSync::new(
@@ -168,6 +211,7 @@ impl MobileSyncHandle {
                     name: device_name,
                     model: device_model,
                 },
+                Path::new(&receive_dir),
             ),
         })
     }
@@ -237,7 +281,7 @@ impl MobileSyncHandle {
             .collect()
     }
 
-    /// 把文字或 PNG 图片只发给 `key` 指的设备并等回执（最多约 8.5 秒，**须在后台线程调用**）
+    /// 把文字或图片只发给 `key` 指的设备并等回执（最多约 8.5 秒，**须在后台线程调用**）
     pub fn clip_send_to(&self, key: String, what: ShareContent) -> ShareResult {
         let what = match what {
             ShareContent::Text { text } => What::Text(text),

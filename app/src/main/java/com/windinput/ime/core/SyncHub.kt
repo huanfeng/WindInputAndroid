@@ -15,7 +15,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.windinput.ime.R
 import com.windinput.ime.WindInputApp
 import com.windinput.ime.settings.CoreAccess
 import com.windinput.ime.settings.SyncModel
@@ -78,6 +80,13 @@ object SyncHub {
     private val clipListenerSet = AtomicBoolean(false)
     private val main = Handler(Looper.getMainLooper())
 
+    /** 构造句柄时的应用上下文：互传收到文件后转存、发通知用 */
+    @Volatile
+    private var appCtx: Context? = null
+
+    /** 互传文件转存（拷贝可能较久，不占同步线程） */
+    private val publishExec = Executors.newSingleThreadExecutor { Thread(it, "wind-transfer-publish") }
+
     /** 剪贴板引擎启停排成一条队：快速弹出收起时先后不乱 */
     private val clipExec = Executors.newSingleThreadExecutor { Thread(it, "wind-clip-gate") }
 
@@ -92,7 +101,10 @@ object SyncHub {
             Settings.Global.getString(context.applicationContext.contentResolver, Settings.Global.DEVICE_NAME)
         }.getOrNull().orEmpty().trim()
         val model = SyncModel.deviceModel(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
-        return MobileSyncHandle(core, dirs.userRoot.absolutePath, dirs.localRoot.absolutePath, name, model)
+        val app = context.applicationContext
+        appCtx = app
+        val recv = ReceiveStore.privateDir(app).absolutePath
+        return MobileSyncHandle(core, dirs.userRoot.absolutePath, dirs.localRoot.absolutePath, name, model, recv)
             .also { handle = it }
     }
 
@@ -119,7 +131,59 @@ object SyncHub {
             override fun onNotice(text: String) {
                 main.post { clipHost?.onNotice(text) }
             }
+
+            override fun onTransferDone(
+                id: String,
+                fromName: String,
+                name: String,
+                size: ULong,
+                kind: UByte,
+                path: String,
+                toClipboard: Boolean,
+            ) {
+                val app = appCtx ?: return
+                // 短文本：核心已经写进剪贴板，只提示
+                if (toClipboard) {
+                    main.post { transferNotice(app, app.getString(R.string.transfer_text_to_clipboard)) }
+                    return
+                }
+                publishExec.execute { publishReceived(app, id, fromName, name, kind.toInt(), path) }
+            }
+
+            override fun onTransferFailed(fromName: String, reason: String) {
+                val app = appCtx ?: return
+                main.post { transferNotice(app, app.getString(R.string.transfer_failed, reason)) }
+            }
         })
+    }
+
+    /** 互传收到的文件转存到下载目录并发通知（转存线程）；失败时私有文件保留并提示 */
+    private fun publishReceived(app: Context, id: String, from: String, name: String, kind: Int, path: String) {
+        val src = File(path)
+        if (!ReceiveStore.isInside(ReceiveStore.privateDir(app), src) || !src.isFile) {
+            Log.w(TAG, "transfer $id: file not in receive dir")
+            return
+        }
+        val mime = ReceiveStore.mimeFor(name, kind)
+        ReceiveStore.publish(app, src, name, mime).fold(
+            onSuccess = { uri ->
+                main.post {
+                    if (!ReceiveStore.notifyReceived(app, id, name, from, uri, mime)) {
+                        transferNotice(app, app.getString(R.string.transfer_received_toast, name, ReceiveStore.locationLabel(app)))
+                    }
+                }
+            },
+            onFailure = { e ->
+                Log.w(TAG, "transfer $id: publish failed", e)
+                main.post { transferNotice(app, app.getString(R.string.transfer_publish_failed, name)) }
+            },
+        )
+    }
+
+    /** 互传提示（主线程）：键盘在就走键盘的提示，否则弹系统 Toast */
+    private fun transferNotice(app: Context, text: String) {
+        val host = clipHost
+        if (host != null) host.onNotice(text) else Toast.makeText(app, text, Toast.LENGTH_LONG).show()
     }
 
     // ── 剪贴板引擎启停：判定在 ClipGate，以下全在主线程 ──

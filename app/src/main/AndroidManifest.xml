@@ -16,6 +16,9 @@
          省电也省流量（SyncHub.keyboardShown）。普通权限，安装即授予 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- 只用于互传收到文件时的通知（点开打开文件）。不主动申请；没授权时改弹提示（ReceiveStore.notifyReceived） -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- 官方同步登录：查有没有支持 Custom Tab 的浏览器，没有就退回普通的打开网页 -->
     <queries>
         <intent>

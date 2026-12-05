@@ -6,6 +6,17 @@
          更早的系统、或方案还没注册上时显示这一行 -->
     <string name="subtype_zh">清风输入法</string>
 
+    <!-- 互传收到文件（SyncHub、ReceiveStore）：不含内容 -->
+    <string name="transfer_channel_name">收到的文件</string>
+    <string name="transfer_received_title">已收到 %1$s</string>
+    <string name="transfer_received_text">来自 %1$s，保存在 %2$s</string>
+    <string name="transfer_received_toast">已收到 %1$s，保存在 %2$s</string>
+    <string name="transfer_text_to_clipboard">已收到文本，已放入剪贴板</string>
+    <string name="transfer_failed">接收失败：%1$s</string>
+    <string name="transfer_publish_failed">已收到 %1$s，但没能存进下载目录，请重新发送</string>
+    <string name="transfer_location_downloads">下载/清风接收</string>
+    <string name="transfer_location_legacy">Android/media/%1$s/清风接收</string>
+
     <!-- 「发送到」分享目标页（ShareToActivity） -->
     <string name="share_label">发送到（清风）</string>
     <string name="share_title">发送到</string>

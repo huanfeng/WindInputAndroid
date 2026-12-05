@@ -306,7 +306,7 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
                 if (cleared || prepCancelled) return@post
                 ui = ui.copy(cancellable = false)
                 when (prepared) {
-                    is Prepared.Png -> dispatch(peer, ShareContent.Image(prepared.bytes))
+                    is Prepared.Image -> dispatch(peer, ShareContent.Image(prepared.bytes))
                     is Prepared.Fail -> fail(ctx.getString(prepared.res, *prepared.args.toTypedArray()))
                 }
             }
@@ -408,10 +408,11 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
         onHidden()
     }
 
-    // ── 图片读取与转 PNG（后台线程） ──
+    // ── 图片读取，必要时转 PNG（后台线程） ──
 
     sealed class Prepared {
-        class Png(val bytes: ByteArray) : Prepared()
+        /** 要发的图片字节：原文件或转成的 PNG */
+        class Image(val bytes: ByteArray) : Prepared()
         class Fail(val res: Int, val args: List<Any> = emptyList()) : Prepared()
     }
 
@@ -435,25 +436,25 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
                 val bytes = ctx.contentResolver.openInputStream(uri)?.use { readCapped(it, max, deadline, cancelled) }
                     ?: return Prepared.Fail(R.string.share_reject_image_read)
                 if (bytes.size > max) return tooLarge
-                when (ShareInput.imageStep(ShareInput.isPng(bytes), bytes.size.toLong(), max)) {
+                when (ShareInput.imageStep(ShareInput.sniffImageMime(bytes), bytes.size.toLong(), max)) {
                     ShareInput.ImageStep.TOO_LARGE -> tooLarge
-                    ShareInput.ImageStep.PASS_PNG -> {
-                        // PNG 原样发，但尺寸也要在上限内（畸形声明巨大尺寸的文件对端解不了）
+                    ShareInput.ImageStep.PASS -> {
+                        // 认得的格式原样发，但尺寸也要在上限内（畸形声明巨大尺寸的文件对端解不了）
                         val b = bounds(bytes)
                         when {
                             b == null -> Prepared.Fail(R.string.share_reject_bad_image)
                             ShareInput.sampleSize(b.first, b.second) == null -> Prepared.Fail(R.string.share_reject_image_dims)
-                            ShareInput.pngPassThrough(b.first, b.second) -> Prepared.Png(bytes)
+                            ShareInput.passThrough(b.first, b.second) -> Prepared.Image(bytes)
                             else -> {
                                 // 像素超预算：缩小转码
                                 val png = toPng(bytes) ?: return Prepared.Fail(R.string.share_reject_bad_image)
-                                if (png.size > max) tooLarge else Prepared.Png(png)
+                                if (png.size > max) tooLarge else Prepared.Image(png)
                             }
                         }
                     }
                     ShareInput.ImageStep.CONVERT -> {
                         val png = toPng(bytes) ?: return Prepared.Fail(R.string.share_reject_bad_image)
-                        if (png.size > max) tooLarge else Prepared.Png(png)
+                        if (png.size > max) tooLarge else Prepared.Image(png)
                     }
                 }
             } catch (e: OutOfMemoryError) {

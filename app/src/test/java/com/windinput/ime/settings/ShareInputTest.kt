@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 「发送到」分享入口的纯判定：MIME、文本长度、多图、转码与解码缩放。 */
+/** 「发送到」分享入口的纯判定：MIME、文本长度、多图、原样发还是转码、解码缩放。 */
 class ShareInputTest {
 
     @Test
@@ -76,24 +76,42 @@ class ShareInputTest {
         assertEquals(ShareInput.Plan.Text("x"), ShareInput.plan("text/plain", "x", listOf("text/plain")))
     }
 
+    private fun bytes(vararg b: Int) = ByteArray(b.size) { b[it].toByte() }
+
     @Test
-    fun pngMagic() {
-        val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x0D, 0x0A, 0x1A, 0x0A, 0)
-        assertTrue(ShareInput.isPng(png))
-        assertFalse(ShareInput.isPng(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())))
-        assertFalse(ShareInput.isPng(ByteArray(0)))
+    fun sniffImageMagic() {
+        assertEquals("image/png", ShareInput.sniffImageMime(bytes(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0)))
+        assertEquals("image/jpeg", ShareInput.sniffImageMime(bytes(0xFF, 0xD8, 0xFF, 0xE0)))
+        assertEquals("image/gif", ShareInput.sniffImageMime("GIF89a..".toByteArray()))
+        assertEquals("image/gif", ShareInput.sniffImageMime("GIF87a".toByteArray()))
+        assertEquals("image/webp", ShareInput.sniffImageMime("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ".toByteArray()))
+        assertEquals("image/bmp", ShareInput.sniffImageMime("BM\u0000\u0000".toByteArray()))
+        // HEIC（ftypheic）不认：要转 PNG
+        assertNull(ShareInput.sniffImageMime(bytes(0, 0, 0, 0x18) + "ftypheic".toByteArray()))
+        // RIFF 但不是 WEBP（如 WAV）
+        assertNull(ShareInput.sniffImageMime("RIFF\u0000\u0000\u0000\u0000WAVE".toByteArray()))
+        assertNull(ShareInput.sniffImageMime(bytes(0xFF, 0xD8)))
+        assertNull(ShareInput.sniffImageMime(ByteArray(0)))
     }
 
     @Test
-    fun imageDecisionByContent() {
+    fun jpegPassesThroughHeicConverts() {
         val max = 10L
-        assertEquals(ShareInput.ImageStep.PASS_PNG, ShareInput.imageStep(isPng = true, size = 10, maxBytes = max))
-        assertEquals(ShareInput.ImageStep.TOO_LARGE, ShareInput.imageStep(isPng = true, size = 11, maxBytes = max))
-        assertEquals(ShareInput.ImageStep.CONVERT, ShareInput.imageStep(isPng = false, size = 5, maxBytes = max))
-        // 非 PNG 源文件已经超限：转出来的 PNG 只会更大，直接拒绝
-        assertEquals(ShareInput.ImageStep.TOO_LARGE, ShareInput.imageStep(isPng = false, size = 11, maxBytes = max))
+        val jpeg = ShareInput.sniffImageMime(bytes(0xFF, 0xD8, 0xFF, 0xE1))
+        assertEquals(ShareInput.ImageStep.PASS, ShareInput.imageStep(jpeg, size = 10, maxBytes = max))
+        val heic = ShareInput.sniffImageMime(bytes(0, 0, 0, 0x18) + "ftypheic".toByteArray())
+        assertEquals(ShareInput.ImageStep.CONVERT, ShareInput.imageStep(heic, size = 5, maxBytes = max))
+    }
+
+    @Test
+    fun imageDecisionRespectsSizeLimit() {
+        val max = 10L
+        assertEquals(ShareInput.ImageStep.PASS, ShareInput.imageStep("image/png", size = 10, maxBytes = max))
+        assertEquals(ShareInput.ImageStep.TOO_LARGE, ShareInput.imageStep("image/jpeg", size = 11, maxBytes = max))
+        // 要转码的源文件已经超限：转出来的 PNG 只会更大，直接拒绝
+        assertEquals(ShareInput.ImageStep.TOO_LARGE, ShareInput.imageStep(null, size = 11, maxBytes = max))
         // 大小未知
-        assertEquals(ShareInput.ImageStep.CONVERT, ShareInput.imageStep(isPng = false, size = -1, maxBytes = max))
+        assertEquals(ShareInput.ImageStep.CONVERT, ShareInput.imageStep(null, size = -1, maxBytes = max))
     }
 
     @Test
@@ -189,13 +207,13 @@ class ShareInputTest {
         assertEquals(listOf("a"), s3)
     }
 
-    /** PNG 直通也要在像素预算内，超了走转码缩小 */
+    /** 原样直通也要在像素预算内，超了走转码缩小 */
     @Test
-    fun pngPassThroughRespectsPixelBudget() {
-        assertTrue(ShareInput.pngPassThrough(4000, 3000)) // 恰 1200 万
-        assertFalse(ShareInput.pngPassThrough(4001, 3000))
-        assertFalse(ShareInput.pngPassThrough(30000, 30000))
-        assertFalse(ShareInput.pngPassThrough(0, 100))
+    fun passThroughRespectsPixelBudget() {
+        assertTrue(ShareInput.passThrough(4000, 3000)) // 恰 1200 万
+        assertFalse(ShareInput.passThrough(4001, 3000))
+        assertFalse(ShareInput.passThrough(30000, 30000))
+        assertFalse(ShareInput.passThrough(0, 100))
     }
 
     /** 发送被拒后等会话与引擎就绪：就绪即重发，没就绪等到上限才放弃 */
