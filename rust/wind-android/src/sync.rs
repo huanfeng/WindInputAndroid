@@ -281,8 +281,9 @@ impl MobileSyncHandle {
             .collect()
     }
 
-    /// 「发送到」已发出、对方还没取完的份数（毫秒级，不等网络）；引擎没在运行为 0。分享会话据此决定何时收尾
-    pub fn clip_share_pending(&self) -> u32 {
+    /// 「发送到」已发出、对方还没取完的份数，分享会话据此决定何时收尾。引擎没在运行为 0；
+    /// 同步线程忙（慢网络的命令占着）答不上来为 null，当作仍有在途。最多阻塞约 2 秒，**须在后台线程调用**
+    pub fn clip_share_pending(&self) -> Option<u32> {
         self.inner.clip_share_pending()
     }
 

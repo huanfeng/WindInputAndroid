@@ -174,16 +174,17 @@ class ClipGate(
     }
 
     /**
-     * 收尾轮询到点，`pending` 是此刻「发送到」在途份数（调用方查好）。在途就接着轮询；归零满 [SHARE_TAIL_MS] 才收；
+     * 收尾轮询到点，`pending` 是此刻「发送到」在途份数（调用方查好；null 为查不出，当作仍有在途）。
+     * 在途就接着轮询；归零满 [SHARE_TAIL_MS] 才收；
      * 租期（发送时续过）到了强制收。发送进行中不收，交给 [onSendDone]。`seq` 不是最新一次排程的则忽略。
      */
-    fun onShareDrainTimer(seq: Int, pending: Int): List<Effect> {
+    fun onShareDrainTimer(seq: Int, pending: Int?): List<Effect> {
         if (!draining || seq != drainSeq) return emptyList()
         draining = false
         if (sending) return emptyList()
         val now = clock()
         if (now >= leaseDeadline) return endShare()
-        if (pending > 0) {
+        if (pending == null || pending > 0) {
             zeroSince = null
             return startDrain()
         }

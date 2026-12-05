@@ -642,4 +642,62 @@ class ClipGateTest {
         assertEquals(ended, g.onShareDrainTimer(seqOf(e), 0))
         assertNull(g.tryBeginSend())
     }
+
+    /** 在途份数查不出（null）：当作仍有在途，不收；租期到了照样强制收 */
+    @Test
+    fun unknownPendingKeepsAliveUntilLease() {
+        val g = shareGate()
+        g.onShareStart()
+        var e = g.onSendDone(g.tryBeginSend()!!, true)
+        g.onShareEnd()
+        for (i in 1..10) {
+            now = i * poll
+            e = g.onShareDrainTimer(seqOf(e), null)
+            assertEquals(listOf(Effect.ScheduleDrain(poll, seqOf(e))), e)
+        }
+        // 归零之前的「未知」不算归零：之后归零仍要再等满收尾
+        now = 11 * poll
+        e = g.onShareDrainTimer(seqOf(e), 0)
+        now = 11 * poll + tail - 1
+        e = g.onShareDrainTimer(seqOf(e), null)
+        now = 11 * poll + tail
+        e = g.onShareDrainTimer(seqOf(e), 0)
+        assertTrue(g.running)
+        now = lease
+        assertEquals(ended, g.onShareDrainTimer(seqOf(e), null))
+        assertFalse(g.shareSession)
+    }
+
+    /** 收尾期间同步剪贴板被关：立即收，并撤掉收尾轮询 */
+    @Test
+    fun disabledDuringDrainEndsImmediately() {
+        val g = shareGate()
+        g.onShareStart()
+        val e = g.onSendDone(g.tryBeginSend()!!, true)
+        g.onShareEnd()
+        assertEquals(
+            listOf(Effect.CancelLease, Effect.CancelDrain, Effect.Stop, Effect.Watch(false)),
+            g.onDisabled(),
+        )
+        assertFalse(g.shareSession)
+        assertEquals(emptyList<Effect>(), g.onShareDrainTimer(seqOf(e), 0))
+    }
+
+    /** 收尾期间租期定时器先到（在途一直不归零）：强制收，迟到的轮询结果不再起作用 */
+    @Test
+    fun leaseTimerFirstDuringDrainForcesEnd() {
+        val g = shareGate()
+        g.onShareStart()
+        var e = g.onSendDone(g.tryBeginSend()!!, true)
+        g.onShareEnd()
+        now = poll
+        e = g.onShareDrainTimer(seqOf(e), 2)
+        now = lease
+        assertEquals(
+            listOf(Effect.CancelLease, Effect.CancelDrain, Effect.Stop, Effect.Watch(false)),
+            g.onShareLeaseTimer(),
+        )
+        assertEquals(emptyList<Effect>(), g.onShareDrainTimer(seqOf(e), 2))
+        assertFalse(g.running)
+    }
 }

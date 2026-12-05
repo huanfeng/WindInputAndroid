@@ -205,11 +205,13 @@ object SyncHub {
         val seq = drainSeq
         // 查在途份数会等同步线程回话，排在引擎启停队列里查，回主线程再判
         clipExec.execute {
-            val n = try {
-                handle?.clipSharePending()?.toInt() ?: 0
+            // 没有句柄才是真 0；查不出（同步线程忙、异常）为 null，闸门当作仍有在途
+            val h = handle
+            val n: Int? = if (h == null) 0 else try {
+                h.clipSharePending()?.let { minOf(it, Int.MAX_VALUE.toUInt()).toInt() }
             } catch (e: Throwable) {
                 Log.w(TAG, "share pending failed", e)
-                0
+                null
             }
             main.post { applyGate(gate.onShareDrainTimer(seq, n)) }
         }
