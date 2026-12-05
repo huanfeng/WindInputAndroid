@@ -281,6 +281,11 @@ impl MobileSyncHandle {
             .collect()
     }
 
+    /// 「发送到」已发出、对方还没取完的份数（毫秒级，不等网络）；引擎没在运行为 0。分享会话据此决定何时收尾
+    pub fn clip_share_pending(&self) -> u32 {
+        self.inner.clip_share_pending()
+    }
+
     /// 把文字或图片只发给 `key` 指的设备并等回执（最多约 8.5 秒，**须在后台线程调用**）
     pub fn clip_send_to(&self, key: String, what: ShareContent) -> ShareResult {
         let what = match what {

@@ -36,7 +36,6 @@
     <string name="share_sending_progress">正在发给 %1$s（%2$d/%3$d）</string>
     <string name="share_sent">已发给 %1$s</string>
     <string name="share_sent_images">已发给 %1$s（共 %2$d 张）</string>
-    <string name="share_sent_image_note">对方需开启同步图片才会收到</string>
     <string name="share_failed_partial">已发 %1$d/%2$d 张后中断：%3$s</string>
     <string name="share_reject_empty">没有可发送的内容</string>
     <string name="share_reject_unsupported">不支持的内容，只能发送文字和图片</string>

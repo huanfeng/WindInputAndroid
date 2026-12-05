@@ -103,7 +103,13 @@ object SyncHub {
         val model = SyncModel.deviceModel(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
         val app = context.applicationContext
         appCtx = app
-        val recv = ReceiveStore.privateDir(app).absolutePath
+        val recvDir = ReceiveStore.privateDir(app)
+        val recv = recvDir.absolutePath
+        // 清掉上次转存失败或中断留下的过期文件
+        publishExec.execute {
+            val n = ReceiveStore.cleanStale(recvDir, System.currentTimeMillis())
+            if (n > 0) Log.i(TAG, "removed $n stale received files")
+        }
         return MobileSyncHandle(core, dirs.userRoot.absolutePath, dirs.localRoot.absolutePath, name, model, recv)
             .also { handle = it }
     }
@@ -167,9 +173,11 @@ object SyncHub {
         val mime = ReceiveStore.mimeFor(name, kind)
         ReceiveStore.publish(app, src, name, mime).fold(
             onSuccess = { uri ->
+                // 系统同名去重后名字可能变了：显示实际的
+                val shown = ReceiveStore.displayName(app, uri) ?: name
                 main.post {
-                    if (!ReceiveStore.notifyReceived(app, id, name, from, uri, mime)) {
-                        transferNotice(app, app.getString(R.string.transfer_received_toast, name, ReceiveStore.locationLabel(app)))
+                    if (!ReceiveStore.notifyReceived(app, id, shown, from, uri, mime)) {
+                        transferNotice(app, app.getString(R.string.transfer_received_toast, shown, ReceiveStore.locationLabel(app)))
                     }
                 }
             },
@@ -191,7 +199,21 @@ object SyncHub {
     private val gate = ClipGate()
     private val stopTimer = Runnable { applyGate(gate.onStopTimer()) }
     private val leaseTimer = Runnable { applyGate(gate.onShareLeaseTimer()) }
-    private val graceTimer = Runnable { applyGate(gate.onShareGraceTimer()) }
+    /** 最近一次排的收尾轮询序号（到点时带着它去查，结果回来由 ClipGate 核对） */
+    private var drainSeq = 0
+    private val drainTimer = Runnable {
+        val seq = drainSeq
+        // 查在途份数会等同步线程回话，排在引擎启停队列里查，回主线程再判
+        clipExec.execute {
+            val n = try {
+                handle?.clipSharePending()?.toInt() ?: 0
+            } catch (e: Throwable) {
+                Log.w(TAG, "share pending failed", e)
+                0
+            }
+            main.post { applyGate(gate.onShareDrainTimer(seq, n)) }
+        }
+    }
     /** 分享页要不要会话（异步查网络期间页面已关闭则不再起） */
     private var shareWanted = false
     private var gateCtx: Context? = null
@@ -236,7 +258,7 @@ object SyncHub {
         }
     }
 
-    // ── 「发送到」分享会话：键盘没显示也拉起引擎；最长租期与图片宽限由 ClipGate 管，以下都在主线程调用 ──
+    // ── 「发送到」分享会话：键盘没显示也拉起引擎；最长租期与发送后的收尾由 ClipGate 管，以下都在主线程调用 ──
 
     /** 分享页打开 / 续租。同步剪贴板没开或没有设置文件时不起（页面用 [shareStatus] 解释原因） */
     fun shareSessionStart(context: Context) {
@@ -262,7 +284,7 @@ object SyncHub {
         }
     }
 
-    /** 分享页关闭：键盘没显示就立即停；图片刚发出的宽限期内不停 */
+    /** 分享页关闭：键盘没显示就立即停；发成功过的等对方取完再停 */
     fun shareSessionEnd() {
         shareWanted = false
         applyGate(gate.onShareEnd())
@@ -322,12 +344,12 @@ object SyncHub {
 
     /**
      * 只发给 `key` 指的设备（后台线程，最多约 8.5 秒），结果回主线程给 [cb]。
-     * 已有发送在进行、或分享会话不在时返回 false 且不回调。文本成功与失败立即结束会话，图片成功留宽限。
+     * 已有发送在进行、或分享会话不在时返回 false 且不回调。成功（文字或图片）后会话保活到对方取完
+     * （约每秒查一次在途份数，归零后再留 2 秒，最长到租期上限）；会话里从没成功过的失败立即结束。
      */
     fun sendTo(key: String, what: ShareContent, cb: (ShareResult) -> Unit): Boolean {
         val token = gate.tryBeginSend() ?: return false
         val h = handle
-        val image = what is ShareContent.Image
         Thread({
             val r = try {
                 h?.clipSendTo(key, what) ?: ShareResult.NotRunning
@@ -336,7 +358,7 @@ object SyncHub {
                 ShareResult.Failed
             }
             main.post {
-                applyGate(gate.onSendDone(token, image, r is ShareResult.Ok))
+                applyGate(gate.onSendDone(token, r is ShareResult.Ok))
                 cb(r)
             }
         }, "wind-share-send").start()
@@ -372,11 +394,12 @@ object SyncHub {
                     main.postDelayed(leaseTimer, e.delayMs)
                 }
                 ClipGate.Effect.CancelLease -> main.removeCallbacks(leaseTimer)
-                is ClipGate.Effect.ScheduleGrace -> {
-                    main.removeCallbacks(graceTimer)
-                    main.postDelayed(graceTimer, e.delayMs)
+                is ClipGate.Effect.ScheduleDrain -> {
+                    drainSeq = e.seq
+                    main.removeCallbacks(drainTimer)
+                    main.postDelayed(drainTimer, e.delayMs)
                 }
-                ClipGate.Effect.CancelGrace -> main.removeCallbacks(graceTimer)
+                ClipGate.Effect.CancelDrain -> main.removeCallbacks(drainTimer)
             }
         }
         // 核心一侧的「键盘」与「分享会话」两路各自对齐到闸门现状（只在变化时入队）

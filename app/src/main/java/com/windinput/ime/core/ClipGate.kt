@@ -12,7 +12,8 @@ package com.windinput.ime.core
 class ClipGate(
     private val stopDelayMs: Long = STOP_DELAY_MS,
     private val shareLeaseMs: Long = SHARE_LEASE_MS,
-    private val shareGraceMs: Long = SHARE_GRACE_MS,
+    private val sharePollMs: Long = SHARE_POLL_MS,
+    private val shareTailMs: Long = SHARE_TAIL_MS,
     /** 单调毫秒时钟（测试注入） */
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
@@ -50,9 +51,9 @@ class ClipGate(
         /** [delayMs] 后回调 [onShareLeaseTimer]（先撤掉旧的，即续租） */
         data class ScheduleLease(val delayMs: Long) : Effect
         data object CancelLease : Effect
-        /** [delayMs] 后回调 [onShareGraceTimer] */
-        data class ScheduleGrace(val delayMs: Long) : Effect
-        data object CancelGrace : Effect
+        /** [delayMs] 后查在途份数，带 `seq` 回调 [onShareDrainTimer]（先撤掉旧的） */
+        data class ScheduleDrain(val delayMs: Long, val seq: Int) : Effect
+        data object CancelDrain : Effect
     }
 
     var shown = false
@@ -73,8 +74,14 @@ class ClipGate(
         private set
     private var leaseDeadline = 0L
     private var leasePending = false
-    private var gracePending = false
-    private var graceDeadline = 0L
+    /** 收尾轮询排着：成功发出后等对方取完（在途份数归零）再多留 [SHARE_TAIL_MS] */
+    private var draining = false
+    /** 本会话有过成功的发送：页面关闭时先收尾再结束 */
+    private var drainArmed = false
+    /** 在途份数从何时起为 0；有在途或又发成功一份时清空 */
+    private var zeroSince: Long? = null
+    /** 收尾轮询的序号：迟到的旧轮询结果不算数 */
+    private var drainSeq = 0
     private var generation = 0
     /** 一次发送正在进行（同一会话不得并发再发，UI 据此禁用按钮） */
     var sending = false
@@ -105,7 +112,7 @@ class ClipGate(
 
     /**
      * 「发送到」页打开或续租（`interactive` 同 [onShown]）。会话最长 [SHARE_LEASE_MS]，到期强制结束，
-     * 防页面被杀后会话泄漏；宽限期内再开则取消延迟结束（宽限截止保留，再离开时按它算）。
+     * 防页面被杀后会话泄漏；收尾中再开则停掉收尾轮询（再离开时重新收尾）。
      */
     fun onShareStart(interactive: Boolean = true): List<Effect> {
         val out = mutableListOf<Effect>()
@@ -114,25 +121,27 @@ class ClipGate(
         leaseDeadline = clock() + shareLeaseMs
         leasePending = true
         out += Effect.ScheduleLease(shareLeaseMs)
-        if (gracePending) {
-            gracePending = false
-            out += Effect.CancelGrace
+        if (draining) {
+            draining = false
+            out += Effect.CancelDrain
         }
         return out + settle()
     }
 
     /**
      * 「发送到」页关闭：键盘没显示就立即停（无去抖）。发送进行中不收（等 [onSendDone] 决定）；
-     * 图片宽限期内、或宽限截止还没到（被重进取消过）时，按截止延迟结束。
+     * 收尾中照旧收尾；本会话发成功过则先收尾（对方可能还在取）。
      */
     fun onShareEnd(): List<Effect> {
-        if (!shareSession || gracePending || sending) return emptyList()
-        val left = graceDeadline - clock()
-        if (left > 0) {
-            gracePending = true
-            return listOf(Effect.ScheduleGrace(left))
-        }
+        if (!shareSession || draining || sending) return emptyList()
+        if (drainArmed) return startDrain()
         return endShare()
+    }
+
+    private fun startDrain(): List<Effect> {
+        draining = true
+        drainSeq++
+        return listOf(Effect.ScheduleDrain(sharePollMs, drainSeq))
     }
 
     private fun endShare(): List<Effect> {
@@ -141,14 +150,15 @@ class ClipGate(
         // 在途发送作废：新会话不受旧发送完成回调影响
         sending = false
         generation++
-        graceDeadline = 0
+        drainArmed = false
+        zeroSince = null
         if (leasePending) {
             leasePending = false
             out += Effect.CancelLease
         }
-        if (gracePending) {
-            gracePending = false
-            out += Effect.CancelGrace
+        if (draining) {
+            draining = false
+            out += Effect.CancelDrain
         }
         return out + settle()
     }
@@ -163,15 +173,23 @@ class ClipGate(
         return endShare()
     }
 
-    /** 图片发出后的宽限到点 */
-    fun onShareGraceTimer(): List<Effect> {
-        if (!gracePending) return emptyList()
-        val left = graceDeadline - clock()
-        if (left > 0) return listOf(Effect.ScheduleGrace(left))
-        gracePending = false
-        // 发送进行中不收（多图连发），由 onSendDone 决定
+    /**
+     * 收尾轮询到点，`pending` 是此刻「发送到」在途份数（调用方查好）。在途就接着轮询；归零满 [SHARE_TAIL_MS] 才收；
+     * 租期（发送时续过）到了强制收。发送进行中不收，交给 [onSendDone]。`seq` 不是最新一次排程的则忽略。
+     */
+    fun onShareDrainTimer(seq: Int, pending: Int): List<Effect> {
+        if (!draining || seq != drainSeq) return emptyList()
+        draining = false
         if (sending) return emptyList()
-        return endShare()
+        val now = clock()
+        if (now >= leaseDeadline) return endShare()
+        if (pending > 0) {
+            zeroSince = null
+            return startDrain()
+        }
+        val since = zeroSince ?: now.also { zeroSince = it }
+        if (now - since >= shareTailMs) return endShare()
+        return startDrain()
     }
 
     /** 要开始一次发送：已有发送在进行、或没有会话时返回 null；否则返回会话代数，交回 [onSendDone] */
@@ -184,21 +202,23 @@ class ClipGate(
     }
 
     /**
-     * 一次发送结束（`token` 是 [tryBeginSend] 给的代数，会话已换过则忽略）。文本成功、失败立即结束会话；
-     * 图片成功留 [SHARE_GRACE_MS] 宽限（对端要回来取原图）。发送期间页面已关闭的也在这里收口。
+     * 一次发送结束（`token` 是 [tryBeginSend] 给的代数，会话已换过则忽略）。成功（文字或图片）进入收尾：
+     * 对方取完正文前引擎不能停，见 [onShareDrainTimer]；多张连发每张成功都重新计。失败时本会话没有
+     * 成功过就立即结束，成功过（前面的可能还在取）则收尾。发送期间页面已关闭的也在这里收口。
      */
-    fun onSendDone(token: Int, image: Boolean, ok: Boolean): List<Effect> {
+    fun onSendDone(token: Int, ok: Boolean): List<Effect> {
         if (token != generation || !shareSession) return emptyList()
         sending = false
         // 发送中租期到点没收，这里补收
         if (clock() >= leaseDeadline) return endShare()
-        if (ok && image) {
-            // 多图连发：每张成功都把宽限截止重排到「现在 + 宽限」
-            graceDeadline = clock() + shareGraceMs
-            gracePending = true
-            return listOf(Effect.ScheduleGrace(shareGraceMs))
+        if (ok) {
+            drainArmed = true
+            zeroSince = null
         }
-        return endShare()
+        if (!drainArmed) return endShare()
+        val out = mutableListOf<Effect>()
+        if (draining) out += Effect.CancelDrain
+        return out + startDrain()
     }
 
     /** 核心一侧两路的期望：键盘（含延迟停止排着）与分享会话 */
@@ -307,8 +327,11 @@ class ClipGate(
         /** 分享会话最长租期 */
         const val SHARE_LEASE_MS = 5 * 60_000L
 
-        /** 图片发出后引擎多留多久（对端取原图） */
-        const val SHARE_GRACE_MS = 20_000L
+        /** 成功发出后多久查一次在途份数 */
+        const val SHARE_POLL_MS = 1_000L
+
+        /** 在途归零后引擎再留多久（让对方写完记录） */
+        const val SHARE_TAIL_MS = 2_000L
 
         /**
          * 局域网同步合不合适：任一已连上的网络是 Wi-Fi 或以太网（VPN 叠在 Wi-Fi 上时 Wi-Fi 那个网络照样在列表里），

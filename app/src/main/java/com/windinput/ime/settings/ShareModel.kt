@@ -46,8 +46,6 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
         val peers: List<SharePeer> = emptyList(),
         /** 设备列表为空时的原因 / 等待提示 */
         val emptyHint: String = "",
-        /** 完成后的小字补充（仅图片） */
-        val note: String = "",
         /** 发送过程中最终要关闭页面的延时（毫秒）；0 = 不自动关 */
         val autoCloseMs: Long = 0,
         /** 此刻能取消（读取 / 转码准备中；已交给引擎发送后取消不了） */
@@ -295,7 +293,7 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
             dispatch(peer, ShareContent.Text(t))
             return
         }
-        // 多图：读取转码期间让会话续租（宽限可能已到点把会话收了，这里重新拉起）
+        // 多图：读取转码期间让会话续租（收尾可能已把会话收了，这里重新拉起）
         if (idx > 0) SyncHub.shareSessionStart(ctx)
         val uri = images[idx]
         val mb = maxMbCache
@@ -319,7 +317,7 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * 发一项。会话不在（两张之间宽限到点收掉了）或引擎还没起（NotRunning）时不立即报中断：
+     * 发一项。会话不在（两张之间收尾结束收掉了）或引擎还没起（NotRunning）时不立即报中断：
      * 先拉起会话，等就绪（最多 [ShareInput.RETRY_WAIT_MS]，主线程 Handler 轮询）后重发一次。
      */
     private fun dispatch(peer: SharePeer, what: ShareContent, retried: Boolean = false) {
@@ -377,7 +375,6 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
             phase = Phase.SENT,
             message = if (total > 1) ctx.getString(R.string.share_sent_images, peer.name, total)
             else ctx.getString(R.string.share_sent, peer.name),
-            note = if (isImage) ctx.getString(R.string.share_sent_image_note) else "",
             autoCloseMs = if (isImage) 2500 else 1200,
         )
     }

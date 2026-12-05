@@ -127,9 +127,6 @@ private fun ShareScreen(model: ShareModel, onClose: () -> Unit) {
                     }
                     ShareModel.Phase.SENT -> {
                         Text(ui.message)
-                        if (ui.note.isNotEmpty()) {
-                            Text(ui.note, fontSize = MiuixTheme.textStyles.footnote1.fontSize, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        }
                         TextButton(stringResource(R.string.share_close), onClick = onClose, modifier = Modifier.fillMaxWidth())
                         LaunchedEffect(Unit) {
                             delay(ui.autoCloseMs)

@@ -939,6 +939,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_peers(
     ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_pending(
+    ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_session_end(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_session_start(
@@ -1183,6 +1185,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_share_peers(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_share_pending(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
     external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_share_session_end(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_share_session_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1584,6 +1588,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_peers() != 30885) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_pending() != 7474) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_session_end() != 28362) {
@@ -2741,6 +2748,11 @@ public interface MobileSyncHandleInterface {
     fun `clipSharePeers`(): List<SharePeer>
     
     /**
+     * 「发送到」已发出、对方还没取完的份数（毫秒级，不等网络）；引擎没在运行为 0。分享会话据此决定何时收尾
+     */
+    fun `clipSharePending`(): kotlin.UInt
+    
+    /**
      * 「发送到」页关闭：键盘仍显示时引擎继续运行（立即返回）
      */
     fun `clipShareSessionEnd`()
@@ -2971,6 +2983,22 @@ open class MobileSyncHandle: Disposable, AutoCloseable, MobileSyncHandleInterfac
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_clip_share_peers(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 「发送到」已发出、对方还没取完的份数（毫秒级，不等网络）；引擎没在运行为 0。分享会话据此决定何时收尾
+     */override fun `clipSharePending`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_clip_share_pending(
         it,
         _status)
 }

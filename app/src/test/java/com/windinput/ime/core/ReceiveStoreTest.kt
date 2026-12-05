@@ -65,4 +65,39 @@ class ReceiveStoreTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun staleRulesByAge() {
+        val now = 100 * 24 * 3600_000L
+        assertFalse(ReceiveStore.isStale("a.png", now - ReceiveStore.STALE_MS, now))
+        assertTrue(ReceiveStore.isStale("a.png", now - ReceiveStore.STALE_MS - 1, now))
+        // 正在写的 .part 不动；10 分钟没动过的算中断残留
+        assertFalse(ReceiveStore.isStale("a.png.part", now - ReceiveStore.STALE_PART_MS, now))
+        assertTrue(ReceiveStore.isStale("a.png.part", now - ReceiveStore.STALE_PART_MS - 1, now))
+    }
+
+    @Test
+    fun cleanStaleRemovesOnlyExpired() {
+        val dir = Files.createTempDirectory("stale").toFile()
+        try {
+            val now = System.currentTimeMillis()
+            fun file(name: String, ageMs: Long) = File(dir, name).apply {
+                writeText("x")
+                setLastModified(now - ageMs)
+            }
+            val old = file("old.png", ReceiveStore.STALE_MS + 60_000)
+            val fresh = file("fresh.png", 60_000)
+            val writing = file("b.jpg.part", 60_000)
+            val abandoned = file("c.jpg.part", ReceiveStore.STALE_PART_MS + 60_000)
+            assertEquals(2, ReceiveStore.cleanStale(dir, now))
+            assertFalse(old.exists())
+            assertFalse(abandoned.exists())
+            assertTrue(fresh.exists())
+            assertTrue(writing.exists())
+            // 目录不存在也不出错
+            assertEquals(0, ReceiveStore.cleanStale(File(dir, "missing"), now))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

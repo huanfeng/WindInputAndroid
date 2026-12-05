@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -86,6 +87,28 @@ object ReceiveStore {
             n++
         }
         return f
+    }
+
+    /** 私有接收目录里的残留多久算过期：转存失败留下的 24 小时，没写完的 `.part` 10 分钟没动过 */
+    const val STALE_MS = 24 * 3600_000L
+    const val STALE_PART_MS = 10 * 60_000L
+
+    fun isStale(name: String, lastModifiedMs: Long, nowMs: Long): Boolean {
+        val age = nowMs - lastModifiedMs
+        return age > (if (name.endsWith(".part")) STALE_PART_MS else STALE_MS)
+    }
+
+    /** 清掉 `dir` 里过期的残留（IO 线程调用），返回删了几个 */
+    fun cleanStale(dir: File, nowMs: Long): Int =
+        dir.listFiles().orEmpty().count { f -> f.isFile && isStale(f.name, f.lastModified(), nowMs) && f.delete() }
+
+    /** 转存后的实际文件名（系统同名去重后可能变了）；查不到为 null（IO 线程调用） */
+    fun displayName(ctx: Context, uri: Uri): String? = try {
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
+        }
+    } catch (e: Exception) {
+        null
     }
 
     /** 转存（IO 线程调用）。成功返回可打开的 Uri；失败时私有源文件保留 */
