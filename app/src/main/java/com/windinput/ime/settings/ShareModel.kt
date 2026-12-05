@@ -1,7 +1,6 @@
 package com.windinput.ime.settings
 
 import android.app.Application
-import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -11,6 +10,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.Parcelable
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -37,7 +37,7 @@ import java.util.concurrent.Executors
  */
 class ShareModel(app: Application) : AndroidViewModel(app) {
 
-    enum class Phase { PICK, SENDING, FAILED, SENT, REJECTED }
+    enum class Phase { LOADING, PICK, SENDING, FAILED, SENT, REJECTED }
 
     data class Ui(
         val phase: Phase = Phase.PICK,
@@ -50,9 +50,11 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
         val note: String = "",
         /** 发送过程中最终要关闭页面的延时（毫秒）；0 = 不自动关 */
         val autoCloseMs: Long = 0,
+        /** 此刻能取消（读取 / 转码准备中；已交给引擎发送后取消不了） */
+        val cancellable: Boolean = false,
     )
 
-    var ui by mutableStateOf(Ui())
+    var ui by mutableStateOf(Ui(phase = Phase.LOADING, cancellable = true))
         private set
 
     private val ctx: Context get() = getApplication()
@@ -62,6 +64,12 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
     private var inited = false
     private var cleared = false
     private var shown = false
+    @Volatile
+    private var prepCancelled = false
+
+    /** 图片大小上限（MB）：在后台线程读设置后缓存，主线程只用缓存 */
+    @Volatile
+    private var maxMbCache = 50
 
     private var text: String? = null
     private var images: List<Uri> = emptyList()
@@ -75,61 +83,108 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
 
     private val tick = Runnable { poll() }
 
-    /** 分享来的意图只解析一次（进程被杀重建时 ViewModel 也是新的，意图仍在，所以按 [inited] 而不是 savedInstanceState 判） */
+    /**
+     * 分享来的意图只解析一次（进程被杀重建时 ViewModel 也是新的，意图仍在，所以按 [inited] 而不是 savedInstanceState 判）。
+     * 主线程只做不碰外部进程的筛选；`getType`、provider 归属、读设置都在后台，回来再定流程。
+     */
     fun init(intent: Intent) {
         if (inited) return
         inited = true
-        val res = ctx.contentResolver
-        val streams = streamsOf(intent)
-        val mimes = streams.map { res.getType(it) }
-        when (val p = ShareInput.plan(intent.type, intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(), mimes)) {
-            is ShareInput.Plan.Reject -> reject(rejectText(p.reason))
-            is ShareInput.Plan.Text -> {
-                text = p.text
-                ui = ui.copy(message = ctx.getString(R.string.share_pick_hint_text))
-            }
-            is ShareInput.Plan.Images -> {
-                images = streams
-                ui = ui.copy(
-                    message = if (streams.size == 1) ctx.getString(R.string.share_pick_hint_image)
-                    else ctx.getString(R.string.share_pick_hint_images, streams.size),
-                )
-                preflight()
+        ui = ui.copy(message = ctx.getString(R.string.share_loading))
+        val mime = intent.type
+        val extraText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        val all = streamsOf(intent)
+        val screen = ShareInput.screen(all.map { ShareInput.StreamRef(it.scheme, it.authority) }, ctx.packageName)
+        if (screen.reject != null) {
+            reject(rejectText(screen.reject))
+            return
+        }
+        val streams = screen.keep.map { all[it] }
+        exec.execute {
+            val mb = readMaxMb()
+            val res = ctx.contentResolver
+            val own = streams.any { ownsProvider(it) }
+            val mimes = if (own) emptyList() else streams.map { runCatching { res.getType(it) }.getOrNull() }
+            main.post {
+                if (cleared) return@post
+                maxMbCache = mb
+                if (own) {
+                    reject(rejectText(ShareInput.Reject.UNSUPPORTED))
+                    return@post
+                }
+                when (val p = ShareInput.plan(mime, extraText, mimes)) {
+                    is ShareInput.Plan.Reject -> reject(rejectText(p.reason))
+                    is ShareInput.Plan.Text -> {
+                        text = p.text
+                        ready(ctx.getString(R.string.share_pick_hint_text))
+                    }
+                    is ShareInput.Plan.Images -> {
+                        images = streams
+                        ready(
+                            if (streams.size == 1) ctx.getString(R.string.share_pick_hint_image)
+                            else ctx.getString(R.string.share_pick_hint_images, streams.size),
+                        )
+                        preflight()
+                    }
+                }
             }
         }
     }
 
-    /** 只收 content://：file:// 会让导出的分享页替别的应用去读本应用私有文件 */
-    private fun streamsOf(intent: Intent): List<Uri> {
-        val all: List<Uri> = when (intent.action) {
+    private fun ready(message: String) {
+        ui = ui.copy(phase = Phase.PICK, message = message, cancellable = false)
+        if (shown) startSession()
+    }
+
+    /** 分享方可以写成别的 authority 但实际是本应用的 provider：交给包管理器核一遍（跨进程，后台调） */
+    private fun ownsProvider(uri: Uri): Boolean {
+        val auth = uri.authority?.substringAfterLast('@')?.substringBefore(':') ?: return false
+        return try {
+            ctx.packageManager.resolveContentProvider(auth, 0)?.packageName == ctx.packageName
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
+    /** 只收 content://：file:// 会让导出的分享页替别的应用去读本应用私有文件。取不出（坏包裹）当没有 */
+    private fun streamsOf(intent: Intent): List<Uri> = try {
+        when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE ->
-                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Parcelable::class.java)
+                    .orEmpty().filterIsInstance<Uri>()
             else -> emptyList()
         }
-        return all.filter { it.scheme == ContentResolver.SCHEME_CONTENT }
+    } catch (e: Throwable) {
+        emptyList()
     }
 
     private fun rejectText(r: ShareInput.Reject): String = when (r) {
         ShareInput.Reject.EMPTY -> ctx.getString(R.string.share_reject_empty)
         ShareInput.Reject.UNSUPPORTED -> ctx.getString(R.string.share_reject_unsupported)
         ShareInput.Reject.TEXT_TOO_LONG -> ctx.getString(R.string.share_reject_text_too_long, ShareInput.MAX_TEXT_BYTES / 1024)
+        ShareInput.Reject.TOO_MANY -> ctx.getString(R.string.share_reject_too_many, ShareInput.MAX_IMAGES)
     }
 
     private fun reject(msg: String) {
-        ui = ui.copy(phase = Phase.REJECTED, message = msg, peers = emptyList(), emptyHint = "")
+        ui = ui.copy(phase = Phase.REJECTED, message = msg, peers = emptyList(), emptyHint = "", cancellable = false)
+        pollGen++
+        main.removeCallbacks(tick)
+        SyncHub.shareSessionEnd()
     }
 
-    private fun maxMb(): Int = com.windinput.ime.settings.SyncModel.clampImageMb(SyncHub.clipSettings().imageMaxMb)
+    /** 读设置（碰核心句柄）：只在后台线程调 */
+    private fun readMaxMb(): Int = SyncModel.clampImageMb(SyncHub.clipSettings().imageMaxMb)
 
     /** 点选设备之前先看一遍分享方声明的大小：明显超限的当场拒绝，不等到发送时才报 */
     private fun preflight() {
         val uris = images
         exec.execute {
-            val max = ClipImages.maxBytes(maxMb())
+            val mb = maxMbCache
+            val max = ClipImages.maxBytes(mb)
             val tooBig = uris.any { declaredSize(it) > max }
             if (tooBig) main.post {
-                if (!cleared && ui.phase == Phase.PICK) reject(ctx.getString(R.string.share_reject_image_too_large, maxMb()))
+                if (!cleared && ui.phase == Phase.PICK) reject(ctx.getString(R.string.share_reject_image_too_large, mb))
             }
         }
     }
@@ -147,7 +202,9 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
         if (ui.phase == Phase.PICK) startSession()
     }
 
+    /** 页面离开前台（或销毁 / ViewModel 清理）：只在前台期间起过会话时才收，幂等 */
     fun onHidden() {
+        if (!shown) return
         shown = false
         pollGen++
         main.removeCallbacks(tick)
@@ -224,28 +281,37 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
             done(peer)
             return
         }
+        val t = text
         ui = ui.copy(
             phase = Phase.SENDING,
             message = if (total > 1) ctx.getString(R.string.share_sending_progress, peer.name, idx + 1, total)
             else ctx.getString(R.string.share_sending, peer.name),
+            // 图片要先读取转码，这段能取消；交给引擎后就取消不了了
+            cancellable = t == null,
         )
-        val t = text
         if (t != null) {
             dispatch(peer, ShareContent.Text(t))
             return
         }
         val uri = images[idx]
-        val mb = maxMb()
+        val mb = maxMbCache
+        prepCancelled = false
         exec.execute {
-            val prepared = prepareImage(ctx, uri, mb)
+            val prepared = prepareImage(ctx, uri, mb) { prepCancelled || cleared }
             main.post {
-                if (cleared) return@post
+                if (cleared || prepCancelled) return@post
+                ui = ui.copy(cancellable = false)
                 when (prepared) {
                     is Prepared.Png -> dispatch(peer, ShareContent.Image(prepared.bytes))
                     is Prepared.Fail -> fail(ctx.getString(prepared.res, *prepared.args.toTypedArray()))
                 }
             }
         }
+    }
+
+    /** 取消读取 / 转码准备（界面随后关闭页面）；已交给引擎的发送取消不了 */
+    fun cancelPrepare() {
+        if (ui.cancellable) prepCancelled = true
     }
 
     private fun dispatch(peer: SharePeer, what: ShareContent) {
@@ -310,7 +376,7 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
         cleared = true
         main.removeCallbacks(tick)
         exec.shutdown()
-        SyncHub.shareSessionEnd()
+        onHidden()
     }
 
     // ── 图片读取与转 PNG（后台线程） ──
@@ -326,17 +392,30 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
         private const val STARTUP_GRACE_MS = 4000L
         private const val LEASE_RENEW_MS = 4 * 60 * 1000L
 
-        fun prepareImage(ctx: Context, uri: Uri, maxMb: Int): Prepared {
+        /** 读取 + 转码这一整段的总时限：慢流（网络盘 / 卡死的提供方）不会一直占着页面 */
+        const val PREP_TIMEOUT_MS = 30_000L
+
+        private class PrepAbort(val timeout: Boolean) : Exception()
+
+        /** 读取 / 转码图片（后台线程）；`cancelled` 在读流的每一块之间查，已取消就放弃 */
+        fun prepareImage(ctx: Context, uri: Uri, maxMb: Int, cancelled: () -> Boolean = { false }): Prepared {
             val max = ClipImages.maxBytes(maxMb)
             val tooLarge = Prepared.Fail(R.string.share_reject_image_too_large, listOf(maxMb))
+            val deadline = SystemClock.elapsedRealtime() + PREP_TIMEOUT_MS
             return try {
-                val bytes = ctx.contentResolver.openInputStream(uri)?.use { readCapped(it, max) }
+                val bytes = ctx.contentResolver.openInputStream(uri)?.use { readCapped(it, max, deadline, cancelled) }
                     ?: return Prepared.Fail(R.string.share_reject_image_read)
                 if (bytes.size > max) return tooLarge
                 when (ShareInput.imageStep(ShareInput.isPng(bytes), bytes.size.toLong(), max)) {
                     ShareInput.ImageStep.TOO_LARGE -> tooLarge
                     ShareInput.ImageStep.PASS_PNG -> {
-                        if (bounds(bytes) == null) Prepared.Fail(R.string.share_reject_bad_image) else Prepared.Png(bytes)
+                        // PNG 原样发，但尺寸也要在上限内（畸形声明巨大尺寸的文件对端解不了）
+                        val b = bounds(bytes)
+                        when {
+                            b == null -> Prepared.Fail(R.string.share_reject_bad_image)
+                            ShareInput.sampleSize(b.first, b.second) == null -> Prepared.Fail(R.string.share_reject_image_dims)
+                            else -> Prepared.Png(bytes)
+                        }
                     }
                     ShareInput.ImageStep.CONVERT -> {
                         val png = toPng(bytes) ?: return Prepared.Fail(R.string.share_reject_bad_image)
@@ -344,18 +423,22 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: OutOfMemoryError) {
-                tooLarge
+                Prepared.Fail(R.string.share_reject_image_oom)
+            } catch (e: PrepAbort) {
+                Prepared.Fail(if (e.timeout) R.string.share_reject_image_timeout else R.string.share_reject_image_read)
             } catch (e: Exception) {
                 Prepared.Fail(R.string.share_reject_image_read)
             }
         }
 
-        /** 最多读 `max + 1` 字节：超了就够判断「超限」，不把更大的文件整个读进内存 */
-        private fun readCapped(ins: InputStream, max: Long): ByteArray {
+        /** 最多读 `max + 1` 字节：超了就够判断「超限」，不把更大的文件整个读进内存；超时 / 取消抛 [PrepAbort] */
+        private fun readCapped(ins: InputStream, max: Long, deadline: Long, cancelled: () -> Boolean): ByteArray {
             val out = ByteArrayOutputStream()
             val buf = ByteArray(64 * 1024)
             var total = 0L
             while (total <= max) {
+                if (cancelled()) throw PrepAbort(false)
+                if (SystemClock.elapsedRealtime() > deadline) throw PrepAbort(true)
                 val n = ins.read(buf)
                 if (n < 0) break
                 out.write(buf, 0, n)

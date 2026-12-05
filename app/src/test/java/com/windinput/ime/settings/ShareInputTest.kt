@@ -108,4 +108,70 @@ class ShareInputTest {
         // 声明尺寸大到离谱：不解
         assertNull(ShareInput.sampleSize(200_000, 200_000))
     }
+
+    private val pkg = "com.windinput.ime"
+
+    @Test
+    fun ownAuthorityDetection() {
+        assertTrue(ShareInput.isOwnAuthority("com.windinput.ime.fileprovider", pkg))
+        // 大小写、用户号前缀、userinfo 伪装、端口、结尾点都归一
+        assertTrue(ShareInput.isOwnAuthority("COM.WindInput.IME.FileProvider", pkg))
+        assertTrue(ShareInput.isOwnAuthority("10@com.windinput.ime.fileprovider", pkg))
+        assertTrue(ShareInput.isOwnAuthority("evil@com.windinput.ime.fileprovider", pkg))
+        assertTrue(ShareInput.isOwnAuthority("com.windinput.ime.fileprovider:80", pkg))
+        assertTrue(ShareInput.isOwnAuthority("com.windinput.ime.fileprovider.", pkg))
+        assertTrue(ShareInput.isOwnAuthority(" com.windinput.ime.fileprovider ", pkg))
+    }
+
+    @Test
+    fun foreignAuthorityIsNotOwn() {
+        assertFalse(ShareInput.isOwnAuthority("media", pkg))
+        assertFalse(ShareInput.isOwnAuthority(null, pkg))
+        assertFalse(ShareInput.isOwnAuthority("", pkg))
+        // userinfo 里写自家名字，真正的 authority 是 @ 后面的
+        assertFalse(ShareInput.isOwnAuthority("com.windinput.ime.fileprovider@evil.example", pkg))
+        // 另一个应用（包名以本包名为前缀）
+        assertFalse(ShareInput.isOwnAuthority("com.windinput.ime.dev.fileprovider", pkg))
+    }
+
+    @Test
+    fun screenKeepsOnlyContentStreams() {
+        val s = ShareInput.screen(
+            listOf(
+                ShareInput.StreamRef("content", "media"),
+                ShareInput.StreamRef("file", null),
+                ShareInput.StreamRef("http", "example.com"),
+                ShareInput.StreamRef(null, null),
+                ShareInput.StreamRef("CONTENT", "docs"),
+            ),
+            pkg,
+        )
+        assertNull(s.reject)
+        assertEquals(listOf(0, 4), s.keep)
+    }
+
+    @Test
+    fun screenRejectsOwnProviderWholesale() {
+        val s = ShareInput.screen(
+            listOf(ShareInput.StreamRef("content", "media"), ShareInput.StreamRef("content", "com.windinput.ime.fileprovider")),
+            pkg,
+        )
+        assertEquals(ShareInput.Reject.UNSUPPORTED, s.reject)
+    }
+
+    @Test
+    fun screenCapsStreamCount() {
+        val ok = List(ShareInput.MAX_IMAGES) { ShareInput.StreamRef("content", "media") }
+        assertNull(ShareInput.screen(ok, pkg).reject)
+        val over = ok + ShareInput.StreamRef("content", "media")
+        assertEquals(ShareInput.Reject.TOO_MANY, ShareInput.screen(over, pkg).reject)
+        assertTrue(ShareInput.screen(over, pkg).keep.isEmpty())
+    }
+
+    @Test
+    fun planRejectsTooManyImages() {
+        val mimes = List(ShareInput.MAX_IMAGES + 1) { "image/png" }
+        assertEquals(ShareInput.Plan.Reject(ShareInput.Reject.TOO_MANY), ShareInput.plan("image/*", null, mimes))
+        assertEquals(ShareInput.Plan.Images(ShareInput.MAX_IMAGES), ShareInput.plan("image/*", null, mimes.dropLast(1)))
+    }
 }

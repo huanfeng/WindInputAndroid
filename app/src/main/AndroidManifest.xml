@@ -151,6 +151,7 @@
             android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density|fontScale|layoutDirection"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:label="@string/share_label"
             android:theme="@style/Theme.WindInput.ShareDialog">
             <intent-filter>

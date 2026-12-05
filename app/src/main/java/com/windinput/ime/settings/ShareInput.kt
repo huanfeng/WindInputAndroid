@@ -17,7 +17,46 @@ object ShareInput {
 
     enum class Kind { TEXT, IMAGE, OTHER }
 
-    enum class Reject { EMPTY, TEXT_TOO_LONG, UNSUPPORTED }
+    /** 一次最多发多少张图片（超出整体拒绝） */
+    const val MAX_IMAGES = 20
+
+    enum class Reject { EMPTY, TEXT_TOO_LONG, UNSUPPORTED, TOO_MANY }
+
+    /** 分享来的一个流 URI 的出处（只取判定要用的两段） */
+    data class StreamRef(val scheme: String?, val authority: String?)
+
+    /** [screen] 的结果：`keep` 是留下的下标；`reject` 非空时整体拒绝 */
+    data class Screen(val keep: List<Int>, val reject: Reject?)
+
+    /** 本应用自家 FileProvider 的 authority（`applicationId` + `.fileprovider`） */
+    private fun ownFileProviderAuthority(pkg: String) = "${pkg.lowercase()}.fileprovider"
+
+    /**
+     * authority 是不是本应用自家的 FileProvider。系统解析 authority 时取最后一个 `@` 之后的部分
+     * （前面是用户号 / userinfo），大小写不敏感地归一，并去掉端口与结尾点，免得伪装写法绕过。
+     * 本包以外的 provider 由调用方再用 `resolveContentProvider` 核一遍。
+     */
+    fun isOwnAuthority(authority: String?, ownPackage: String): Boolean {
+        if (authority.isNullOrBlank()) return false
+        val host = authority.trim().substringAfterLast('@').substringBefore(':').trim().trimEnd('.').lowercase()
+        return host == ownFileProviderAuthority(ownPackage)
+    }
+
+    /**
+     * 过滤分享来的流：数量超限整体拒绝；只留 content://；任一条指向本应用自家 provider 整体拒绝
+     * （否则导出的分享页会替别的应用读本应用私有文件）。
+     */
+    fun screen(refs: List<StreamRef>, ownPackage: String): Screen {
+        if (refs.size > MAX_IMAGES) return Screen(emptyList(), Reject.TOO_MANY)
+        val keep = ArrayList<Int>()
+        refs.forEachIndexed { i, r ->
+            if (r.scheme.equals("content", ignoreCase = true)) {
+                if (isOwnAuthority(r.authority, ownPackage)) return Screen(emptyList(), Reject.UNSUPPORTED)
+                keep += i
+            }
+        }
+        return Screen(keep, null)
+    }
 
     sealed class Plan {
         data class Text(val text: String) : Plan()
@@ -46,6 +85,7 @@ object ShareInput {
             Kind.TEXT -> textPlan(text)
             Kind.IMAGE -> {
                 if (streamMimes.isEmpty()) return Plan.Reject(Reject.EMPTY)
+                if (streamMimes.size > MAX_IMAGES) return Plan.Reject(Reject.TOO_MANY)
                 if (streamMimes.any { it != null && kindOf(it) != Kind.IMAGE }) return Plan.Reject(Reject.UNSUPPORTED)
                 Plan.Images(streamMimes.size)
             }

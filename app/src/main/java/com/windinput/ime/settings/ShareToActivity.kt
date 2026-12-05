@@ -51,8 +51,17 @@ class ShareToActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 被别的窗口盖住时不响应点按，防点击劫持乱选设备
+        window.decorView.filterTouchesWhenObscured = true
         model = ViewModelProvider(this)[ShareModel::class.java]
         model.init(intent)
+        // 返回键：准备中（读取 / 转码）先取消再关；已交给引擎的发送取消不了，页面关了仍会收尾
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                model.cancelPrepare()
+                finish()
+            }
+        })
         val theme = ThemeController(ColorSchemeMode.System)
         setContent {
             MiuixTheme(controller = theme) {
@@ -72,7 +81,8 @@ class ShareToActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing || isDestroyed) com.windinput.ime.core.SyncHub.shareSessionEnd()
+        // 只在前台期间起过会话时才收（幂等）
+        if (isFinishing) model.onHidden()
         super.onDestroy()
     }
 }
@@ -80,7 +90,8 @@ class ShareToActivity : ComponentActivity() {
 @Composable
 private fun ShareScreen(model: ShareModel, onClose: () -> Unit) {
     val ui = model.ui
-    val sending = ui.phase == ShareModel.Phase.SENDING
+    val sending = ui.phase == ShareModel.Phase.SENDING || ui.phase == ShareModel.Phase.LOADING
+    val cancel = { if (ui.cancellable) model.cancelPrepare(); onClose() }
     Box(
         Modifier
             .fillMaxSize()
@@ -100,9 +111,12 @@ private fun ShareScreen(model: ShareModel, onClose: () -> Unit) {
                 Text(stringResource(R.string.share_title), style = MiuixTheme.textStyles.title4)
                 when (ui.phase) {
                     ShareModel.Phase.PICK -> PickBody(model, onClose)
-                    ShareModel.Phase.SENDING -> {
+                    ShareModel.Phase.LOADING, ShareModel.Phase.SENDING -> {
                         Text(ui.message)
                         LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (ui.cancellable) {
+                            TextButton(stringResource(R.string.share_cancel), onClick = cancel, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                     ShareModel.Phase.FAILED -> {
                         Text(ui.message, color = MiuixTheme.colorScheme.error)

@@ -33,6 +33,11 @@
     <string name="share_reject_bad_image">不支持的图片</string>
     <string name="share_reject_image_too_large">图片超过 %1$d MB 上限</string>
     <string name="share_reject_image_read">读不了这张图片</string>
+    <string name="share_reject_image_dims">图片尺寸太大，发不了</string>
+    <string name="share_reject_image_oom">内存不足，处理不了这张图片，换一张小一点的</string>
+    <string name="share_reject_image_timeout">读取图片超时，请重试</string>
+    <string name="share_reject_too_many">一次最多发送 %1$d 张图片</string>
+    <string name="share_loading">正在读取…</string>
     <string name="share_err_no_peer">找不到这台设备，请重新选择</string>
     <string name="share_err_offline">对方不在线</string>
     <string name="share_err_disabled">同步剪贴板已关闭</string>
