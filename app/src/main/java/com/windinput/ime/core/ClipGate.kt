@@ -9,7 +9,16 @@ package com.windinput.ime.core
  *
  * 网络与熄屏的监听只在「键盘显示中或引擎还在跑」时挂着（[Effect.Watch]），其余时间零开销。
  */
-class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
+class ClipGate(
+    private val stopDelayMs: Long = STOP_DELAY_MS,
+    private val shareLeaseMs: Long = SHARE_LEASE_MS,
+    private val shareGraceMs: Long = SHARE_GRACE_MS,
+    /** 单调毫秒时钟（测试注入） */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
+
+    /** 分享页「为什么没有设备列表」的原因，按优先级给出第一个不满足的条件 */
+    enum class ShareReason { Ok, NoLan, SyncClipDisabled, NoKey, NotRunning }
 
     /** 当前网络对局域网同步合不合适 */
     enum class Net {
@@ -38,6 +47,12 @@ class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
         data object CancelStop : Effect
         /** 挂上（true）/ 撤掉（false）网络与熄屏监听 */
         data class Watch(val on: Boolean) : Effect
+        /** [delayMs] 后回调 [onShareLeaseTimer]（先撤掉旧的，即续租） */
+        data class ScheduleLease(val delayMs: Long) : Effect
+        data object CancelLease : Effect
+        /** [delayMs] 后回调 [onShareGraceTimer] */
+        data class ScheduleGrace(val delayMs: Long) : Effect
+        data object CancelGrace : Effect
     }
 
     var shown = false
@@ -46,12 +61,24 @@ class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
         private set
     private var screenOn = true
     private var net = Net.UNKNOWN
-    private var stopPending = false
+    /** 键盘收起后的延迟停止排着 */
+    var stopPending = false
+        private set
     /** 网络与熄屏监听挂着（挂着时网络状态由回调保持最新，没挂时调用方应先查一次再 [onShown]） */
     var watching = false
         private set
 
-    private val wanted get() = shown && screenOn && net != Net.NO_LAN
+    /** 「发送到」页打开中（可与键盘显示叠加） */
+    var shareSession = false
+        private set
+    private var leaseDeadline = 0L
+    private var leasePending = false
+    private var gracePending = false
+    /** 一次发送正在进行（同一会话不得并发再发，UI 据此禁用按钮） */
+    var sending = false
+        private set
+
+    private val wanted get() = (shown || shareSession) && screenOn && net != Net.NO_LAN
 
     /**
      * 键盘弹出。`interactive` 是此刻屏幕是否可交互（调用方先查好再传）：熄屏期间监听可能已撤掉、收不到亮屏广播，
@@ -67,11 +94,95 @@ class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
     fun onHidden(): List<Effect> {
         shown = false
         val out = mutableListOf<Effect>()
-        if (running && !stopPending) {
+        if (running && !stopPending && !shareSession) {
             stopPending = true
             out += Effect.ScheduleStop(stopDelayMs)
         }
         return out + settle()
+    }
+
+    /**
+     * 「发送到」页打开或续租（`interactive` 同 [onShown]）。会话最长 [SHARE_LEASE_MS]，到期强制结束，
+     * 防页面被杀后会话泄漏；宽限期内再开则取消延迟结束。
+     */
+    fun onShareStart(interactive: Boolean = true): List<Effect> {
+        val out = mutableListOf<Effect>()
+        shareSession = true
+        screenOn = interactive
+        leaseDeadline = clock() + shareLeaseMs
+        leasePending = true
+        out += Effect.ScheduleLease(shareLeaseMs)
+        if (gracePending) {
+            gracePending = false
+            out += Effect.CancelGrace
+        }
+        return out + settle()
+    }
+
+    /** 「发送到」页关闭：键盘没显示就立即停（无去抖）；图片宽限期内不理会，等宽限到点 */
+    fun onShareEnd(): List<Effect> {
+        if (gracePending) return emptyList()
+        return endShare()
+    }
+
+    private fun endShare(): List<Effect> {
+        val out = mutableListOf<Effect>()
+        shareSession = false
+        if (leasePending) {
+            leasePending = false
+            out += Effect.CancelLease
+        }
+        if (gracePending) {
+            gracePending = false
+            out += Effect.CancelGrace
+        }
+        return out + settle()
+    }
+
+    /** 租期到点：没被续租就强制结束 */
+    fun onShareLeaseTimer(): List<Effect> {
+        if (!shareSession || !leasePending || clock() < leaseDeadline) return emptyList()
+        leasePending = false
+        gracePending = false
+        return endShare()
+    }
+
+    /** 图片发出后的宽限到点 */
+    fun onShareGraceTimer(): List<Effect> {
+        if (!gracePending) return emptyList()
+        gracePending = false
+        return endShare()
+    }
+
+    /** 要开始一次发送：已有发送在进行、或没有会话时返回 false */
+    fun tryBeginSend(): Boolean {
+        if (sending || !shareSession) return false
+        sending = true
+        return true
+    }
+
+    /**
+     * 一次发送结束。文本成功、失败立即结束会话；图片成功留 [SHARE_GRACE_MS] 宽限
+     * （对端要回来取原图）。会话已不在时只清忙标记。
+     */
+    fun onSendDone(image: Boolean, ok: Boolean): List<Effect> {
+        sending = false
+        if (!shareSession) return emptyList()
+        if (ok && image) {
+            if (gracePending) return emptyList()
+            gracePending = true
+            return listOf(Effect.ScheduleGrace(shareGraceMs))
+        }
+        return endShare()
+    }
+
+    /** 分享页空列表时的原因；`clipEnabled`、`hasKey` 由调用方读设置与状态传入 */
+    fun shareReason(clipEnabled: Boolean, hasKey: Boolean): ShareReason = when {
+        net == Net.NO_LAN -> ShareReason.NoLan
+        !clipEnabled -> ShareReason.SyncClipDisabled
+        !hasKey -> ShareReason.NoKey
+        !running -> ShareReason.NotRunning
+        else -> ShareReason.Ok
     }
 
     /** 延迟停止到点 */
@@ -96,7 +207,7 @@ class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
     /** 输入法服务销毁（或同步剪贴板已关）：不等延迟，立即停，撤掉监听 */
     fun onDestroy(): List<Effect> {
         shown = false
-        val out = settle(immediate = true)
+        val out = endShare() + settle(immediate = true)
         // 判定对象随进程常驻：亮屏状态复位，下次弹出时再定
         screenOn = true
         return out
@@ -124,7 +235,7 @@ class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
             running = false
             out += Effect.Stop
         }
-        val watch = shown || running
+        val watch = shown || shareSession || running
         if (watch != watching) {
             watching = watch
             out += Effect.Watch(watch)
@@ -150,6 +261,12 @@ class ClipGate(private val stopDelayMs: Long = STOP_DELAY_MS) {
 
         /** 键盘收起后多久停引擎 */
         const val STOP_DELAY_MS = 15_000L
+
+        /** 分享会话最长租期 */
+        const val SHARE_LEASE_MS = 5 * 60_000L
+
+        /** 图片发出后引擎多留多久（对端取原图） */
+        const val SHARE_GRACE_MS = 20_000L
 
         /**
          * 局域网同步合不合适：任一已连上的网络是 Wi-Fi 或以太网（VPN 叠在 Wi-Fi 上时 Wi-Fi 那个网络照样在列表里），
