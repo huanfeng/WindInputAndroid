@@ -150,7 +150,8 @@ object SyncHub {
         if (handle == null && !File(dirs.localRoot, "sync/settings.toml").isFile) return
         if (handle != null && !clipSettings().enabled) {
             // 已关：停掉可能还在跑的引擎、撤掉监听；清掉同步来的条目
-            applyGate(gate.onDestroy())
+            shareWanted = false
+            applyGate(gate.onDisabled())
             clipHost?.onClipDisabled()
             return
         }
@@ -178,20 +179,19 @@ object SyncHub {
     fun shareSessionStart(context: Context) {
         val app = context.applicationContext
         val dirs = (app as WindInputApp).dataDirs
-        if (handle == null && !File(dirs.localRoot, "sync/settings.toml").isFile) return
-        if (handle != null && !clipSettings().enabled) return
-        gateCtx = app
         shareWanted = true
-        val interactive = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
-        if (gate.watching) {
-            applyGate(gate.onShareStart(interactive))
-            return
-        }
+        gateCtx = app
+        // 查文件、读设置、查网络都在后台，回主线程再判（亮屏状态此时才取，期间页面关了就不起）
         clipExec.execute {
+            val h = handle
+            if (h == null && !File(dirs.localRoot, "sync/settings.toml").isFile) return@execute
+            if (h != null && !clipSettings().enabled) return@execute
             val net = queryNet(app)
             main.post {
+                if (!shareWanted) return@post
+                val interactive = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
                 applyGate(gate.onNetwork(net))
-                if (shareWanted) applyGate(gate.onShareStart(interactive))
+                applyGate(gate.onShareStart(interactive))
             }
         }
     }
@@ -205,22 +205,31 @@ object SyncHub {
     /** 分享页正在发送（UI 据此禁用发送，避免并发再发） */
     val shareBusy: Boolean get() = gate.sending
 
-    /** 空设备列表时回答「为什么」：后台读设置与密钥状态，回主线程给 [cb] */
-    fun shareStatus(cb: (ClipGate.ShareReason) -> Unit) {
+    /**
+     * 空设备列表时回答「为什么」：后台读设置与密钥状态，回主线程给 [cb]。没有句柄时与引擎一样先建句柄再读；
+     * 读不出来报 NotRunning，不误报「已关闭」。
+     */
+    fun shareStatus(context: Context, cb: (ClipGate.ShareReason) -> Unit) {
+        val app = context.applicationContext
+        val dirs = (app as WindInputApp).dataDirs
         clipExec.execute {
-            val h = handle
-            var enabled = false
-            var hasKey = false
-            if (h != null) {
-                try {
-                    enabled = SyncModel.parseForm(h.getSettings()).clip.enabled
+            val reason = try {
+                val core = CoreAccess.obtainCore(app)
+                if (core == null) {
+                    null
+                } else {
+                    val h = get(app, core, dirs)
+                    val enabled = SyncModel.parseForm(h.getSettings()).clip.enabled
                     val st = SyncModel.parseStatus(h.status())
-                    hasKey = st.hasKey || st.keyState != SyncModel.KeyState.NONE
-                } catch (e: Throwable) {
-                    Log.w(TAG, "share status failed", e)
+                    Pair(enabled, st.hasKey || st.keyState != SyncModel.KeyState.NONE)
                 }
+            } catch (e: Throwable) {
+                Log.w(TAG, "share status failed", e)
+                null
             }
-            main.post { cb(gate.shareReason(enabled, hasKey)) }
+            main.post {
+                cb(if (reason == null) ClipGate.ShareReason.NotRunning else gate.shareReason(reason.first, reason.second))
+            }
         }
     }
 
@@ -242,7 +251,7 @@ object SyncHub {
      * 已有发送在进行、或分享会话不在时返回 false 且不回调。文本成功与失败立即结束会话，图片成功留宽限。
      */
     fun sendTo(key: String, what: ShareContent, cb: (ShareResult) -> Unit): Boolean {
-        if (!gate.tryBeginSend()) return false
+        val token = gate.tryBeginSend() ?: return false
         val h = handle
         val image = what is ShareContent.Image
         Thread({
@@ -253,7 +262,7 @@ object SyncHub {
                 ShareResult.Failed
             }
             main.post {
-                applyGate(gate.onSendDone(image, r is ShareResult.Ok))
+                applyGate(gate.onSendDone(token, image, r is ShareResult.Ok))
                 cb(r)
             }
         }, "wind-share-send").start()
@@ -297,12 +306,10 @@ object SyncHub {
             }
         }
         // 核心一侧的「键盘」与「分享会话」两路各自对齐到闸门现状（只在变化时入队）
-        val kb = gate.running && (gate.shown || gate.stopPending)
-        val share = gate.running && gate.shareSession
-        if (kb != wantKb || share != wantShare) {
-            wantKb = kb
-            wantShare = share
-            reconcileEngine(app, kb, share)
+        val w = gate.wants()
+        if (w != lastWants) {
+            lastWants = w
+            reconcileEngine(app, w)
         }
     }
 
@@ -310,21 +317,23 @@ object SyncHub {
         if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "clip engine $what #$n (other $other)")
     }
 
-    private var wantKb = false
-    private var wantShare = false
+    private var lastWants = ClipGate.Wants(false, false)
 
     /** 以下两个只在 [clipExec] 线程上读写：核心一侧已经知道的状态 */
     private var coreKb = false
     private var coreShare = false
+    private var multicastHeld = false
 
     /**
      * 把核心一侧的「键盘显示」与「分享会话」对齐到 `kb` / `share`（后台队列里，先后不乱）。
      * 核心在两路任一为真时运行；先起后停，避免交接时引擎被拆掉重建。
      */
-    private fun reconcileEngine(app: Context, kb: Boolean, share: Boolean) {
+    private fun reconcileEngine(app: Context, w: ClipGate.Wants) {
         val dirs = (app as WindInputApp).dataDirs
+        val kb = w.kb
+        val share = w.share
         clipExec.execute {
-            if (kb == coreKb && share == coreShare) return@execute
+            if (ClipGate.reconcileNoop(w, coreKb, coreShare, multicastHeld)) return@execute
             try {
                 if (kb || share) {
                     val core = CoreAccess.obtainCore(app) ?: return@execute
@@ -335,6 +344,7 @@ object SyncHub {
                         return@execute
                     }
                     holdMulticast(app, "clip", true)
+                    multicastHeld = true
                     if (kb && !coreKb) {
                         h.clipStart()
                         coreKb = true
@@ -352,10 +362,15 @@ object SyncHub {
                     handle?.clipShareSessionEnd()
                     coreShare = false
                 }
-                if (!kb && !share) holdMulticast(app, "clip", false)
             } catch (e: Throwable) {
                 // 剪贴板同步失败不能影响输入
                 Log.w(TAG, "clip engine reconcile failed", e)
+            } finally {
+                // 两路都不要时无条件放锁：上面任何一步抛异常或早退都不能漏放
+                if (!kb && !share && multicastHeld) {
+                    multicastHeld = false
+                    holdMulticast(app, "clip", false)
+                }
             }
         }
     }

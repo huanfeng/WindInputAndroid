@@ -5,6 +5,8 @@ import com.windinput.ime.core.ClipGate.Net
 import com.windinput.ime.core.ClipGate.Transport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -274,10 +276,10 @@ class ClipGateTest {
         val g = shareGate()
         g.onShareStart()
         now = lease - 1
-        assertEquals(emptyList<Effect>(), g.onShareLeaseTimer())
+        assertEquals(listOf(Effect.ScheduleLease(1)), g.onShareLeaseTimer())
         assertTrue(g.running)
         now = lease
-        assertEquals(listOf(Effect.Stop, Effect.Watch(false)), g.onShareLeaseTimer())
+        assertEquals(listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)), g.onShareLeaseTimer())
         assertFalse(g.shareSession)
     }
 
@@ -288,7 +290,7 @@ class ClipGateTest {
         now = lease - 10
         assertEquals(listOf(Effect.ScheduleLease(lease)), g.onShareStart())
         now = lease + 5
-        assertEquals(emptyList<Effect>(), g.onShareLeaseTimer())
+        assertEquals(listOf(Effect.ScheduleLease(lease - 15)), g.onShareLeaseTimer())
         assertTrue(g.running)
     }
 
@@ -298,10 +300,10 @@ class ClipGateTest {
         for (ok in listOf(true, false)) {
             val g = shareGate()
             g.onShareStart()
-            assertTrue(g.tryBeginSend())
+            val t = g.tryBeginSend()!!
             assertEquals(
                 listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)),
-                g.onSendDone(image = false, ok = ok),
+                g.onSendDone(t, image = false, ok = ok),
             )
         }
     }
@@ -311,8 +313,8 @@ class ClipGateTest {
     fun imageFailureEndsImmediately() {
         val g = shareGate()
         g.onShareStart()
-        g.tryBeginSend()
-        assertEquals(listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)), g.onSendDone(true, false))
+        val t = g.tryBeginSend()!!
+        assertEquals(listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)), g.onSendDone(t, true, false))
     }
 
     /** 图片成功后留 20 秒宽限；期间页面关闭不理会，到点才停 */
@@ -320,8 +322,8 @@ class ClipGateTest {
     fun imageSuccessGraceThenEnd() {
         val g = shareGate()
         g.onShareStart()
-        g.tryBeginSend()
-        assertEquals(listOf(Effect.ScheduleGrace(grace)), g.onSendDone(true, true))
+        val t = g.tryBeginSend()!!
+        assertEquals(listOf(Effect.ScheduleGrace(grace)), g.onSendDone(t, true, true))
         assertEquals(emptyList<Effect>(), g.onShareEnd())
         assertTrue(g.running)
         assertEquals(listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)), g.onShareGraceTimer())
@@ -333,8 +335,8 @@ class ClipGateTest {
     fun startDuringGraceCancelsIt() {
         val g = shareGate()
         g.onShareStart()
-        g.tryBeginSend()
-        g.onSendDone(true, true)
+        val t = g.tryBeginSend()!!
+        g.onSendDone(t, true, true)
         assertEquals(listOf(Effect.ScheduleLease(lease), Effect.CancelGrace), g.onShareStart())
         assertEquals(emptyList<Effect>(), g.onShareGraceTimer())
         assertTrue(g.running)
@@ -344,14 +346,15 @@ class ClipGateTest {
     @Test
     fun noConcurrentSend() {
         val g = shareGate()
-        assertFalse(g.tryBeginSend()) // 没有会话
+        assertNull(g.tryBeginSend()) // 没有会话
         g.onShareStart()
-        assertTrue(g.tryBeginSend())
+        val t = g.tryBeginSend()
+        assertNotNull(t)
         assertTrue(g.sending)
-        assertFalse(g.tryBeginSend())
-        g.onSendDone(true, true)
+        assertNull(g.tryBeginSend())
+        g.onSendDone(t!!, true, true)
         assertFalse(g.sending)
-        assertTrue(g.tryBeginSend())
+        assertNotNull(g.tryBeginSend())
     }
 
     /** 空列表原因的优先级 */
@@ -366,15 +369,193 @@ class ClipGateTest {
         assertEquals(ClipGate.ShareReason.NotRunning, g.shareReason(true, true))
     }
 
-    /** 服务销毁连分享会话一起收掉 */
+    /** 服务销毁只收键盘一路，分享会话（属于 Activity）不动 */
     @Test
-    fun destroyEndsShare() {
+    fun destroyKeepsShare() {
+        val g = shareGate()
+        g.onShown()
+        g.onShareStart()
+        g.onDestroy()
+        assertTrue(g.shareSession)
+        assertTrue(g.running)
+        assertEquals(ClipGate.Wants(kb = false, share = true), g.wants())
+    }
+
+    /** 服务销毁时没有分享会话：照旧立即停 */
+    @Test
+    fun destroyWithoutShareStops() {
+        val g = shareGate()
+        g.onShown()
+        assertEquals(listOf(Effect.Stop, Effect.Watch(false)), g.onDestroy())
+    }
+
+    /** 同步剪贴板已关：连分享会话一起收，销毁时在途发送作废 */
+    @Test
+    fun disabledEndsShareAndInvalidatesSend() {
         val g = shareGate()
         g.onShareStart()
+        val t = g.tryBeginSend()!!
         assertEquals(
             listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)),
-            g.onDestroy(),
+            g.onDisabled(),
         )
         assertFalse(g.shareSession)
+        assertFalse(g.sending)
+        assertEquals(emptyList<Effect>(), g.onSendDone(t, true, true))
+    }
+
+    // ── 3b：审查修复 ──
+
+    /** 发送中页面关闭：会话保留，图片成功走宽限 */
+    @Test
+    fun endDuringSendingImageGetsGrace() {
+        val g = shareGate()
+        g.onShareStart()
+        val t = g.tryBeginSend()!!
+        assertEquals(emptyList<Effect>(), g.onShareEnd())
+        assertTrue(g.running)
+        assertEquals(listOf(Effect.ScheduleGrace(grace)), g.onSendDone(t, true, true))
+        assertTrue(g.running)
+    }
+
+    /** 发送中页面关闭：文本成功、失败立即结束 */
+    @Test
+    fun endDuringSendingTextEnds() {
+        for (ok in listOf(true, false)) {
+            val g = shareGate()
+            g.onShareStart()
+            val t = g.tryBeginSend()!!
+            g.onShareEnd()
+            assertEquals(
+                listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)),
+                g.onSendDone(t, false, ok),
+            )
+        }
+    }
+
+    /** 宽限被重进取消后再离开：仍按原截止，不重新给 20 秒也不立即停 */
+    @Test
+    fun graceDeadlineSurvivesReenter() {
+        val g = shareGate()
+        g.onShareStart()
+        val t = g.tryBeginSend()!!
+        g.onSendDone(t, true, true) // 截止 = 20s
+        now = 5_000
+        g.onShareStart() // 重进，取消待结束
+        now = 8_000
+        assertEquals(listOf(Effect.ScheduleGrace(grace - 8_000)), g.onShareEnd())
+        assertTrue(g.running)
+        now = grace
+        assertEquals(
+            listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)),
+            g.onShareGraceTimer(),
+        )
+    }
+
+    /** 宽限已过再离开：立即结束 */
+    @Test
+    fun graceDeadlinePassedEndsImmediately() {
+        val g = shareGate()
+        g.onShareStart()
+        val t = g.tryBeginSend()!!
+        g.onSendDone(t, true, true)
+        g.onShareStart()
+        now = grace + 1
+        assertEquals(
+            listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)),
+            g.onShareEnd(),
+        )
+    }
+
+    /** 旧会话的发送完成不影响新会话 */
+    @Test
+    fun staleSendDoesNotAffectNewSession() {
+        val g = shareGate()
+        g.onShareStart()
+        val old = g.tryBeginSend()!!
+        now = lease
+        g.onShareLeaseTimer() // 强制结束，sending 随之重置
+        assertFalse(g.sending)
+        g.onShareStart()
+        val fresh = g.tryBeginSend()!!
+        assertEquals(emptyList<Effect>(), g.onSendDone(old, false, true))
+        assertTrue(g.sending)
+        assertTrue(g.shareSession)
+        assertTrue(old != fresh)
+    }
+
+    /** 租期早到（被续租过）：补排剩余时间 */
+    @Test
+    fun earlyLeaseTimerReschedulesRemainder() {
+        val g = shareGate()
+        g.onShareStart()
+        now = 100_000
+        g.onShareStart()
+        now = lease // 旧定时器到点，新租期还剩 100 秒
+        assertEquals(listOf(Effect.ScheduleLease(100_000)), g.onShareLeaseTimer())
+        assertTrue(g.running)
+    }
+
+    /** 宽限期内租期到点：强制结束并撤掉宽限定时器 */
+    @Test
+    fun leaseExpiryDuringGraceCancelsGrace() {
+        val g = shareGate()
+        g.onShareStart()
+        val t = g.tryBeginSend()!!
+        g.onSendDone(t, true, true)
+        now = lease
+        assertEquals(
+            listOf(Effect.CancelLease, Effect.CancelGrace, Effect.Stop, Effect.Watch(false)),
+            g.onShareLeaseTimer(),
+        )
+    }
+
+    /** kb / share 两路各自的期望 */
+    @Test
+    fun wantsKeyboardAndShareOverlap() {
+        val g = shareGate()
+        assertEquals(ClipGate.Wants(false, false), g.wants())
+        g.onShown()
+        assertEquals(ClipGate.Wants(true, false), g.wants())
+        g.onShareStart()
+        assertEquals(ClipGate.Wants(true, true), g.wants())
+        g.onShareEnd()
+        assertEquals(ClipGate.Wants(true, false), g.wants())
+        g.onShareStart()
+        g.onHidden() // 分享在，不排延迟停止
+        assertEquals(ClipGate.Wants(false, true), g.wants())
+        g.onShareEnd()
+        assertEquals(ClipGate.Wants(false, false), g.wants())
+    }
+
+    /** 键盘收起排着延迟停止时，分享并存：到点后只剩分享 */
+    @Test
+    fun stopPendingFiresWithShare() {
+        val g = shareGate()
+        g.onShown()
+        g.onHidden()
+        assertEquals(ClipGate.Wants(true, false), g.wants())
+        g.onShareStart() // 撤掉延迟停止
+        assertEquals(emptyList<Effect>(), g.onStopTimer())
+        assertEquals(ClipGate.Wants(false, true), g.wants())
+    }
+
+    /** 引擎没在跑（熄屏）：两路都不要 */
+    @Test
+    fun wantsNothingWhenNotRunning() {
+        val g = shareGate()
+        g.onShown()
+        g.onShareStart()
+        g.onScreen(false)
+        assertEquals(ClipGate.Wants(false, false), g.wants())
+    }
+
+    /** 核心一侧对齐的空操作判定：两路都关且组播锁还持有时不能早退 */
+    @Test
+    fun reconcileNoopKeepsMulticastRelease() {
+        assertTrue(ClipGate.reconcileNoop(ClipGate.Wants(true, false), coreKb = true, coreShare = false, multicastHeld = true))
+        assertFalse(ClipGate.reconcileNoop(ClipGate.Wants(false, false), coreKb = false, coreShare = false, multicastHeld = true))
+        assertTrue(ClipGate.reconcileNoop(ClipGate.Wants(false, false), coreKb = false, coreShare = false, multicastHeld = false))
+        assertFalse(ClipGate.reconcileNoop(ClipGate.Wants(false, true), coreKb = false, coreShare = false, multicastHeld = false))
     }
 }

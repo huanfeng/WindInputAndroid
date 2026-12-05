@@ -74,6 +74,8 @@ class ClipGate(
     private var leaseDeadline = 0L
     private var leasePending = false
     private var gracePending = false
+    private var graceDeadline = 0L
+    private var generation = 0
     /** 一次发送正在进行（同一会话不得并发再发，UI 据此禁用按钮） */
     var sending = false
         private set
@@ -103,7 +105,7 @@ class ClipGate(
 
     /**
      * 「发送到」页打开或续租（`interactive` 同 [onShown]）。会话最长 [SHARE_LEASE_MS]，到期强制结束，
-     * 防页面被杀后会话泄漏；宽限期内再开则取消延迟结束。
+     * 防页面被杀后会话泄漏；宽限期内再开则取消延迟结束（宽限截止保留，再离开时按它算）。
      */
     fun onShareStart(interactive: Boolean = true): List<Effect> {
         val out = mutableListOf<Effect>()
@@ -119,15 +121,27 @@ class ClipGate(
         return out + settle()
     }
 
-    /** 「发送到」页关闭：键盘没显示就立即停（无去抖）；图片宽限期内不理会，等宽限到点 */
+    /**
+     * 「发送到」页关闭：键盘没显示就立即停（无去抖）。发送进行中不收（等 [onSendDone] 决定）；
+     * 图片宽限期内、或宽限截止还没到（被重进取消过）时，按截止延迟结束。
+     */
     fun onShareEnd(): List<Effect> {
-        if (gracePending) return emptyList()
+        if (!shareSession || gracePending || sending) return emptyList()
+        val left = graceDeadline - clock()
+        if (left > 0) {
+            gracePending = true
+            return listOf(Effect.ScheduleGrace(left))
+        }
         return endShare()
     }
 
     private fun endShare(): List<Effect> {
         val out = mutableListOf<Effect>()
         shareSession = false
+        // 在途发送作废：新会话不受旧发送完成回调影响
+        sending = false
+        generation++
+        graceDeadline = 0
         if (leasePending) {
             leasePending = false
             out += Effect.CancelLease
@@ -139,11 +153,11 @@ class ClipGate(
         return out + settle()
     }
 
-    /** 租期到点：没被续租就强制结束 */
+    /** 租期到点：没被续租就强制结束；到早了（续租过）补排剩余时间 */
     fun onShareLeaseTimer(): List<Effect> {
-        if (!shareSession || !leasePending || clock() < leaseDeadline) return emptyList()
-        leasePending = false
-        gracePending = false
+        if (!shareSession || !leasePending) return emptyList()
+        val left = leaseDeadline - clock()
+        if (left > 0) return listOf(Effect.ScheduleLease(left))
         return endShare()
     }
 
@@ -154,27 +168,33 @@ class ClipGate(
         return endShare()
     }
 
-    /** 要开始一次发送：已有发送在进行、或没有会话时返回 false */
-    fun tryBeginSend(): Boolean {
-        if (sending || !shareSession) return false
+    /** 要开始一次发送：已有发送在进行、或没有会话时返回 null；否则返回会话代数，交回 [onSendDone] */
+    fun tryBeginSend(): Int? {
+        if (sending || !shareSession) return null
         sending = true
-        return true
+        return generation
     }
 
     /**
-     * 一次发送结束。文本成功、失败立即结束会话；图片成功留 [SHARE_GRACE_MS] 宽限
-     * （对端要回来取原图）。会话已不在时只清忙标记。
+     * 一次发送结束（`token` 是 [tryBeginSend] 给的代数，会话已换过则忽略）。文本成功、失败立即结束会话；
+     * 图片成功留 [SHARE_GRACE_MS] 宽限（对端要回来取原图）。发送期间页面已关闭的也在这里收口。
      */
-    fun onSendDone(image: Boolean, ok: Boolean): List<Effect> {
+    fun onSendDone(token: Int, image: Boolean, ok: Boolean): List<Effect> {
+        if (token != generation || !shareSession) return emptyList()
         sending = false
-        if (!shareSession) return emptyList()
         if (ok && image) {
             if (gracePending) return emptyList()
+            graceDeadline = clock() + shareGraceMs
             gracePending = true
             return listOf(Effect.ScheduleGrace(shareGraceMs))
         }
         return endShare()
     }
+
+    /** 核心一侧两路的期望：键盘（含延迟停止排着）与分享会话 */
+    data class Wants(val kb: Boolean, val share: Boolean)
+
+    fun wants() = Wants(running && (shown || stopPending), running && shareSession)
 
     /** 分享页空列表时的原因；`clipEnabled`、`hasKey` 由调用方读设置与状态传入 */
     fun shareReason(clipEnabled: Boolean, hasKey: Boolean): ShareReason = when {
@@ -204,11 +224,19 @@ class ClipGate(
         return settle()
     }
 
-    /** 输入法服务销毁（或同步剪贴板已关）：不等延迟，立即停，撤掉监听 */
+    /** 输入法服务销毁：不等延迟，键盘一路立即收。分享会话属于页面，不动 */
     fun onDestroy(): List<Effect> {
         shown = false
-        val out = endShare() + settle(immediate = true)
+        val out = settle(immediate = true)
         // 判定对象随进程常驻：亮屏状态复位，下次弹出时再定
+        if (!shareSession) screenOn = true
+        return out
+    }
+
+    /** 同步剪贴板已关：键盘与分享会话一起收，撤掉监听 */
+    fun onDisabled(): List<Effect> {
+        shown = false
+        val out = endShare() + settle(immediate = true)
         screenOn = true
         return out
     }
@@ -258,6 +286,10 @@ class ClipGate(
         /** 这块网卡算不算局域网：名字像热点 / 共享 / 有线，up，且带私网 IPv4 */
         fun isLanIface(i: Iface): Boolean =
             i.up && i.privateV4 && TETHER_PREFIXES.any { i.name.lowercase().startsWith(it) }
+
+        /** 核心一侧已对齐且没有组播锁要放：本次对齐什么都不用做 */
+        fun reconcileNoop(w: Wants, coreKb: Boolean, coreShare: Boolean, multicastHeld: Boolean): Boolean =
+            w.kb == coreKb && w.share == coreShare && (w.kb || w.share || !multicastHeld)
 
         /** 键盘收起后多久停引擎 */
         const val STOP_DELAY_MS = 15_000L
