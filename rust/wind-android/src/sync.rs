@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use wind_mobile::sync::{ClipSink, DeviceHint, MobileSync};
+use wind_mobile::sync::{ClipSink, DeviceHint, MobileSync, ShareResult as Res, ShareWhat as What};
 
 use crate::WindCore;
 
@@ -29,6 +29,51 @@ impl std::error::Error for SyncError {}
 
 fn failed(reason: String) -> SyncError {
     SyncError::Failed { reason }
+}
+
+/// 「发送到」页可选的在线设备；`key` 发送时原样传回。
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SharePeer {
+    pub key: String,
+    pub name: String,
+    pub online: bool,
+}
+
+/// 「发送到」的内容；图片须是 PNG。
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum ShareContent {
+    Text { text: String },
+    Image { png: Vec<u8> },
+}
+
+/// 「发送到」的结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ShareResult {
+    Ok,
+    NoPeer,
+    Offline,
+    TooLarge { max_mb: u32 },
+    TooLong { max_kb: u32 },
+    Disabled,
+    NotRunning,
+    Empty,
+    Failed,
+}
+
+impl From<Res> for ShareResult {
+    fn from(r: Res) -> Self {
+        match r {
+            Res::Ok => Self::Ok,
+            Res::NoPeer => Self::NoPeer,
+            Res::Offline => Self::Offline,
+            Res::TooLarge { max_mb } => Self::TooLarge { max_mb },
+            Res::TooLong { max_kb } => Self::TooLong { max_kb },
+            Res::Disabled => Self::Disabled,
+            Res::NotRunning => Self::NotRunning,
+            Res::Empty => Self::Empty,
+            Res::Failed => Self::Failed,
+        }
+    }
 }
 
 /// 局域网剪贴板的宿主回调（同步线程调用，**非主线程**，Kotlin 侧自行 post）。
@@ -167,6 +212,38 @@ impl MobileSyncHandle {
     /// 键盘收起：停掉局域网监听与公告（立即返回）
     pub fn clip_stop(&self) {
         self.inner.clip_stop();
+    }
+
+    /// 「发送到」页打开：键盘没显示也拉起局域网引擎（可叠加，立即返回）
+    pub fn clip_share_session_start(&self) {
+        self.inner.clip_share_session_start();
+    }
+
+    /// 「发送到」页关闭：键盘仍显示时引擎继续运行（立即返回）
+    pub fn clip_share_session_end(&self) {
+        self.inner.clip_share_session_end();
+    }
+
+    /// 当前在线的同圈设备（毫秒级，不等网络）；引擎没在运行为空
+    pub fn clip_share_peers(&self) -> Vec<SharePeer> {
+        self.inner
+            .clip_share_peers()
+            .into_iter()
+            .map(|p| SharePeer {
+                key: p.key,
+                name: p.name,
+                online: p.online,
+            })
+            .collect()
+    }
+
+    /// 把文字或 PNG 图片只发给 `key` 指的设备并等回执（最多约 8.5 秒，**须在后台线程调用**）
+    pub fn clip_send_to(&self, key: String, what: ShareContent) -> ShareResult {
+        let what = match what {
+            ShareContent::Text { text } => What::Text(text),
+            ShareContent::Image { png } => What::Image(png),
+        };
+        self.inner.clip_send_to(&key, what).into()
     }
 
     /// 本机复制了这段文本；`excluded` = 来源标了敏感（密码管理器），不发送。立即返回
