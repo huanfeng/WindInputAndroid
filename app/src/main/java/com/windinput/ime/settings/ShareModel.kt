@@ -92,8 +92,10 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
         inited = true
         ui = ui.copy(message = ctx.getString(R.string.share_loading))
         val mime = intent.type
-        val extraText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-        val all = streamsOf(intent)
+        val (extraText, all) = ShareInput.readExtras(
+            { intent.getCharSequenceExtra(Intent.EXTRA_TEXT) },
+            { streamsOf(intent) },
+        )
         val screen = ShareInput.screen(all.map { ShareInput.StreamRef(it.scheme, it.authority) }, ctx.packageName)
         if (screen.reject != null) {
             reject(rejectText(screen.reject))
@@ -155,7 +157,7 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
                     .orEmpty().filterIsInstance<Uri>()
             else -> emptyList()
         }
-    } catch (e: Throwable) {
+    } catch (e: Exception) {
         emptyList()
     }
 
@@ -293,6 +295,8 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
             dispatch(peer, ShareContent.Text(t))
             return
         }
+        // 多图：读取转码期间让会话续租（宽限可能已到点把会话收了，这里重新拉起）
+        if (idx > 0) SyncHub.shareSessionStart(ctx)
         val uri = images[idx]
         val mb = maxMbCache
         prepCancelled = false
@@ -414,7 +418,12 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
                         when {
                             b == null -> Prepared.Fail(R.string.share_reject_bad_image)
                             ShareInput.sampleSize(b.first, b.second) == null -> Prepared.Fail(R.string.share_reject_image_dims)
-                            else -> Prepared.Png(bytes)
+                            ShareInput.pngPassThrough(b.first, b.second) -> Prepared.Png(bytes)
+                            else -> {
+                                // 像素超预算：缩小转码
+                                val png = toPng(bytes) ?: return Prepared.Fail(R.string.share_reject_bad_image)
+                                if (png.size > max) tooLarge else Prepared.Png(png)
+                            }
                         }
                     }
                     ShareInput.ImageStep.CONVERT -> {

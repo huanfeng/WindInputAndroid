@@ -174,4 +174,27 @@ class ShareInputTest {
         assertEquals(ShareInput.Plan.Reject(ShareInput.Reject.TOO_MANY), ShareInput.plan("image/*", null, mimes))
         assertEquals(ShareInput.Plan.Images(ShareInput.MAX_IMAGES), ShareInput.plan("image/*", null, mimes.dropLast(1)))
     }
+
+    /** 取分享内容时任何一步抛异常（坏包裹、类型不符）都当没有可分享内容 */
+    @Test
+    fun readExtrasSwallowsBadParcel() {
+        val (t, s) = ShareInput.readExtras<String>({ throw ClassCastException() }, { listOf("a") })
+        assertNull(t)
+        assertTrue(s.isEmpty())
+        val (t2, s2) = ShareInput.readExtras<String>({ "hi" }, { throw IllegalStateException("bad parcel") })
+        assertNull(t2)
+        assertTrue(s2.isEmpty())
+        val (t3, s3) = ShareInput.readExtras({ "hi" }, { listOf("a") })
+        assertEquals("hi", t3)
+        assertEquals(listOf("a"), s3)
+    }
+
+    /** PNG 直通也要在像素预算内，超了走转码缩小 */
+    @Test
+    fun pngPassThroughRespectsPixelBudget() {
+        assertTrue(ShareInput.pngPassThrough(4000, 3000)) // 恰 1200 万
+        assertFalse(ShareInput.pngPassThrough(4001, 3000))
+        assertFalse(ShareInput.pngPassThrough(30000, 30000))
+        assertFalse(ShareInput.pngPassThrough(0, 100))
+    }
 }

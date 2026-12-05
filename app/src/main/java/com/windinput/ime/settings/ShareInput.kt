@@ -114,6 +114,18 @@ object ShareInput {
         else -> ImageStep.CONVERT
     }
 
+    /** PNG 能否原样直通：像素数在解码预算内（超了走转码缩小，对端才解得动） */
+    fun pngPassThrough(w: Int, h: Int): Boolean =
+        w > 0 && h > 0 && w.toLong() * h <= MAX_DECODE_PIXELS
+
+    /** 取分享内容（文字与流）：任何一步抛异常（坏包裹、类型不符）都当没有可分享内容 */
+    fun <T> readExtras(text: () -> CharSequence?, streams: () -> List<T>): Pair<String?, List<T>> = try {
+        val t = text()?.toString()
+        t to streams()
+    } catch (e: Exception) {
+        null to emptyList()
+    }
+
     /** 按只读出的尺寸定 `inSampleSize`（2 的幂，使像素数不超预算）；尺寸不可信返回 null（不解码） */
     fun sampleSize(w: Int, h: Int): Int? {
         if (w <= 0 || h <= 0 || w > REJECT_SIDE || h > REJECT_SIDE) return null

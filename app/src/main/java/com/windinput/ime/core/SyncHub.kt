@@ -151,8 +151,7 @@ object SyncHub {
         if (handle != null && !clipSettings().enabled) {
             // 已关：停掉可能还在跑的引擎、撤掉监听；清掉同步来的条目
             shareWanted = false
-            applyGate(gate.onDisabled())
-            clipHost?.onClipDisabled()
+            disableAll()
             return
         }
         gateCtx = app
@@ -184,8 +183,11 @@ object SyncHub {
         // 查文件、读设置、查网络都在后台，回主线程再判（亮屏状态此时才取，期间页面关了就不起）
         clipExec.execute {
             val h = handle
-            if (h == null && !File(dirs.localRoot, "sync/settings.toml").isFile) return@execute
-            if (h != null && !clipSettings().enabled) return@execute
+            val off = if (h == null) !File(dirs.localRoot, "sync/settings.toml").isFile else !clipSettings().enabled
+            if (off) {
+                main.post { if (shareWanted) disableAll() }
+                return@execute
+            }
             val net = queryNet(app)
             main.post {
                 if (!shareWanted) return@post
@@ -213,9 +215,12 @@ object SyncHub {
         val app = context.applicationContext
         val dirs = (app as WindInputApp).dataDirs
         clipExec.execute {
+            val noSettings = handle == null && !File(dirs.localRoot, "sync/settings.toml").isFile
             val reason = try {
-                val core = CoreAccess.obtainCore(app)
-                if (core == null) {
+                val core = if (noSettings) null else CoreAccess.obtainCore(app)
+                if (noSettings) {
+                    Pair(false, false)
+                } else if (core == null) {
                     null
                 } else {
                     val h = get(app, core, dirs)
@@ -313,6 +318,13 @@ object SyncHub {
         }
     }
 
+    /** 同步剪贴板已关（主线程）：键盘与分享会话一起收，复位 shareWanted，清掉同步来的条目 */
+    private fun disableAll() {
+        shareWanted = false
+        applyGate(gate.onDisabled())
+        clipHost?.onClipDisabled()
+    }
+
     private fun logEngine(what: String, n: Int, other: Int) {
         if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "clip engine $what #$n (other $other)")
     }
@@ -340,7 +352,7 @@ object SyncHub {
                     val h = get(app, core, dirs)
                     ensureClipListener(h)
                     if (!SyncModel.parseForm(h.getSettings()).clip.enabled) {
-                        main.post { clipHost?.onClipDisabled() }
+                        main.post { disableAll() }
                         return@execute
                     }
                     holdMulticast(app, "clip", true)

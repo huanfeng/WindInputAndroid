@@ -326,6 +326,7 @@ class ClipGateTest {
         assertEquals(listOf(Effect.ScheduleGrace(grace)), g.onSendDone(t, true, true))
         assertEquals(emptyList<Effect>(), g.onShareEnd())
         assertTrue(g.running)
+        now = grace
         assertEquals(listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)), g.onShareGraceTimer())
         assertFalse(g.running)
     }
@@ -473,8 +474,7 @@ class ClipGateTest {
         val g = shareGate()
         g.onShareStart()
         val old = g.tryBeginSend()!!
-        now = lease
-        g.onShareLeaseTimer() // 强制结束，sending 随之重置
+        g.onDisabled() // 会话结束，sending 随之重置
         assertFalse(g.sending)
         g.onShareStart()
         val fresh = g.tryBeginSend()!!
@@ -557,5 +557,125 @@ class ClipGateTest {
         assertFalse(ClipGate.reconcileNoop(ClipGate.Wants(false, false), coreKb = false, coreShare = false, multicastHeld = true))
         assertTrue(ClipGate.reconcileNoop(ClipGate.Wants(false, false), coreKb = false, coreShare = false, multicastHeld = false))
         assertFalse(ClipGate.reconcileNoop(ClipGate.Wants(false, true), coreKb = false, coreShare = false, multicastHeld = false))
+    }
+
+    // ── FW：多图连发 ──
+
+    /** 连发 5 张，每张间隔 8 秒、总长超过 20 秒：会话一直在，旧宽限定时器到点只会顺延 */
+    @Test
+    fun multiImageSessionSurvivesFirstGrace() {
+        val g = shareGate()
+        g.onShareStart()
+        var pendingTimerAt = Long.MAX_VALUE
+        for (i in 0 until 5) {
+            now = i * 8_000L
+            if (now >= pendingTimerAt) {
+                // 旧定时器到点（真实环境里会被后一次排程顶掉，这里照样放它走一遍）
+                val e = g.onShareGraceTimer()
+                assertTrue(e.none { it == Effect.Stop })
+                pendingTimerAt = Long.MAX_VALUE
+            }
+            val t = g.tryBeginSend()!!
+            now += 4_000
+            val e = g.onSendDone(t, true, true)
+            assertEquals(listOf(Effect.ScheduleGrace(grace)), e)
+            pendingTimerAt = now + grace
+            assertTrue(g.running)
+        }
+        // 最后一张之后 20 秒才收
+        now = 4 * 8_000L + 4_000 + grace
+        assertEquals(
+            listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)),
+            g.onShareGraceTimer(),
+        )
+    }
+
+    /** 宽限在两张之间到点：会话收掉，下一张 tryBeginSend 被拒（页面要重新 start） */
+    @Test
+    fun graceExpiresBetweenImages() {
+        val g = shareGate()
+        g.onShareStart()
+        val t = g.tryBeginSend()!!
+        g.onSendDone(t, true, true)
+        now = grace
+        assertEquals(
+            listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)),
+            g.onShareGraceTimer(),
+        )
+        assertNull(g.tryBeginSend())
+    }
+
+    /** 宽限在某张发送中途到点：先不收，交给 onSendDone；图片成功重排宽限 */
+    @Test
+    fun graceExpiresDuringSendImageOk() {
+        val g = shareGate()
+        g.onShareStart()
+        val t1 = g.tryBeginSend()!!
+        g.onSendDone(t1, true, true)
+        now = 15_000
+        val t2 = g.tryBeginSend()!!
+        now = grace
+        assertEquals(emptyList<Effect>(), g.onShareGraceTimer())
+        assertTrue(g.running)
+        now = grace + 3_000
+        assertEquals(listOf(Effect.ScheduleGrace(grace)), g.onSendDone(t2, true, true))
+        assertTrue(g.running)
+    }
+
+    /** 宽限在发送中途到点，随后这张失败：立即结束 */
+    @Test
+    fun graceExpiresDuringSendThenFails() {
+        val g = shareGate()
+        g.onShareStart()
+        val t1 = g.tryBeginSend()!!
+        g.onSendDone(t1, true, true)
+        now = 15_000
+        val t2 = g.tryBeginSend()!!
+        now = grace
+        g.onShareGraceTimer()
+        assertEquals(
+            listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)),
+            g.onSendDone(t2, true, false),
+        )
+    }
+
+    /** 租期在发送中到点：不收，发送完成时才收 */
+    @Test
+    fun leaseExpiresDuringSend() {
+        val g = shareGate()
+        g.onShareStart()
+        val t = g.tryBeginSend()!!
+        now = lease
+        assertEquals(emptyList<Effect>(), g.onShareLeaseTimer())
+        assertTrue(g.running)
+        now = lease + 1_000
+        assertEquals(
+            listOf(Effect.CancelLease, Effect.Stop, Effect.Watch(false)),
+            g.onSendDone(t, true, true),
+        )
+    }
+
+    /** 开始发送顺带续租：租期从此刻重算 */
+    @Test
+    fun beginSendRenewsLease() {
+        val g = shareGate()
+        g.onShareStart()
+        now = lease - 1_000
+        g.tryBeginSend()
+        now = lease
+        assertEquals(listOf(Effect.ScheduleLease(lease - 1_000)), g.onShareLeaseTimer())
+        assertTrue(g.running)
+    }
+
+    /** 同步剪贴板已关：键盘与分享一起收，两路期望都为空 */
+    @Test
+    fun disabledClearsBothWants() {
+        val g = shareGate()
+        g.onShown()
+        g.onShareStart()
+        g.onDisabled()
+        assertEquals(ClipGate.Wants(false, false), g.wants())
+        assertFalse(g.shareSession)
+        assertFalse(g.shown)
     }
 }

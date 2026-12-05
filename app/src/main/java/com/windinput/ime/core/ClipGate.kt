@@ -158,13 +158,19 @@ class ClipGate(
         if (!shareSession || !leasePending) return emptyList()
         val left = leaseDeadline - clock()
         if (left > 0) return listOf(Effect.ScheduleLease(left))
+        // 发送进行中不收，由 onSendDone 判（那时租期仍过期就收）
+        if (sending) return emptyList()
         return endShare()
     }
 
     /** 图片发出后的宽限到点 */
     fun onShareGraceTimer(): List<Effect> {
         if (!gracePending) return emptyList()
+        val left = graceDeadline - clock()
+        if (left > 0) return listOf(Effect.ScheduleGrace(left))
         gracePending = false
+        // 发送进行中不收（多图连发），由 onSendDone 决定
+        if (sending) return emptyList()
         return endShare()
     }
 
@@ -172,6 +178,8 @@ class ClipGate(
     fun tryBeginSend(): Int? {
         if (sending || !shareSession) return null
         sending = true
+        // 发送期间视为续租
+        leaseDeadline = clock() + shareLeaseMs
         return generation
     }
 
@@ -182,8 +190,10 @@ class ClipGate(
     fun onSendDone(token: Int, image: Boolean, ok: Boolean): List<Effect> {
         if (token != generation || !shareSession) return emptyList()
         sending = false
+        // 发送中租期到点没收，这里补收
+        if (clock() >= leaseDeadline) return endShare()
         if (ok && image) {
-            if (gracePending) return emptyList()
+            // 多图连发：每张成功都把宽限截止重排到「现在 + 宽限」
             graceDeadline = clock() + shareGraceMs
             gracePending = true
             return listOf(Effect.ScheduleGrace(shareGraceMs))
