@@ -1,0 +1,149 @@
+package com.windinput.ime.settings
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import com.windinput.ime.R
+import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
+
+/**
+ * 系统分享菜单「发送到（清风）」：把分享来的图片 / 文字经局域网发给选定的一台设备。
+ *
+ * 透明壳 + 底部卡片。流程与状态在 [ShareModel]（转屏不重建、不重复发送）；
+ * 引擎会话与页面前台成对：onStart 起、onStop 停，onDestroy 兜底再停一次（幂等）。
+ */
+class ShareToActivity : ComponentActivity() {
+
+    private lateinit var model: ShareModel
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        model = ViewModelProvider(this)[ShareModel::class.java]
+        model.init(intent)
+        val theme = ThemeController(ColorSchemeMode.System)
+        setContent {
+            MiuixTheme(controller = theme) {
+                ShareScreen(model, onClose = { finish() })
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        model.onShown()
+    }
+
+    override fun onStop() {
+        model.onHidden()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing || isDestroyed) com.windinput.ime.core.SyncHub.shareSessionEnd()
+        super.onDestroy()
+    }
+}
+
+@Composable
+private fun ShareScreen(model: ShareModel, onClose: () -> Unit) {
+    val ui = model.ui
+    val sending = ui.phase == ShareModel.Phase.SENDING
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.4f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, enabled = !sending) { onClose() },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Card(
+            Modifier
+                .navigationBarsPadding()
+                .padding(12.dp)
+                .fillMaxWidth()
+                // 吃掉卡片上的点按，免得落到下面的遮罩上关掉页面
+                .pointerInput(Unit) { detectTapGestures { } },
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.share_title), style = MiuixTheme.textStyles.title4)
+                when (ui.phase) {
+                    ShareModel.Phase.PICK -> PickBody(model, onClose)
+                    ShareModel.Phase.SENDING -> {
+                        Text(ui.message)
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    ShareModel.Phase.FAILED -> {
+                        Text(ui.message, color = MiuixTheme.colorScheme.error)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(stringResource(R.string.share_cancel), onClick = onClose, modifier = Modifier.weight(1f))
+                            TextButton(stringResource(R.string.share_retry), onClick = { model.retry() }, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    ShareModel.Phase.SENT -> {
+                        Text(ui.message)
+                        if (ui.note.isNotEmpty()) {
+                            Text(ui.note, fontSize = MiuixTheme.textStyles.footnote1.fontSize, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        }
+                        TextButton(stringResource(R.string.share_close), onClick = onClose, modifier = Modifier.fillMaxWidth())
+                        LaunchedEffect(Unit) {
+                            delay(ui.autoCloseMs)
+                            onClose()
+                        }
+                    }
+                    ShareModel.Phase.REJECTED -> {
+                        Text(ui.message, color = MiuixTheme.colorScheme.error)
+                        TextButton(stringResource(R.string.share_close), onClick = onClose, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickBody(model: ShareModel, onClose: () -> Unit) {
+    val ui = model.ui
+    Text(ui.message, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    if (ui.peers.isEmpty()) {
+        Text(ui.emptyHint.ifEmpty { stringResource(R.string.share_searching) })
+    } else {
+        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+            ui.peers.forEach { p ->
+                BasicComponent(title = p.name, onClick = { model.onPeerClick(p) })
+            }
+        }
+    }
+    TextButton(stringResource(R.string.share_cancel), onClick = onClose, modifier = Modifier.fillMaxWidth())
+}

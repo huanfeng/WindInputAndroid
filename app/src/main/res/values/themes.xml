@@ -13,4 +13,9 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
+
+    <!-- 「发送到」分享页：透明壳 + 自绘底部卡片，叠在来源应用上面 -->
+    <style name="Theme.WindInput.ShareDialog" parent="Theme.WindInput.Translucent">
+        <item name="android:windowCloseOnTouchOutside">false</item>
+    </style>
 </resources>

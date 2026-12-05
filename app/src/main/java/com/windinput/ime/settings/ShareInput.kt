@@ -1,0 +1,84 @@
+package com.windinput.ime.settings
+
+/**
+ * 「发送到」分享入口的纯判定（不碰 Android，JVM 单测直接测）：分享来的是文本还是图片、文本能不能发、
+ * 图片要不要转 PNG、解码时缩多少。上限与核心一致：文本 16 KB（UTF-8 字节），图片随设置的 `image_max_mb`。
+ */
+object ShareInput {
+
+    /** 核心单条文本上限（字节，与引擎 `MAX_TEXT` 一致；超了核心也会拒） */
+    const val MAX_TEXT_BYTES = 16 * 1024
+
+    /** 解码后像素上限（ARGB 约 48 MB），超了按 2 的幂缩小采样 */
+    const val MAX_DECODE_PIXELS = 12_000_000L
+
+    /** 声明单边超过此值直接不解（畸形文件可声明巨大尺寸） */
+    const val REJECT_SIDE = 65_536
+
+    enum class Kind { TEXT, IMAGE, OTHER }
+
+    enum class Reject { EMPTY, TEXT_TOO_LONG, UNSUPPORTED }
+
+    sealed class Plan {
+        data class Text(val text: String) : Plan()
+        data class Images(val count: Int) : Plan()
+        data class Reject(val reason: ShareInput.Reject) : Plan()
+    }
+
+    /** 逐张图片的处理决定 */
+    enum class ImageStep { PASS_PNG, CONVERT, TOO_LARGE }
+
+    fun kindOf(mime: String?): Kind {
+        val m = mime?.substringBefore(';')?.trim()?.lowercase() ?: return Kind.OTHER
+        return when {
+            m.startsWith("image/") -> Kind.IMAGE
+            m == "text/plain" -> Kind.TEXT
+            else -> Kind.OTHER
+        }
+    }
+
+    /**
+     * 由意图的 MIME、`EXTRA_TEXT` 与各 `EXTRA_STREAM` 的类型（取不到为 null）定本次要发什么。
+     * 图片优先于文本（图片分享常附带标题 / 链接文字）；流里有明确的非图片类型就整体拒绝。
+     */
+    fun plan(mime: String?, text: String?, streamMimes: List<String?>): Plan {
+        return when (kindOf(mime)) {
+            Kind.TEXT -> textPlan(text)
+            Kind.IMAGE -> {
+                if (streamMimes.isEmpty()) return Plan.Reject(Reject.EMPTY)
+                if (streamMimes.any { it != null && kindOf(it) != Kind.IMAGE }) return Plan.Reject(Reject.UNSUPPORTED)
+                Plan.Images(streamMimes.size)
+            }
+            Kind.OTHER -> Plan.Reject(Reject.UNSUPPORTED)
+        }
+    }
+
+    private fun textPlan(text: String?): Plan {
+        if (text.isNullOrBlank()) return Plan.Reject(Reject.EMPTY)
+        if (text.toByteArray(Charsets.UTF_8).size > MAX_TEXT_BYTES) return Plan.Reject(Reject.TEXT_TOO_LONG)
+        return Plan.Text(text)
+    }
+
+    fun isPng(head: ByteArray): Boolean {
+        val sig = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        return head.size >= sig.size && sig.indices.all { head[it] == sig[it] }
+    }
+
+    /**
+     * 读到图片字节后：PNG 原样发（超限拒绝），其余解码转 PNG。`size` 未知传 -1。
+     * 非 PNG 源文件本身已超限时，转出来的 PNG 只会更大，同样拒绝。
+     */
+    fun imageStep(isPng: Boolean, size: Long, maxBytes: Long): ImageStep = when {
+        size > maxBytes -> ImageStep.TOO_LARGE
+        isPng -> ImageStep.PASS_PNG
+        else -> ImageStep.CONVERT
+    }
+
+    /** 按只读出的尺寸定 `inSampleSize`（2 的幂，使像素数不超预算）；尺寸不可信返回 null（不解码） */
+    fun sampleSize(w: Int, h: Int): Int? {
+        if (w <= 0 || h <= 0 || w > REJECT_SIDE || h > REJECT_SIDE) return null
+        var s = 1
+        while ((w.toLong() / s) * (h.toLong() / s) > MAX_DECODE_PIXELS) s *= 2
+        return s
+    }
+}

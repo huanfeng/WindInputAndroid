@@ -5,4 +5,38 @@
     <!-- 兜底子类型的标签：API 34+ 按启用的方案另注册子类型（标签 = 方案名，见 SchemaSubtypes），
          更早的系统、或方案还没注册上时显示这一行 -->
     <string name="subtype_zh">清风输入法</string>
+
+    <!-- 「发送到」分享目标页（ShareToActivity） -->
+    <string name="share_label">发送到（清风）</string>
+    <string name="share_title">发送到</string>
+    <string name="share_cancel">取消</string>
+    <string name="share_retry">重试</string>
+    <string name="share_close">完成</string>
+    <string name="share_searching">正在查找同圈设备…</string>
+    <string name="share_no_peer">没发现同圈设备，确认在同一 Wi-Fi</string>
+    <string name="share_reason_no_lan">没连上 Wi-Fi 或有线网络，连上后再试</string>
+    <string name="share_reason_clip_disabled">同步剪贴板没开，请先在设置里打开</string>
+    <string name="share_reason_no_key">还没有同步密钥，请先在设置里配对设备</string>
+    <string name="share_reason_not_running">同步没有运行，请稍后重试</string>
+    <string name="share_pick_hint_text">选择要发送文字的设备</string>
+    <string name="share_pick_hint_image">选择要发送图片的设备</string>
+    <string name="share_pick_hint_images">选择要发送 %1$d 张图片的设备</string>
+    <string name="share_sending">正在发给 %1$s…</string>
+    <string name="share_sending_progress">正在发给 %1$s（%2$d/%3$d）</string>
+    <string name="share_sent">已发给 %1$s</string>
+    <string name="share_sent_images">已发给 %1$s（共 %2$d 张）</string>
+    <string name="share_sent_image_note">对方需开启同步图片才会收到</string>
+    <string name="share_failed_partial">已发 %1$d/%2$d 张后中断：%3$s</string>
+    <string name="share_reject_empty">没有可发送的内容</string>
+    <string name="share_reject_unsupported">不支持的内容，只能发送文字和图片</string>
+    <string name="share_reject_text_too_long">文字超过 %1$d KB，发不了</string>
+    <string name="share_reject_bad_image">不支持的图片</string>
+    <string name="share_reject_image_too_large">图片超过 %1$d MB 上限</string>
+    <string name="share_reject_image_read">读不了这张图片</string>
+    <string name="share_err_no_peer">找不到这台设备，请重新选择</string>
+    <string name="share_err_offline">对方不在线</string>
+    <string name="share_err_disabled">同步剪贴板已关闭</string>
+    <string name="share_err_not_running">同步没有运行，请重试</string>
+    <string name="share_err_failed">发送失败，请重试</string>
+    <string name="share_err_interrupted">发送中断，请重试</string>
 </resources>
