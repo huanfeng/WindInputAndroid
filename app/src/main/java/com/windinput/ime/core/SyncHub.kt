@@ -238,6 +238,11 @@ object SyncHub {
         }
     }
 
+    /** 分享会话在、引擎已就绪（排在引擎对齐任务之后查，回主线程给 [cb]） */
+    fun shareReady(context: Context, cb: (Boolean) -> Unit) {
+        shareStatus(context) { cb(it == ClipGate.ShareReason.Ok && gate.shareSession) }
+    }
+
     /** 当前在线的同圈设备（后台取，回主线程给 [cb]）；引擎没在运行为空 */
     fun sharePeers(cb: (List<SharePeer>) -> Unit) {
         clipExec.execute {

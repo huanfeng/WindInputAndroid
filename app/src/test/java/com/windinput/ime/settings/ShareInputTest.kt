@@ -197,4 +197,15 @@ class ShareInputTest {
         assertFalse(ShareInput.pngPassThrough(30000, 30000))
         assertFalse(ShareInput.pngPassThrough(0, 100))
     }
+
+    /** 发送被拒后等会话与引擎就绪：就绪即重发，没就绪等到上限才放弃 */
+    @Test
+    fun retryDecisionWaitsThenGivesUp() {
+        assertEquals(ShareInput.Retry.SEND, ShareInput.retryDecision(0, true))
+        assertEquals(ShareInput.Retry.WAIT, ShareInput.retryDecision(0, false))
+        assertEquals(ShareInput.Retry.WAIT, ShareInput.retryDecision(ShareInput.RETRY_WAIT_MS - 1, false))
+        assertEquals(ShareInput.Retry.GIVE_UP, ShareInput.retryDecision(ShareInput.RETRY_WAIT_MS, false))
+        // 恰在上限时就绪：仍发
+        assertEquals(ShareInput.Retry.SEND, ShareInput.retryDecision(ShareInput.RETRY_WAIT_MS, true))
+    }
 }

@@ -114,6 +114,19 @@ object ShareInput {
         else -> ImageStep.CONVERT
     }
 
+    enum class Retry { SEND, WAIT, GIVE_UP }
+
+    /** 发送被拒（会话不在 / 引擎还没起）后等就绪的最长时间与查询间隔 */
+    const val RETRY_WAIT_MS = 5_000L
+    const val RETRY_POLL_MS = 200L
+
+    /** 已等 `elapsedMs`、此刻会话与引擎就绪与否：就绪即重发；没就绪等到上限才放弃 */
+    fun retryDecision(elapsedMs: Long, ready: Boolean): Retry = when {
+        ready -> Retry.SEND
+        elapsedMs >= RETRY_WAIT_MS -> Retry.GIVE_UP
+        else -> Retry.WAIT
+    }
+
     /** PNG 能否原样直通：像素数在解码预算内（超了走转码缩小，对端才解得动） */
     fun pngPassThrough(w: Int, h: Int): Boolean =
         w > 0 && h > 0 && w.toLong() * h <= MAX_DECODE_PIXELS

@@ -318,7 +318,11 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
         if (ui.cancellable) prepCancelled = true
     }
 
-    private fun dispatch(peer: SharePeer, what: ShareContent) {
+    /**
+     * 发一项。会话不在（两张之间宽限到点收掉了）或引擎还没起（NotRunning）时不立即报中断：
+     * 先拉起会话，等就绪（最多 [ShareInput.RETRY_WAIT_MS]，主线程 Handler 轮询）后重发一次。
+     */
+    private fun dispatch(peer: SharePeer, what: ShareContent, retried: Boolean = false) {
         val started = SyncHub.sendTo(peer.key, what) { r ->
             if (cleared) {
                 // 页面已关：不再发下一张，只把完成的结果告诉用户
@@ -327,14 +331,35 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
                 }
                 return@sendTo
             }
-            if (r is ShareResult.Ok) {
-                idx++
-                step()
-            } else {
-                fail(resultText(r))
+            when {
+                r is ShareResult.Ok -> {
+                    idx++
+                    step()
+                }
+                r is ShareResult.NotRunning && !retried -> awaitSessionThenSend(peer, what)
+                else -> fail(resultText(r))
             }
         }
-        if (!started) fail(ctx.getString(R.string.share_err_interrupted))
+        if (!started) {
+            if (retried) fail(ctx.getString(R.string.share_err_interrupted)) else awaitSessionThenSend(peer, what)
+        }
+    }
+
+    private fun awaitSessionThenSend(peer: SharePeer, what: ShareContent) {
+        SyncHub.shareSessionStart(ctx)
+        val t0 = SystemClock.elapsedRealtime()
+        fun check() {
+            if (cleared) return
+            SyncHub.shareReady(ctx) { ok ->
+                if (cleared) return@shareReady
+                when (ShareInput.retryDecision(SystemClock.elapsedRealtime() - t0, ok)) {
+                    ShareInput.Retry.SEND -> dispatch(peer, what, retried = true)
+                    ShareInput.Retry.WAIT -> main.postDelayed({ check() }, ShareInput.RETRY_POLL_MS)
+                    ShareInput.Retry.GIVE_UP -> fail(ctx.getString(R.string.share_err_interrupted))
+                }
+            }
+        }
+        check()
     }
 
     private fun total(): Int = if (text != null) 1 else images.size
