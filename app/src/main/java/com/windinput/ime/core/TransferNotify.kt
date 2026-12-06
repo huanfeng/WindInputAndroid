@@ -82,6 +82,8 @@ object TransferNotify {
             .addAction(0, ctx.getString(R.string.transfer_accept), action(ctx, TransferActionReceiver.ACTION_ACCEPT, item.id))
             .addAction(0, ctx.getString(R.string.transfer_reject), action(ctx, TransferActionReceiver.ACTION_REJECT, item.id))
             .setAutoCancel(true)
+            // 带原因重发是更新，不再响
+            .setOnlyAlertOnce(note != null)
             .apply { if (item.expiresAtMs > 0) setTimeoutAfter((item.expiresAtMs - System.currentTimeMillis()).coerceAtLeast(1)) }
             .build()
         return try {
@@ -117,6 +119,11 @@ object TransferNotify {
             .setContentIntent(openPage(ctx, null))
             .addAction(0, ctx.getString(R.string.transfer_cancel), action(ctx, TransferActionReceiver.ACTION_CANCEL_ALL, null))
             .build()
+    }
+
+    /** 撤掉前台服务的通知（重评估发不出去时） */
+    fun cancelForeground(ctx: Context) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(FOREGROUND_ID) }
     }
 
     /** 前台服务起着时刷新它的通知 */

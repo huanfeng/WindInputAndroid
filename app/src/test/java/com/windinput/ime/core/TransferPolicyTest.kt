@@ -27,9 +27,39 @@ class TransferPolicyTest {
         assertEquals(FgCmd.START, t.onDemand(1))
         assertEquals(FgCmd.REEVALUATE, t.onDemand(0))
         // 服务处理两条命令：每条都先 startForeground，此刻 demand 为 0 → 自己停
-        assertEquals(TransferPolicy.Svc.STOP_SELF, TransferPolicy.serviceStep(true, 0))
-        t.onServiceForeground()
+        val step = TransferPolicy.serviceStep(true, 0)
+        assertEquals(TransferPolicy.Svc.STOP_SELF, step)
+        t.onServiceStep(step)
         t.onServiceStopped()
+        assertEquals(FgCmd.START, t.onDemand(1))
+    }
+
+    /** 收完（Done）后紧接着转存（publishing++）：服务正在停，需求 1 必须重新 START，不能当成还在前台只 REFRESH */
+    @Test
+    fun doneThenPublishingWhileServiceStopping() {
+        val t = tracker()
+        assertEquals(FgCmd.START, t.onDemand(1))
+        t.onServiceStep(TransferPolicy.serviceStep(true, 1))
+        // 传输 Done：需求 0 → 重评估；服务此刻看需求 0 → 自己停（不把 requested 置回）
+        assertEquals(FgCmd.REEVALUATE, t.onDemand(0))
+        t.onServiceStep(TransferPolicy.serviceStep(true, 0))
+        // 紧接着开始转存：需求 1，服务销毁回调还没到
+        assertEquals(FgCmd.START, t.onDemand(1))
+        t.onServiceStopped()
+        // 新命令到了服务：仍有转存 → 留着
+        t.onServiceStep(TransferPolicy.serviceStep(true, 1))
+        assertEquals(FgCmd.REFRESH, t.onDemand(1))
+        assertEquals(FgCmd.REEVALUATE, t.onDemand(0))
+    }
+
+    /** 重评估发不出去：requested 复位（宿主另撤通知），之后再有需求重新 START */
+    @Test
+    fun reevaluateFailureResets() {
+        val t = tracker()
+        t.onDemand(1)
+        assertEquals(FgCmd.REEVALUATE, t.onDemand(0))
+        t.onReevaluateFailed()
+        assertEquals(false, t.requested)
         assertEquals(FgCmd.START, t.onDemand(1))
     }
 
@@ -60,10 +90,10 @@ class TransferPolicyTest {
         t.onDemand(0)
         assertEquals(FgCmd.START, t.onDemand(1))
         assertEquals(TransferPolicy.Svc.KEEP, TransferPolicy.serviceStep(true, 1))
-        t.onServiceForeground()
+        t.onServiceStep(TransferPolicy.Svc.KEEP)
         // 旧实例迟到的销毁回调之后，新命令的 startForeground 又报前台
         t.onServiceStopped()
-        t.onServiceForeground()
+        t.onServiceStep(TransferPolicy.Svc.KEEP)
         assertEquals(FgCmd.REEVALUATE, t.onDemand(0))
     }
 
@@ -74,7 +104,7 @@ class TransferPolicyTest {
         assertEquals(TransferPolicy.Svc.DEGRADE, TransferPolicy.serviceStep(false, 0))
         val t = tracker()
         t.onDemand(1)
-        t.onServiceDegraded()
+        t.onServiceStep(TransferPolicy.Svc.DEGRADE)
         assertEquals(FgCmd.NONE, t.onDemand(1))
         assertEquals(FgCmd.NONE, t.onDemand(0))
         assertEquals(FgCmd.START, t.onDemand(1))

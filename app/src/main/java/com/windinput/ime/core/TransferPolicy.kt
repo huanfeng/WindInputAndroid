@@ -44,9 +44,26 @@ object TransferPolicy {
             refused = true
         }
 
-        /** 服务已在前台（每次 onStartCommand 成功 startForeground 后） */
+        /** 服务已在前台且留着（[serviceStep] 为 KEEP） */
         fun onServiceForeground() {
             requested = true
+        }
+
+        /**
+         * 服务处理完一条命令（[serviceStep] 的结果）。STOP_SELF 不动 requested：宿主发重评估时已置为 false，
+         * 停服途中又有要保活的（比如收完紧接着转存）必须重新 START，不能当成还在前台只 REFRESH。
+         */
+        fun onServiceStep(step: Svc) {
+            when (step) {
+                Svc.KEEP -> onServiceForeground()
+                Svc.STOP_SELF -> {}
+                Svc.DEGRADE -> onServiceDegraded()
+            }
+        }
+
+        /** 重评估的命令没发出去（startForegroundService 被拒）：服务可能还挂着前台通知，宿主撤掉它；requested 已复位 */
+        fun onReevaluateFailed() {
+            requested = false
         }
 
         /** 服务里 startForeground 失败或到了时长上限：降级为不保活，这一轮不再试 */

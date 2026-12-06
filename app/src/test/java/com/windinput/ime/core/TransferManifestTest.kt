@@ -8,7 +8,12 @@ import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** 互传任意文件（开发中）在清单里的形态：开关关时不露出任何入口 */
+/**
+ * 互传任意文件（开发中）在清单里的形态：开关关时不露出任何入口。
+ *
+ * 限制：这里只读源清单（main 与 src/anyFile 两份）和 gradle 接线，不跑清单合并；合并后的结果（默认 APK 无前台服务权限与
+ * 三个组件、开关 APK 都有）是用 aapt2 dump 构建产物人工核对的，见 Task 12 报告。
+ */
 class TransferManifestTest {
 
     private fun parse(path: String) = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = false }

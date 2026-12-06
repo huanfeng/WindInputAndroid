@@ -131,4 +131,22 @@ class TransferBoardTest {
         b.onSent("x", "c.bin", 10, "书房", 2)
         assertEquals(State.FAILED, b.get("x")!!.state)
     }
+
+    /** 已结束的只放行 DONE → CANCELLED（发送方发完后对方的取消通知才到）；其余转换不动 */
+    @Test
+    fun onlyDoneToCancelledAfterEnd() {
+        val b = board()
+        b.onState("m", State.DONE, "", "a.bin", 10, "书房", true, 0)
+        assertTrue(b.onState("m", State.CANCELLED, "对方已取消", "a.bin", 10, "书房", true, 1))
+        assertEquals(State.CANCELLED, b.get("m")!!.state)
+        assertEquals("对方已取消", b.get("m")!!.reason)
+        assertFalse(b.onState("m", State.DONE, "", "a.bin", 10, "书房", true, 2))
+        b.onState("f", State.FAILED, "断了", "b.bin", 10, "书房", true, 0)
+        assertFalse(b.onState("f", State.CANCELLED, "", "b.bin", 10, "书房", true, 1))
+        b.onState("r", State.REJECTED, "", "c.bin", 10, "书房", true, 0)
+        assertFalse(b.onState("r", State.CANCELLED, "", "c.bin", 10, "书房", true, 1))
+        b.onState("d", State.DONE, "", "d.bin", 10, "书房", true, 0)
+        assertFalse(b.onState("d", State.FAILED, "", "d.bin", 10, "书房", true, 1))
+        assertEquals(State.DONE, b.get("d")!!.state)
+    }
 }

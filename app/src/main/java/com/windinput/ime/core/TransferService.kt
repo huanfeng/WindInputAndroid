@@ -26,19 +26,21 @@ class TransferService : Service() {
             ServiceCompat.startForeground(this, TransferNotify.FOREGROUND_ID, SyncHub.foregroundNotification(this), type)
             true
         } catch (e: Exception) {
-            // 不让起前台（后台启动受限、超了每日时长）：降级为不保活，传输照常；这里不再停服务
+            // 不让起前台（后台启动受限、超了每日时长）：降级为不保活，传输照常
             Log.w(TAG, "startForeground failed", e)
             false
         }
-        when (TransferPolicy.serviceStep(ok, SyncHub.foregroundDemand())) {
-            TransferPolicy.Svc.KEEP -> SyncHub.onServiceForeground()
+        val step = TransferPolicy.serviceStep(ok, SyncHub.foregroundDemand())
+        SyncHub.onServiceStep(step)
+        when (step) {
+            TransferPolicy.Svc.KEEP -> {}
             TransferPolicy.Svc.STOP_SELF -> {
-                SyncHub.onServiceForeground()
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 // 只在这是最新一次命令时才停：之后又来的「起」不会被这次停掉
                 stopSelf(startId)
             }
-            TransferPolicy.Svc.DEGRADE -> SyncHub.onServiceDegraded()
+            // 降级：不以普通已启动服务残留
+            TransferPolicy.Svc.DEGRADE -> stopSelf(startId)
         }
         return START_NOT_STICKY
     }

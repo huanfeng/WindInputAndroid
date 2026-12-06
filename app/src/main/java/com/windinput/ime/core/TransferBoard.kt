@@ -113,10 +113,13 @@ class TransferBoard(
         return true
     }
 
-    /** 状态变化（每次都带名字、大小、对端）。结束了的不再变（同一 id 的迟到消息） */
+    /**
+     * 状态变化（每次都带名字、大小、对端）。结束了的不再变（同一 id 的迟到消息），只有一种例外：
+     * DONE → CANCELLED（发送方发完后，对方「收齐前已取消」的通知才到，核心改记取消）。
+     */
     fun onState(id: String, state: State, reason: String, name: String, size: Long, peer: String, outgoing: Boolean, now: Long): Boolean {
         val old = get(id)
-        if (old != null && !old.state.live) return false
+        if (old != null && !old.state.live && !(old.state == State.DONE && state == State.CANCELLED)) return false
         val base = old ?: Item(id, name, size, peer, outgoing, state, touchedAt = now)
         put(
             base.copy(

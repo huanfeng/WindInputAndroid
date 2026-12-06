@@ -284,13 +284,17 @@ object SyncHub {
                 }
             }
             // 不直接 stopService：交给服务先 startForeground 再自己停
-            TransferPolicy.FgCmd.REEVALUATE -> TransferService.reevaluate(app)
+            TransferPolicy.FgCmd.REEVALUATE -> if (!TransferService.reevaluate(app)) {
+                // 发不出去：撤掉可能挂着的前台通知，别让它常驻
+                fg.onReevaluateFailed()
+                TransferNotify.cancelForeground(app)
+            }
             TransferPolicy.FgCmd.NONE -> {}
         }
     }
 
-    /** 服务已 startForeground（服务的 onStartCommand 调） */
-    fun onServiceForeground() = fg.onServiceForeground()
+    /** 服务处理完一条命令（服务的 onStartCommand 调） */
+    fun onServiceStep(step: TransferPolicy.Svc) = fg.onServiceStep(step)
 
     /** 服务起前台失败或到了时长上限：这一轮不再起 */
     fun onServiceDegraded() = fg.onServiceDegraded()
