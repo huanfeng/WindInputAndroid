@@ -579,6 +579,15 @@ internal object SyncModel {
     /** 越界的单张上限夹到 1..50 */
     fun clampImageMb(v: Int): Int = v.coerceIn(1, CLIP_IMAGE_MAX_MB)
 
+    /** 互传任意文件：自动接收上限与单文件上限（MB），默认值与范围同核心 `auto_accept_mb` / `file_max_mb` */
+    const val TRANSFER_AUTO_ACCEPT_DEFAULT_MB = 20
+    const val TRANSFER_FILE_MAX_DEFAULT_MB = 2048
+    const val TRANSFER_MB_MAX = 2048
+
+    private fun transferMb(o: JSONObject, key: String, default: Int): Int = o.optDouble(key).let { d ->
+        if (d.isNaN()) default else d.coerceIn(-1e9, 1e9).toInt().coerceIn(1, TRANSFER_MB_MAX)
+    }
+
     /** 局域网剪贴板同步（设置里的 `clip`）；全关是缺省，不写出；提示方式与单张上限是缺省值时也不写出 */
     data class Clip(
         val enabled: Boolean = false,
@@ -586,10 +595,15 @@ internal object SyncModel {
         val images: Boolean = false,
         val notify: ClipNotify = ClipNotify.FULL,
         val imageMaxMb: Int = CLIP_IMAGE_DEFAULT_MB,
+        /** 手机上没有设置项，但要原样写回（设置整份覆盖，丢了就回到默认） */
+        val autoAcceptMb: Int = TRANSFER_AUTO_ACCEPT_DEFAULT_MB,
+        val fileMaxMb: Int = TRANSFER_FILE_MAX_DEFAULT_MB,
     ) {
         fun toJson(): JSONObject = JSONObject().put("enabled", enabled).put("auto_write", autoWrite).put("images", images).also {
             if (notify != ClipNotify.FULL) it.put("notify", notify.wire)
             if (imageMaxMb != CLIP_IMAGE_DEFAULT_MB) it.put("image_max_mb", imageMaxMb)
+            if (autoAcceptMb != TRANSFER_AUTO_ACCEPT_DEFAULT_MB) it.put("auto_accept_mb", autoAcceptMb)
+            if (fileMaxMb != TRANSFER_FILE_MAX_DEFAULT_MB) it.put("file_max_mb", fileMaxMb)
         }
 
         companion object {
@@ -601,6 +615,8 @@ internal object SyncModel {
                 imageMaxMb = o.optDouble("image_max_mb").let { d ->
                     if (d.isNaN()) CLIP_IMAGE_DEFAULT_MB else clampImageMb(d.coerceIn(-1e9, 1e9).toInt())
                 },
+                autoAcceptMb = transferMb(o, "auto_accept_mb", TRANSFER_AUTO_ACCEPT_DEFAULT_MB),
+                fileMaxMb = transferMb(o, "file_max_mb", TRANSFER_FILE_MAX_DEFAULT_MB),
             )
         }
     }

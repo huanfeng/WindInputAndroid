@@ -700,4 +700,83 @@ class ClipGateTest {
         assertEquals(emptyList<Effect>(), g.onShareDrainTimer(seqOf(e), 2))
         assertFalse(g.running)
     }
+
+    // ── 互传文件（开关 any-file）：接收页与传输保活 ──
+
+    /** 有传输没结束：键盘收起不排延迟停止、熄屏也不停，交给核心的是分享那一路；都结束了立即停 */
+    @Test
+    fun transferHoldKeepsEngineThroughHideAndScreenOff() {
+        val g = lanGate()
+        g.onShown()
+        assertEquals(emptyList<Effect>(), g.onTransferHold(true))
+        assertEquals(ClipGate.Wants(kb = true, share = true), g.wants())
+        assertEquals(emptyList<Effect>(), g.onHidden())
+        assertEquals(emptyList<Effect>(), g.onScreen(false))
+        assertTrue(g.running)
+        assertEquals(ClipGate.Wants(kb = false, share = true), g.wants())
+        // 重复报同一状态什么也不做
+        assertEquals(emptyList<Effect>(), g.onTransferHold(true))
+        assertEquals(listOf(Effect.Stop, Effect.Watch(false)), g.onTransferHold(false))
+        assertFalse(g.running)
+    }
+
+    /** 键盘没显示时来了待确认（核心在分享会话里报来）：保活拉起；没有局域网时不起 */
+    @Test
+    fun transferHoldStartsEngineButNotWithoutLan() {
+        val g = lanGate()
+        assertEquals(listOf(Effect.Start, Effect.Watch(true)), g.onTransferHold(true))
+        g.onNetwork(Net.NO_LAN)
+        assertFalse(g.running)
+        assertTrue(g.watching)
+        assertEquals(listOf(Effect.Start), g.onNetwork(Net.LAN))
+    }
+
+    /** 分享页发出的文件还在传：页面关了、租期到了会话收掉，引擎仍由传输保活；传完才停 */
+    @Test
+    fun outgoingTransferOutlivesShareLease() {
+        val g = shareGate()
+        g.onShareStart()
+        val token = g.tryBeginSend()!!
+        g.onSendDone(token, ok = true)
+        g.onTransferHold(true)
+        g.onShareEnd()
+        now += lease
+        // 租期到：会话结束（撤租期、撤收尾），引擎不停
+        val e = g.onShareLeaseTimer()
+        assertFalse(e.contains(Effect.Stop))
+        assertFalse(g.shareSession)
+        assertTrue(g.running)
+        assertEquals(ClipGate.Wants(kb = false, share = true), g.wants())
+        // 传输结束（完成或取消）：立即停
+        assertEquals(listOf(Effect.Stop, Effect.Watch(false)), g.onTransferHold(false))
+    }
+
+    /** 接收页开着：同分享页，要亮屏；关掉没有别的理由就立即停 */
+    @Test
+    fun transferPageRunsEngineWhileOpen() {
+        val g = lanGate()
+        assertEquals(listOf(Effect.Start, Effect.Watch(true)), g.onTransferPage(true))
+        assertEquals(ClipGate.Wants(kb = false, share = true), g.wants())
+        assertEquals(listOf(Effect.Stop), g.onScreen(false))
+        assertEquals(listOf(Effect.Start), g.onScreen(true))
+        assertEquals(listOf(Effect.Stop, Effect.Watch(false)), g.onTransferPage(false))
+        // 页面开着时键盘收起不排延迟停止
+        g.onShown()
+        g.onTransferPage(true)
+        assertEquals(emptyList<Effect>(), g.onHidden())
+        assertEquals(listOf(Effect.Stop, Effect.Watch(false)), g.onTransferPage(false))
+    }
+
+    /** 同步剪贴板关了：接收页与保活一起收，不会因为它们又起引擎 */
+    @Test
+    fun disabledClearsTransferPageAndHold() {
+        val g = lanGate()
+        g.onTransferPage(true)
+        g.onTransferHold(true)
+        assertEquals(listOf(Effect.Stop, Effect.Watch(false)), g.onDisabled())
+        assertFalse(g.transferPage)
+        assertFalse(g.transferHold)
+        assertFalse(g.running)
+        assertEquals(ClipGate.Wants(kb = false, share = false), g.wants())
+    }
 }

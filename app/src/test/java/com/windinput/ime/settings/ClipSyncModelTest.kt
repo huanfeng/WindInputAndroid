@@ -54,6 +54,24 @@ class ClipSyncModelTest {
         assertTrue(JSONObject(SyncModel.Form(clip = SyncModel.Clip(notify = SyncModel.ClipNotify.BRIEF)).toSettingsJson()).has("clip"))
     }
 
+    /** 互传的两个上限手机上没有设置项：读进来要原样写回，缺省不写出，越界夹到 1..2048 */
+    @Test
+    fun transferLimitsSurviveWritesAndClamp() {
+        val f = SyncModel.parseForm("""{"settings":{"clip":{"enabled":true,"auto_accept_mb":5,"file_max_mb":100}}}""")
+        assertEquals(5, f.clip.autoAcceptMb)
+        assertEquals(100, f.clip.fileMaxMb)
+        val c = JSONObject(f.copy(clip = f.clip.copy(autoWrite = true)).toSettingsJson()).getJSONObject("clip")
+        assertEquals(5, c.getInt("auto_accept_mb"))
+        assertEquals(100, c.getInt("file_max_mb"))
+        val d = JSONObject(SyncModel.Form(clip = SyncModel.Clip(enabled = true)).toSettingsJson()).getJSONObject("clip")
+        assertFalse(d.has("auto_accept_mb"))
+        assertFalse(d.has("file_max_mb"))
+        val odd = SyncModel.parseForm("""{"settings":{"clip":{"auto_accept_mb":0,"file_max_mb":99999}}}""").clip
+        assertEquals(1, odd.autoAcceptMb)
+        assertEquals(2048, odd.fileMaxMb)
+        assertEquals(20, SyncModel.parseForm("""{"settings":{"clip":{"auto_accept_mb":"x"}}}""").clip.autoAcceptMb)
+    }
+
     @Test
     fun optionStepsCarryNotifyAndImageLimit() {
         val saved = webdav.copy(clip = SyncModel.Clip(enabled = true, notify = SyncModel.ClipNotify.BRIEF, imageMaxMb = 8))

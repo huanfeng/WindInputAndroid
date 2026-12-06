@@ -402,6 +402,17 @@ internal fun ClipSyncCard(ui: SyncUiState) {
             InfoRow(ClipSyncModel.ADVANCED, ClipSyncModel.ADVANCED_DESC) {
                 MiniButton("高级选项…", enabled = !ui.busy) { c.openAdvanced() }
             }
+            // 互传文件的接收页（开发中，开关 any-file）：通知权限被拒时在这里确认
+            if (com.windinput.ime.BuildConfig.ANY_FILE) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                BasicComponent(
+                    title = androidx.compose.ui.res.stringResource(com.windinput.ime.R.string.transfer_page_entry),
+                    summary = androidx.compose.ui.res.stringResource(com.windinput.ime.R.string.transfer_page_entry_summary),
+                    onClick = {
+                        runCatching { ctx.startActivity(android.content.Intent(ctx, TransferActivity::class.java)) }
+                    },
+                )
+            }
             val state = ui.status.keyState
             val buttons = ClipSyncModel.pairButtons(state)
             InfoRow(ClipSyncModel.PAIR, ClipSyncModel.pairDesc(state)) {

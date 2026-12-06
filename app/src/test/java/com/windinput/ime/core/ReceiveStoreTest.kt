@@ -74,6 +74,9 @@ class ReceiveStoreTest {
         // 正在写的 .part 不动；10 分钟没动过的算中断残留
         assertFalse(ReceiveStore.isStale("a.png.part", now - ReceiveStore.STALE_PART_MS, now))
         assertTrue(ReceiveStore.isStale("a.png.part", now - ReceiveStore.STALE_PART_MS - 1, now))
+        // 核心的临时后缀是 .qfpart
+        assertFalse(ReceiveStore.isStale("a.zip.qfpart", now - ReceiveStore.STALE_PART_MS, now))
+        assertTrue(ReceiveStore.isStale("a.zip.qfpart", now - ReceiveStore.STALE_PART_MS - 1, now))
     }
 
     @Test

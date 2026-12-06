@@ -16,6 +16,8 @@ required-features = ["cli"]
 
 [features]
 cli = ["uniffi/cli"]
+# 互传任意文件的开发期开关（默认关）：`ANY_FILE=1 scripts/build-rust.sh`
+any-file = ["wind-mobile/any-file"]
 
 [dependencies]
 # ⚠ **只此一条**通往核心。绑定层曾经直接 path 依赖七个核心 crate

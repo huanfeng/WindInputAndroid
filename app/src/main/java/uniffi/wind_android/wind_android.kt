@@ -683,6 +683,15 @@ internal interface UniffiCallbackInterfaceClipListenerMethod5 : com.sun.jna.Call
 internal interface UniffiCallbackInterfaceClipListenerMethod6 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`fromName`: RustBuffer.ByValue,`reason`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceClipListenerMethod7 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`fromName`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`size`: Long,`expiresAtMs`: Long,`risky`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceClipListenerMethod8 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`done`: Long,`total`: Long,`outgoing`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceClipListenerMethod9 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`state`: Byte,`reason`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`size`: Long,`peer`: RustBuffer.ByValue,`outgoing`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "onCandidates", "onHideCandidates", "onStatus", "onToast")
 internal open class UniffiVTableCallbackInterfaceUiEventListener(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -711,7 +720,7 @@ internal open class UniffiVTableCallbackInterfaceUiEventListener(
     }
 
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "onClipReceived", "writeClipboard", "onImageOffered", "writeImage", "onNotice", "onTransferDone", "onTransferFailed")
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onClipReceived", "writeClipboard", "onImageOffered", "writeImage", "onNotice", "onTransferDone", "onTransferFailed", "onTransferPending", "onTransferProgress", "onTransferState")
 internal open class UniffiVTableCallbackInterfaceClipListener(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
     @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
@@ -722,6 +731,9 @@ internal open class UniffiVTableCallbackInterfaceClipListener(
     @JvmField internal var `onNotice`: UniffiCallbackInterfaceClipListenerMethod4? = null,
     @JvmField internal var `onTransferDone`: UniffiCallbackInterfaceClipListenerMethod5? = null,
     @JvmField internal var `onTransferFailed`: UniffiCallbackInterfaceClipListenerMethod6? = null,
+    @JvmField internal var `onTransferPending`: UniffiCallbackInterfaceClipListenerMethod7? = null,
+    @JvmField internal var `onTransferProgress`: UniffiCallbackInterfaceClipListenerMethod8? = null,
+    @JvmField internal var `onTransferState`: UniffiCallbackInterfaceClipListenerMethod9? = null,
 ) : Structure() {
     class UniffiByValue(
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -733,7 +745,10 @@ internal open class UniffiVTableCallbackInterfaceClipListener(
         `onNotice`: UniffiCallbackInterfaceClipListenerMethod4? = null,
         `onTransferDone`: UniffiCallbackInterfaceClipListenerMethod5? = null,
         `onTransferFailed`: UniffiCallbackInterfaceClipListenerMethod6? = null,
-    ): UniffiVTableCallbackInterfaceClipListener(`uniffiFree`,`uniffiClone`,`onClipReceived`,`writeClipboard`,`onImageOffered`,`writeImage`,`onNotice`,`onTransferDone`,`onTransferFailed`,), Structure.ByValue
+        `onTransferPending`: UniffiCallbackInterfaceClipListenerMethod7? = null,
+        `onTransferProgress`: UniffiCallbackInterfaceClipListenerMethod8? = null,
+        `onTransferState`: UniffiCallbackInterfaceClipListenerMethod9? = null,
+    ): UniffiVTableCallbackInterfaceClipListener(`uniffiFree`,`uniffiClone`,`onClipReceived`,`writeClipboard`,`onImageOffered`,`writeImage`,`onNotice`,`onTransferDone`,`onTransferFailed`,`onTransferPending`,`onTransferProgress`,`onTransferState`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceClipListener) {
         `uniffiFree` = other.`uniffiFree`
@@ -745,6 +760,9 @@ internal open class UniffiVTableCallbackInterfaceClipListener(
         `onNotice` = other.`onNotice`
         `onTransferDone` = other.`onTransferDone`
         `onTransferFailed` = other.`onTransferFailed`
+        `onTransferPending` = other.`onTransferPending`
+        `onTransferProgress` = other.`onTransferProgress`
+        `onTransferState` = other.`onTransferState`
     }
 
 }
@@ -935,6 +953,14 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_cliplistener_on_transfer_failed(
     ): Int
+    external fun uniffi_wind_android_checksum_method_cliplistener_on_transfer_pending(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_cliplistener_on_transfer_progress(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_cliplistener_on_transfer_state(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_send_file(
+    ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_send_to(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_peers(
@@ -968,6 +994,12 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_status(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_sync_if_due(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_transfer_accept(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_transfer_cancel(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_transfer_reject(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_written_by_us(
     ): Int
@@ -1175,12 +1207,20 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_wind_android_fn_method_cliplistener_on_transfer_failed(`ptr`: Long,`fromName`: RustBuffer.ByValue,`reason`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_wind_android_fn_method_cliplistener_on_transfer_pending(`ptr`: Long,`id`: RustBuffer.ByValue,`fromName`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`size`: Long,`expiresAtMs`: Long,`risky`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_cliplistener_on_transfer_progress(`ptr`: Long,`id`: RustBuffer.ByValue,`done`: Long,`total`: Long,`outgoing`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_cliplistener_on_transfer_state(`ptr`: Long,`id`: RustBuffer.ByValue,`state`: Byte,`reason`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`size`: Long,`peer`: RustBuffer.ByValue,`outgoing`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_wind_android_fn_clone_mobilesynchandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_wind_android_fn_free_mobilesynchandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_constructor_mobilesynchandle_new(`core`: Long,`userDir`: RustBuffer.ByValue,`stateDir`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`deviceModel`: RustBuffer.ByValue,`receiveDir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_send_file(`ptr`: Long,`key`: RustBuffer.ByValue,`fd`: Int,`name`: RustBuffer.ByValue,`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_send_to(`ptr`: Long,`key`: RustBuffer.ByValue,`what`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_share_peers(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1215,6 +1255,12 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_mobilesynchandle_sync_if_due(`ptr`: Long,`minIntervalSecs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_transfer_accept(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_transfer_cancel(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_transfer_reject(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_wind_android_fn_method_mobilesynchandle_written_by_us(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_func_init_logging(`filter`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1584,6 +1630,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wind_android_checksum_method_cliplistener_on_transfer_failed() != 28632) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wind_android_checksum_method_cliplistener_on_transfer_pending() != 21072) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_cliplistener_on_transfer_progress() != 6867) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_cliplistener_on_transfer_state() != 25484) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_send_file() != 11597) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_send_to() != 1620) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1633,6 +1691,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_sync_if_due() != 45851) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_transfer_accept() != 53320) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_transfer_cancel() != 18127) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_transfer_reject() != 47395) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_written_by_us() != 45358) {
@@ -2212,6 +2279,22 @@ public interface ClipListener {
      */
     fun `onTransferFailed`(`fromName`: kotlin.String, `reason`: kotlin.String)
     
+    /**
+     * 有文件待确认（开关 any-file）：超出自动接收上限，或 `risky`（可执行类，须加警示）；`expires_at_ms` 之后作废。
+     * 用 `transfer_accept` / `transfer_reject` 处理。
+     */
+    fun `onTransferPending`(`id`: kotlin.String, `fromName`: kotlin.String, `name`: kotlin.String, `size`: kotlin.ULong, `expiresAtMs`: kotlin.ULong, `risky`: kotlin.Boolean)
+    
+    /**
+     * 任意文件的传输进度；`outgoing` 为本机发出。
+     */
+    fun `onTransferProgress`(`id`: kotlin.String, `done`: kotlin.ULong, `total`: kotlin.ULong, `outgoing`: kotlin.Boolean)
+    
+    /**
+     * 任意文件的状态：`state` 0 待确认、1 进行中、2 完成、3 拒绝（含作废）、4 取消、5 失败；`reason` 没有为空串。
+     */
+    fun `onTransferState`(`id`: kotlin.String, `state`: kotlin.UByte, `reason`: kotlin.String, `name`: kotlin.String, `size`: kotlin.ULong, `peer`: kotlin.String, `outgoing`: kotlin.Boolean)
+    
     companion object
 }
 
@@ -2451,6 +2534,69 @@ open class ClipListenerImpl: Disposable, AutoCloseable, ClipListener
     
 
     
+    /**
+     * 有文件待确认（开关 any-file）：超出自动接收上限，或 `risky`（可执行类，须加警示）；`expires_at_ms` 之后作废。
+     * 用 `transfer_accept` / `transfer_reject` 处理。
+     */override fun `onTransferPending`(`id`: kotlin.String, `fromName`: kotlin.String, `name`: kotlin.String, `size`: kotlin.ULong, `expiresAtMs`: kotlin.ULong, `risky`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_cliplistener_on_transfer_pending(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`fromName`),
+        FfiConverterString.lower(`name`),
+        FfiConverterULong.lower(`size`),
+        FfiConverterULong.lower(`expiresAtMs`),
+        FfiConverterBoolean.lower(`risky`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 任意文件的传输进度；`outgoing` 为本机发出。
+     */override fun `onTransferProgress`(`id`: kotlin.String, `done`: kotlin.ULong, `total`: kotlin.ULong, `outgoing`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_cliplistener_on_transfer_progress(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterULong.lower(`done`),
+        FfiConverterULong.lower(`total`),
+        FfiConverterBoolean.lower(`outgoing`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 任意文件的状态：`state` 0 待确认、1 进行中、2 完成、3 拒绝（含作废）、4 取消、5 失败；`reason` 没有为空串。
+     */override fun `onTransferState`(`id`: kotlin.String, `state`: kotlin.UByte, `reason`: kotlin.String, `name`: kotlin.String, `size`: kotlin.ULong, `peer`: kotlin.String, `outgoing`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_cliplistener_on_transfer_state(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterUByte.lower(`state`),
+        FfiConverterString.lower(`reason`),
+        FfiConverterString.lower(`name`),
+        FfiConverterULong.lower(`size`),
+        FfiConverterString.lower(`peer`),
+        FfiConverterBoolean.lower(`outgoing`),_status)
+}
+    }
+    
+    
+
+    
 
     
 
@@ -2566,6 +2712,56 @@ internal object uniffiCallbackInterfaceClipListener {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
+    internal object `onTransferPending`: UniffiCallbackInterfaceClipListenerMethod7 {
+        override fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`fromName`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`size`: Long,`expiresAtMs`: Long,`risky`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeClipListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onTransferPending`(
+                    FfiConverterString.lift(`id`),
+                    FfiConverterString.lift(`fromName`),
+                    FfiConverterString.lift(`name`),
+                    FfiConverterULong.lift(`size`),
+                    FfiConverterULong.lift(`expiresAtMs`),
+                    FfiConverterBoolean.lift(`risky`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onTransferProgress`: UniffiCallbackInterfaceClipListenerMethod8 {
+        override fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`done`: Long,`total`: Long,`outgoing`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeClipListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onTransferProgress`(
+                    FfiConverterString.lift(`id`),
+                    FfiConverterULong.lift(`done`),
+                    FfiConverterULong.lift(`total`),
+                    FfiConverterBoolean.lift(`outgoing`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onTransferState`: UniffiCallbackInterfaceClipListenerMethod9 {
+        override fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`state`: Byte,`reason`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`size`: Long,`peer`: RustBuffer.ByValue,`outgoing`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeClipListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onTransferState`(
+                    FfiConverterString.lift(`id`),
+                    FfiConverterUByte.lift(`state`),
+                    FfiConverterString.lift(`reason`),
+                    FfiConverterString.lift(`name`),
+                    FfiConverterULong.lift(`size`),
+                    FfiConverterString.lift(`peer`),
+                    FfiConverterBoolean.lift(`outgoing`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
 
     internal object uniffiFree: UniffiCallbackInterfaceFree {
         override fun callback(handle: Long) {
@@ -2589,6 +2785,9 @@ internal object uniffiCallbackInterfaceClipListener {
         `onNotice`,
         `onTransferDone`,
         `onTransferFailed`,
+        `onTransferPending`,
+        `onTransferProgress`,
+        `onTransferState`,
     )
 
     // Registers the foreign callback with the Rust side.
@@ -2738,6 +2937,14 @@ public object FfiConverterTypeClipListener: FfiConverter<ClipListener, Long> {
 public interface MobileSyncHandleInterface {
     
     /**
+     * 把已打开的普通文件（`fd`，`ParcelFileDescriptor.detachFd()` 交来）只发给 `key` 指的设备，等对方回执预告
+     * （最多约 8.5 秒，**须在后台线程调用**）。`fd` 交来即归核心，不论结果都由核心关闭，Kotlin 不得再关；
+     * `size` 须与文件实际长度一致。进度与结局经 `on_transfer_progress` / `on_transfer_state` 报告。
+     * 开关 any-file 关闭时回 Disabled。
+     */
+    fun `clipSendFile`(`key`: kotlin.String, `fd`: kotlin.Int, `name`: kotlin.String, `size`: kotlin.ULong): ShareFileResult
+    
+    /**
      * 把文字或图片只发给 `key` 指的设备并等回执（最多约 8.5 秒，**须在后台线程调用**）
      */
     fun `clipSendTo`(`key`: kotlin.String, `what`: ShareContent): ShareResult
@@ -2824,6 +3031,21 @@ public interface MobileSyncHandleInterface {
      * 到期则后台起一轮同步并立即返回 true（键盘弹出时调用，耗时可忽略）
      */
     fun `syncIfDue`(`minIntervalSecs`: kotlin.ULong): kotlin.Boolean
+    
+    /**
+     * 接受待确认的文件；已过期、磁盘不足、已处理时回原因。**须在后台线程调用**
+     */
+    fun `transferAccept`(`id`: kotlin.String)
+    
+    /**
+     * 取消一份传输（收或发、待确认或进行中），对方随之得知。**须在后台线程调用**
+     */
+    fun `transferCancel`(`id`: kotlin.String)
+    
+    /**
+     * 拒绝待确认的文件，对方随之得知。**须在后台线程调用**
+     */
+    fun `transferReject`(`id`: kotlin.String)
     
     /**
      * 宿主把这段文本写进系统剪贴板**之前**调用：随后的复制回调不发出
@@ -2957,6 +3179,29 @@ open class MobileSyncHandle: Disposable, AutoCloseable, MobileSyncHandleInterfac
             UniffiLib.uniffi_wind_android_fn_clone_mobilesynchandle(handle, status)
         }
     }
+
+    
+    /**
+     * 把已打开的普通文件（`fd`，`ParcelFileDescriptor.detachFd()` 交来）只发给 `key` 指的设备，等对方回执预告
+     * （最多约 8.5 秒，**须在后台线程调用**）。`fd` 交来即归核心，不论结果都由核心关闭，Kotlin 不得再关；
+     * `size` 须与文件实际长度一致。进度与结局经 `on_transfer_progress` / `on_transfer_state` 报告。
+     * 开关 any-file 关闭时回 Disabled。
+     */override fun `clipSendFile`(`key`: kotlin.String, `fd`: kotlin.Int, `name`: kotlin.String, `size`: kotlin.ULong): ShareFileResult {
+            return FfiConverterTypeShareFileResult.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_clip_send_file(
+        it,
+        
+        FfiConverterString.lower(`key`),
+        FfiConverterInt.lower(`fd`),
+        FfiConverterString.lower(`name`),
+        FfiConverterULong.lower(`size`),_status)
+}
+    }
+    )
+    }
+    
 
     
     /**
@@ -3236,6 +3481,57 @@ open class MobileSyncHandle: Disposable, AutoCloseable, MobileSyncHandleInterfac
     }
     )
     }
+    
+
+    
+    /**
+     * 接受待确认的文件；已过期、磁盘不足、已处理时回原因。**须在后台线程调用**
+     */
+    @Throws(SyncException::class)override fun `transferAccept`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(SyncException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_transfer_accept(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 取消一份传输（收或发、待确认或进行中），对方随之得知。**须在后台线程调用**
+     */
+    @Throws(SyncException::class)override fun `transferCancel`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(SyncException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_transfer_cancel(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 拒绝待确认的文件，对方随之得知。**须在后台线程调用**
+     */
+    @Throws(SyncException::class)override fun `transferReject`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(SyncException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_transfer_reject(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
     
 
     
@@ -7234,6 +7530,47 @@ public object FfiConverterTypeSchemePreviewInfo: FfiConverterRustBuffer<SchemePr
             FfiConverterSequenceString.write(value.`overridesBuiltin`, buf)
             FfiConverterSequenceString.write(value.`overridesBuiltinFiles`, buf)
             FfiConverterBoolean.write(value.`ignoredConfigPatch`, buf)
+    }
+}
+
+
+
+/**
+ * 「发送文件」的结果：成功时 `id` 为这次传输的 id（取消、对上进度用），否则为空。
+ */
+data class ShareFileResult (
+    var `result`: ShareResult
+    , 
+    var `id`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeShareFileResult: FfiConverterRustBuffer<ShareFileResult> {
+    override fun read(buf: ByteBuffer): ShareFileResult {
+        return ShareFileResult(
+            FfiConverterTypeShareResult.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ShareFileResult) = (
+            FfiConverterTypeShareResult.allocationSize(value.`result`) +
+            FfiConverterString.allocationSize(value.`id`)
+    )
+
+    override fun write(value: ShareFileResult, buf: ByteBuffer) {
+            FfiConverterTypeShareResult.write(value.`result`, buf)
+            FfiConverterString.write(value.`id`, buf)
     }
 }
 

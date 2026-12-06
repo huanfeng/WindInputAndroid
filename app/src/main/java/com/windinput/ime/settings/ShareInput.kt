@@ -61,6 +61,8 @@ object ShareInput {
     sealed class Plan {
         data class Text(val text: String) : Plan()
         data class Images(val count: Int) : Plan()
+        /** 任意文件逐个原样发（开关 any-file） */
+        data class Files(val count: Int) : Plan()
         data class Reject(val reason: ShareInput.Reject) : Plan()
     }
 
@@ -79,8 +81,14 @@ object ShareInput {
     /**
      * 由意图的 MIME、`EXTRA_TEXT` 与各 `EXTRA_STREAM` 的类型（取不到为 null）定本次要发什么。
      * 图片优先于文本（图片分享常附带标题 / 链接文字）；流里有明确的非图片类型就整体拒绝。
+     * `anyFile`（开关 any-file）：有流且不全是图片时按文件原样发；全是图片仍走图片（认得的原样发，其余转 PNG）。
      */
-    fun plan(mime: String?, text: String?, streamMimes: List<String?>): Plan {
+    fun plan(mime: String?, text: String?, streamMimes: List<String?>, anyFile: Boolean = false): Plan {
+        if (anyFile && streamMimes.isNotEmpty()) {
+            if (streamMimes.size > MAX_IMAGES) return Plan.Reject(Reject.TOO_MANY)
+            val allImages = kindOf(mime) == Kind.IMAGE && streamMimes.all { it == null || kindOf(it) == Kind.IMAGE }
+            if (!allImages) return Plan.Files(streamMimes.size)
+        }
         return when (kindOf(mime)) {
             Kind.TEXT -> textPlan(text)
             Kind.IMAGE -> {
@@ -120,6 +128,56 @@ object ShareInput {
         size > maxBytes -> ImageStep.TOO_LARGE
         mime != null -> ImageStep.PASS
         else -> ImageStep.CONVERT
+    }
+
+    // ── 任意文件（开关 any-file） ──
+
+    /** 单个文件的上限（与核心 `MAX_FILE` 一致：2 GiB） */
+    const val MAX_FILE_BYTES = 2L shl 30
+
+    /** 设置里的单文件上限（MB）换成字节，封顶 [MAX_FILE_BYTES] */
+    fun maxFileBytes(mb: Int): Long = minOf(mb.coerceAtLeast(1).toLong() shl 20, MAX_FILE_BYTES)
+
+    /** 发出去用的文件名：提供方给的显示名，没有就用 URI 最后一段，再没有叫 file（核心还会再清洗） */
+    fun fileName(display: String?, lastSegment: String?): String =
+        display?.trim()?.takeIf { it.isNotEmpty() }
+            ?: lastSegment?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "file"
+
+    /** 文件大小：普通文件以描述符的实际长度为准；不是（管道等）就只能信提供方的 SIZE 列；都没有为 -1 */
+    fun fileSize(column: Long?, fstat: Long?, regular: Boolean): Long = when {
+        regular && fstat != null && fstat >= 0 -> fstat
+        column != null && column >= 0 -> column
+        else -> -1L
+    }
+
+    /** 一个文件怎么交给核心：普通文件直接交描述符；管道之类先拷成私有临时文件（核心要随机读）；超限拒绝 */
+    enum class FileStep { DIRECT, COPY, TOO_LARGE }
+
+    fun fileStep(regular: Boolean, size: Long, maxBytes: Long): FileStep = when {
+        size > maxBytes -> FileStep.TOO_LARGE
+        regular -> FileStep.DIRECT
+        else -> FileStep.COPY
+    }
+
+    sealed class Copied {
+        data class Ok(val bytes: Long) : Copied()
+        data object TooLarge : Copied()
+        data object Cancelled : Copied()
+    }
+
+    /** 流式拷贝，最多 `max` 字节（多一个字节即超限，不往下读）；每块之间查 `cancelled` */
+    fun copyCapped(ins: java.io.InputStream, out: java.io.OutputStream, max: Long, cancelled: () -> Boolean = { false }): Copied {
+        val buf = ByteArray(256 * 1024)
+        var total = 0L
+        while (true) {
+            if (cancelled()) return Copied.Cancelled
+            val n = ins.read(buf)
+            if (n < 0) return Copied.Ok(total)
+            total += n
+            if (total > max) return Copied.TooLarge
+            out.write(buf, 0, n)
+        }
     }
 
     enum class Retry { SEND, WAIT, GIVE_UP }

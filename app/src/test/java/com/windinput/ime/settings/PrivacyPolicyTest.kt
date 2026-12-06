@@ -13,9 +13,12 @@ class PrivacyPolicyTest {
         .map { it.groupValues[1] }
         .toSet()
 
-    /** 政策写的是「只申请振动、网络、Wi-Fi 组播与网络状态（后两者只给局域网剪贴板同步）、通知（只给互传收到文件）」 */
+    /**
+     * 政策写的是「只申请振动、网络、Wi-Fi 组播与网络状态（后两者只给局域网剪贴板同步）、通知（只给互传收到文件）、
+     * 前台服务（只在互传进行期间）」
+     */
     @Test
-    fun manifestRequestsOnlyVibrateInternetMulticastNetworkStateAndNotifications() {
+    fun manifestRequestsOnlyDeclaredPermissions() {
         assertEquals(
             setOf(
                 "android.permission.VIBRATE",
@@ -23,9 +26,18 @@ class PrivacyPolicyTest {
                 "android.permission.CHANGE_WIFI_MULTICAST_STATE",
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.POST_NOTIFICATIONS",
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
             ),
             permissions,
         )
+    }
+
+    /** 前台服务权限在政策「权限用途」里有交代 */
+    @Test
+    fun policyExplainsForegroundService() {
+        val perms = PRIVACY_POLICY.first { it.first == "权限用途" }.second
+        assertTrue("政策缺前台服务的用途", "前台服务" in perms && "互传" in perms)
     }
 
     @Test

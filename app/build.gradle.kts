@@ -27,6 +27,11 @@ android {
         versionName = "0.5.4-beta.1"
         // 仪器测试（androidTest）：自绘控件的无障碍动作等要在真实 Android 运行时里验
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // 互传任意文件的开发期开关（默认关）：-PanyFile=true，核心另用 ANY_FILE=1 scripts/build-rust.sh，两边一起开。
+        // 关时接收页、前台服务、通知按钮在清单里整体禁用，任意文件的分享入口保持禁用
+        val anyFile = (findProperty("anyFile") as String?)?.trim()?.toBoolean() ?: false
+        buildConfigField("boolean", "ANY_FILE", anyFile.toString())
+        manifestPlaceholders["anyFile"] = anyFile.toString()
     }
 
     // ── 签名 ─────────────────────────────────────────────────────────

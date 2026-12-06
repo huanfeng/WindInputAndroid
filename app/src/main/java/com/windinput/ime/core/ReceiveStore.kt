@@ -89,13 +89,14 @@ object ReceiveStore {
         return f
     }
 
-    /** 私有接收目录里的残留多久算过期：转存失败留下的 24 小时，没写完的 `.part` 10 分钟没动过 */
+    /** 私有接收目录里的残留多久算过期：转存失败留下的 24 小时，没写完的 `.qfpart`（旧版 `.part`）10 分钟没动过 */
     const val STALE_MS = 24 * 3600_000L
     const val STALE_PART_MS = 10 * 60_000L
 
     fun isStale(name: String, lastModifiedMs: Long, nowMs: Long): Boolean {
         val age = nowMs - lastModifiedMs
-        return age > (if (name.endsWith(".part")) STALE_PART_MS else STALE_MS)
+        val part = name.endsWith(".qfpart") || name.endsWith(".part")
+        return age > (if (part) STALE_PART_MS else STALE_MS)
     }
 
     /** 清掉 `dir` 里过期的残留（IO 线程调用），返回删了几个 */

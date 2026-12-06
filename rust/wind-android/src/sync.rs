@@ -76,6 +76,13 @@ impl From<Res> for ShareResult {
     }
 }
 
+/// 「发送文件」的结果：成功时 `id` 为这次传输的 id（取消、对上进度用），否则为空。
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ShareFileResult {
+    pub result: ShareResult,
+    pub id: String,
+}
+
 /// 局域网剪贴板的宿主回调（同步线程调用，**非主线程**，Kotlin 侧自行 post）。
 #[uniffi::export(with_foreign)]
 pub trait ClipListener: Send + Sync {
@@ -113,6 +120,32 @@ pub trait ClipListener: Send + Sync {
     );
     /// 互传没收成；`reason` 可直接展示。
     fn on_transfer_failed(&self, from_name: String, reason: String);
+    /// 有文件待确认（开关 any-file）：超出自动接收上限，或 `risky`（可执行类，须加警示）；`expires_at_ms` 之后作废。
+    /// 用 `transfer_accept` / `transfer_reject` 处理。
+    #[allow(clippy::too_many_arguments)]
+    fn on_transfer_pending(
+        &self,
+        id: String,
+        from_name: String,
+        name: String,
+        size: u64,
+        expires_at_ms: u64,
+        risky: bool,
+    );
+    /// 任意文件的传输进度；`outgoing` 为本机发出。
+    fn on_transfer_progress(&self, id: String, done: u64, total: u64, outgoing: bool);
+    /// 任意文件的状态：`state` 0 待确认、1 进行中、2 完成、3 拒绝（含作废）、4 取消、5 失败；`reason` 没有为空串。
+    #[allow(clippy::too_many_arguments)]
+    fn on_transfer_state(
+        &self,
+        id: String,
+        state: u8,
+        reason: String,
+        name: String,
+        size: u64,
+        peer: String,
+        outgoing: bool,
+    );
 }
 
 /// 把 [`ClipListener`]（UniFFI 外部实现）接到门面的 [`ClipSink`] 上，理由同 `ListenerSink`。
@@ -177,6 +210,51 @@ impl ClipSink for ListenerClipSink {
 
     fn transfer_failed(&self, from_name: &str, reason: &str) {
         self.0.on_transfer_failed(from_name.into(), reason.into());
+    }
+
+    fn transfer_pending(
+        &self,
+        id: &str,
+        from_name: &str,
+        name: &str,
+        size: u64,
+        expires_at_ms: u64,
+        risky: bool,
+    ) {
+        self.0.on_transfer_pending(
+            id.into(),
+            from_name.into(),
+            name.into(),
+            size,
+            expires_at_ms,
+            risky,
+        );
+    }
+
+    fn transfer_progress(&self, id: &str, done: u64, total: u64, outgoing: bool) {
+        self.0
+            .on_transfer_progress(id.into(), done, total, outgoing);
+    }
+
+    fn transfer_state(
+        &self,
+        id: &str,
+        state: u8,
+        reason: &str,
+        name: &str,
+        size: u64,
+        peer: &str,
+        outgoing: bool,
+    ) {
+        self.0.on_transfer_state(
+            id.into(),
+            state,
+            reason.into(),
+            name.into(),
+            size,
+            peer.into(),
+            outgoing,
+        );
     }
 }
 
@@ -294,6 +372,33 @@ impl MobileSyncHandle {
             ShareContent::Image { png } => What::Image(png),
         };
         self.inner.clip_send_to(&key, what).into()
+    }
+
+    /// 把已打开的普通文件（`fd`，`ParcelFileDescriptor.detachFd()` 交来）只发给 `key` 指的设备，等对方回执预告
+    /// （最多约 8.5 秒，**须在后台线程调用**）。`fd` 交来即归核心，不论结果都由核心关闭，Kotlin 不得再关；
+    /// `size` 须与文件实际长度一致。进度与结局经 `on_transfer_progress` / `on_transfer_state` 报告。
+    /// 开关 any-file 关闭时回 Disabled。
+    pub fn clip_send_file(&self, key: String, fd: i32, name: String, size: u64) -> ShareFileResult {
+        let r = self.inner.clip_send_file(&key, fd, &name, size);
+        ShareFileResult {
+            result: r.result.into(),
+            id: r.id,
+        }
+    }
+
+    /// 接受待确认的文件；已过期、磁盘不足、已处理时回原因。**须在后台线程调用**
+    pub fn transfer_accept(&self, id: String) -> Result<(), SyncError> {
+        self.inner.transfer_accept(&id).map_err(failed)
+    }
+
+    /// 拒绝待确认的文件，对方随之得知。**须在后台线程调用**
+    pub fn transfer_reject(&self, id: String) -> Result<(), SyncError> {
+        self.inner.transfer_reject(&id).map_err(failed)
+    }
+
+    /// 取消一份传输（收或发、待确认或进行中），对方随之得知。**须在后台线程调用**
+    pub fn transfer_cancel(&self, id: String) -> Result<(), SyncError> {
+        self.inner.transfer_cancel(&id).map_err(failed)
     }
 
     /// 本机复制了这段文本；`excluded` = 来源标了敏感（密码管理器），不发送。立即返回

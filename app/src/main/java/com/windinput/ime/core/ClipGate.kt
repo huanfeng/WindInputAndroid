@@ -8,6 +8,9 @@ package com.windinput.ime.core
  * 网络换成移动数据时立即停。每个事件返回要做的动作，调用方按序执行。
  *
  * 网络与熄屏的监听只在「键盘显示中或引擎还在跑」时挂着（[Effect.Watch]），其余时间零开销。
+ *
+ * 互传文件（开关 any-file）另有两路：接收页开着（[onTransferPage]，同分享页，要亮屏）与有传输没结束
+ * （[onTransferHold]：待确认或进行中，熄屏也不停，由前台服务保活进程）。两路都按分享会话交给核心。
  */
 class ClipGate(
     private val stopDelayMs: Long = STOP_DELAY_MS,
@@ -87,7 +90,15 @@ class ClipGate(
     var sending = false
         private set
 
-    private val wanted get() = (shown || shareSession) && screenOn && net != Net.NO_LAN
+    /** 接收页开着 */
+    var transferPage = false
+        private set
+    /** 有互传没结束（待确认或进行中） */
+    var transferHold = false
+        private set
+
+    private val wanted get() =
+        ((shown || shareSession || transferPage) && screenOn || transferHold) && net != Net.NO_LAN
 
     /**
      * 键盘弹出。`interactive` 是此刻屏幕是否可交互（调用方先查好再传）：熄屏期间监听可能已撤掉、收不到亮屏广播，
@@ -103,7 +114,7 @@ class ClipGate(
     fun onHidden(): List<Effect> {
         shown = false
         val out = mutableListOf<Effect>()
-        if (running && !stopPending && !shareSession) {
+        if (running && !stopPending && !shareSession && !transferPage && !transferHold) {
             stopPending = true
             out += Effect.ScheduleStop(stopDelayMs)
         }
@@ -222,10 +233,24 @@ class ClipGate(
         return out + startDrain()
     }
 
-    /** 核心一侧两路的期望：键盘（含延迟停止排着）与分享会话 */
+    /** 接收页打开 / 关闭（`interactive` 同 [onShown]）。关闭后没有别的理由就立即停 */
+    fun onTransferPage(open: Boolean, interactive: Boolean = true): List<Effect> {
+        transferPage = open
+        if (open) screenOn = interactive
+        return settle()
+    }
+
+    /** 有没有互传没结束：有就保持引擎（熄屏也不停）；都结束了没有别的理由就立即停 */
+    fun onTransferHold(hold: Boolean): List<Effect> {
+        if (hold == transferHold) return emptyList()
+        transferHold = hold
+        return settle()
+    }
+
+    /** 核心一侧两路的期望：键盘（含延迟停止排着）与分享会话（含接收页与互传保活） */
     data class Wants(val kb: Boolean, val share: Boolean)
 
-    fun wants() = Wants(running && (shown || stopPending), running && shareSession)
+    fun wants() = Wants(running && (shown || stopPending), running && (shareSession || transferPage || transferHold))
 
     /** 分享页空列表时的原因；`clipEnabled`、`hasKey` 由调用方读设置与状态传入 */
     fun shareReason(clipEnabled: Boolean, hasKey: Boolean): ShareReason = when {
@@ -264,9 +289,11 @@ class ClipGate(
         return out
     }
 
-    /** 同步剪贴板已关：键盘与分享会话一起收，撤掉监听 */
+    /** 同步剪贴板已关：键盘、分享会话、接收页与互传保活一起收，撤掉监听 */
     fun onDisabled(): List<Effect> {
         shown = false
+        transferPage = false
+        transferHold = false
         val out = endShare() + settle(immediate = true)
         screenOn = true
         return out
@@ -294,7 +321,7 @@ class ClipGate(
             running = false
             out += Effect.Stop
         }
-        val watch = shown || shareSession || running
+        val watch = shown || shareSession || transferPage || transferHold || running
         if (watch != watching) {
             watching = watch
             out += Effect.Watch(watch)
