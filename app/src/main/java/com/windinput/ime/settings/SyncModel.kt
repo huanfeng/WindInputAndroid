@@ -1114,9 +1114,10 @@ internal object SyncModel {
     const val GROUP_NAME_MAX = 64
 
     /** 本机所属的设备类别：核心（runner.rs 的 class_of_platform）只把 android 算作手机 */
-    private const val MY_PLATFORM = "android"
+    /** 移动端平台：与核心 runner.rs 的 class_of_platform 一致（鸿蒙的电脑形态 harmonyos_pc 跑的也是手机端那套） */
+    private val MOBILE_PLATFORMS = setOf("android", "harmonyos", "harmonyos_pc")
 
-    fun isSameClass(platform: String): Boolean = platform == MY_PLATFORM
+    fun isSameClass(platform: String): Boolean = platform in MOBILE_PLATFORMS
 
     data class Device(
         val id: String,
@@ -1154,6 +1155,8 @@ internal object SyncModel {
         "macos" -> "macOS"
         "linux" -> "Linux"
         "android" -> "Android"
+        "harmonyos" -> "HarmonyOS"
+        "harmonyos_pc" -> "HarmonyOS 电脑"
         "ios" -> "iOS"
         "" -> "未知平台"
         else -> p

@@ -1289,4 +1289,12 @@ class SyncModelTest {
         assertEquals("说明 · 本机 2.0 KB", SyncModel.resourceDesc("说明", 2048))
         assertTrue(SyncModel.resourceDesc("说明", SyncModel.LARGE_LOCAL_BYTES).endsWith("，较大"))
     }
+
+    @Test
+    fun harmonyDevicesAreSameClassAsPhones() {
+        for (p in listOf("android", "harmonyos", "harmonyos_pc")) assertTrue(p, SyncModel.isSameClass(p))
+        for (p in listOf("windows", "macos", "linux", "")) assertFalse(p, SyncModel.isSameClass(p))
+        assertEquals("HarmonyOS", SyncModel.platformText("harmonyos"))
+        assertEquals("HarmonyOS 电脑", SyncModel.platformText("harmonyos_pc"))
+    }
 }

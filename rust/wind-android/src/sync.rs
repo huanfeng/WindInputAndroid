@@ -59,6 +59,7 @@ impl MobileSyncHandle {
                 DeviceHint {
                     name: device_name,
                     model: device_model,
+                    desktop: false,
                 },
             ),
         })
