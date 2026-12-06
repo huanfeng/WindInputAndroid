@@ -30,6 +30,8 @@
 
 #   card     二级页里再分卡片：同 section 内按 card 首次出现序各成一张带标题的卡（缺省 = 无标题的头一张）
 #   hardware true = 只对实体键盘有意义的项（触发键、快捷键），「高级 → 显示实体键盘设置」打开才显示
+#   desktop  true = 只在电脑形态显示（鸿蒙 PC / 二合一：实体键盘打字用电脑版候选窗）；安卓与鸿蒙手机都不显示。
+#            这类项是电脑版同名的引擎配置，title / options 照抄电脑版清单
 #   grid     true = 这张卡画成两列勾选网格（只用于短标题的开关，如模糊音的拼音对）
 #   preview  int 项拖动时的预览：keyboard_rows（按所选行高画四行键）/ candidate_text（按所选字号写一行候选）
 #
@@ -2510,6 +2512,106 @@ title = "候选编码提示"
 summary = "候选后面用小字显示编码"
 detail = "五笔候选显示剩余编码，拼音候选显示对应的五笔码，与电脑版候选右侧的灰字相同。"
 default = true
+
+# ── 电脑候选窗（desktop：只在鸿蒙 PC / 二合一显示）──
+# 实体键盘打字时光标旁那个电脑版候选窗的外观，键与电脑版共用（同步后两边一致）。
+
+[[item]]
+page = "ui"
+section = "电脑候选窗"
+key = "ui.theme.name"
+source = "engine"
+type = "select"
+title = "主题选择"
+summary = "候选窗的主题样式"
+desktop = true
+options = [
+  { value = "default", label = "清风·蓝" },
+  { value = "jade", label = "清风·绿" },
+  { value = "amber", label = "清风·橙" },
+  { value = "violet", label = "清风·紫" },
+  { value = "msime", label = "微软风格" },
+]
+
+[[item]]
+page = "ui"
+section = "电脑候选窗"
+key = "ui.theme.style"
+source = "engine"
+type = "select"
+title = "主题风格"
+summary = "亮色、暗色或跟随系统"
+desktop = true
+options = [
+  { value = "system", label = "跟随系统" },
+  { value = "light", label = "浅色" },
+  { value = "dark", label = "深色" },
+]
+
+[[item]]
+page = "ui"
+section = "电脑候选窗"
+key = "ui.candidate.layout"
+source = "engine"
+type = "select"
+title = "候选窗排列"
+summary = "候选词的排列方式"
+desktop = true
+options = [
+  { value = "horizontal", label = "横排" },
+  { value = "vertical", label = "竖排" },
+]
+
+[[item]]
+page = "ui"
+section = "电脑候选窗"
+key = "ui.candidate.per_page"
+source = "engine"
+type = "select"
+title = "每页候选数"
+summary = "每页显示的候选词数量"
+desktop = true
+options = [
+  { value = "3", label = "3" },
+  { value = "4", label = "4" },
+  { value = "5", label = "5" },
+  { value = "6", label = "6" },
+  { value = "7", label = "7" },
+  { value = "8", label = "8" },
+  { value = "9", label = "9" },
+  { value = "10", label = "10" },
+]
+
+[[item]]
+page = "ui"
+section = "电脑候选窗"
+key = "ui.candidate.font_size"
+source = "engine"
+type = "int"
+title = "候选字号"
+summary = "0 = 跟随主题"
+desktop = true
+min = 0
+max = 72
+
+[[item]]
+page = "ui"
+section = "电脑候选窗"
+key = "ui.font.weight"
+source = "engine"
+type = "select"
+title = "候选窗字重"
+summary = "候选窗文字的粗细"
+detail = "字体没有该字重时取最接近的。设置后覆盖主题里所有写了的粗细（包括选中项等状态）。"
+desktop = true
+options = [
+  { value = "0", label = "跟随主题" },
+  { value = "300", label = "细 300" },
+  { value = "400", label = "常规 400" },
+  { value = "500", label = "中等 500" },
+  { value = "600", label = "半粗 600" },
+  { value = "700", label = "粗 700" },
+]
 
 # ═══ 统计（概览由代码画）═══════════════════════════════════════
 

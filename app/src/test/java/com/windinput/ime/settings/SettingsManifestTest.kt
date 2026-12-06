@@ -142,6 +142,16 @@ class SettingsManifestTest {
 
     /** 实体键盘专属项靠「显示实体键盘设置」放出来：开关本身得在清单里、是键盘项、出厂关，且开关自己不能被藏起来 */
     @Test
+    fun desktopItemsAreEngineKeysInTheirOwnSection() {
+        val d = bundled.items.filter { it.desktop }
+        assertTrue(d.map { it.key }.containsAll(listOf("ui.theme.name", "ui.candidate.layout", "ui.candidate.per_page")))
+        for (it in d) {
+            assertEquals(it.key, SettingSource.ENGINE, it.source)
+            assertEquals(it.key, "电脑候选窗", it.section)
+        }
+    }
+
+    @Test
     fun hardwareItemsAreGatedByAnAndroidToggle() {
         val m = bundled
         val hw = m.items.filter { it.hardware }

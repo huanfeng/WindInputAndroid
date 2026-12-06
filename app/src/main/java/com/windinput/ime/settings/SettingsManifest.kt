@@ -58,6 +58,8 @@ data class SettingItem(
     val grid: Boolean = false,
     /** 只对实体键盘有意义（触发键、快捷键）：「显示实体键盘设置」打开才显示，免得手机用户翻到一堆用不上的项 */
     val hardware: Boolean = false,
+    /** 只在电脑形态显示（鸿蒙 PC / 二合一的电脑版候选窗外观，清单与鸿蒙共用）；安卓上一律不显示 */
+    val desktop: Boolean = false,
     /** 方案表单项适用的方案类型（pinyin / shuangpin / codetable / mixed / english）；只在 scheme_form 页写 */
     val schemes: List<String> = emptyList(),
     /** 详细说明：行尾 ⓘ 点开才看（原理、例子、例外、默认值）；null = 不画 ⓘ */
@@ -171,6 +173,7 @@ object SettingsManifest {
                 card = t.getString("card"),
                 grid = t.getBoolean("grid") ?: false,
                 hardware = t.getBoolean("hardware") ?: false,
+                desktop = t.getBoolean("desktop") ?: false,
                 schemes = t.getArray("schemes")?.let { arr -> (0 until arr.size()).map { arr.getString(it) } }.orEmpty(),
             ).also {
                 if (page == SCHEME_FORM_PAGE) {

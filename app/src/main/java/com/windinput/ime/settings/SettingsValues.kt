@@ -103,6 +103,8 @@ class SettingsValues(
 
     private fun visible(item: SettingItem, all: List<SettingItem>, depth: Int): Boolean {
         if (item.hardware && userConfig.readAll()[HARDWARE_GATE] != true) return false
+        // 电脑形态的项（鸿蒙 PC 候选窗外观）：安卓没有这种形态
+        if (item.desktop) return false
         val dep = item.enabledWhen ?: return true
         val depItem = all.firstOrNull { it.key == dep } ?: return true
         // 清单解析时不查环；写成环也只是收起，不会栈溢出
