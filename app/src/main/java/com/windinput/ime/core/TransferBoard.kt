@@ -49,6 +49,8 @@ class TransferBoard(
 
     /** 先来的在前（第一次见到的顺序，后续更新不挪位置） */
     private val list = ArrayList<Item>()
+    /** 比登记先到的进度（发出的回执还没回来、对方已开始取）：id → (已传, 总数)，登记时补上 */
+    private val early = LinkedHashMap<String, Pair<Long, Long>>()
 
     /** 最新在前 */
     fun items(): List<Item> = list.asReversed().toList()
@@ -80,11 +82,24 @@ class TransferBoard(
     fun onSent(id: String, name: String, size: Long, peer: String, now: Long) {
         if (get(id) != null) return
         put(Item(id, name, size, peer, true, State.PENDING, touchedAt = now))
+        applyEarly(id, now)
+    }
+
+    private fun applyEarly(id: String, now: Long) {
+        val (d, t) = early.remove(id) ?: return
+        onProgress(id, d, t, now)
     }
 
     /** 进度：只更新认得且没结束的（迟到的进度不让结束的复活）。返回是否有变化 */
     fun onProgress(id: String, done: Long, total: Long, now: Long): Boolean {
-        val old = get(id) ?: return false
+        val old = get(id)
+        if (old == null) {
+            // 还不认得：记下最近一次，登记时补上
+            early.remove(id)
+            early[id] = done to total
+            while (early.size > EARLY_MAX) early.remove(early.keys.first())
+            return false
+        }
         if (!old.state.live) return false
         put(
             old.copy(
@@ -116,6 +131,7 @@ class TransferBoard(
                 endedAt = if (state.live) 0 else now,
             ),
         )
+        if (state == State.ACTIVE) applyEarly(id, now) else if (!state.live) early.remove(id)
         prune(now)
         return true
     }
@@ -158,6 +174,8 @@ class TransferBoard(
 
     companion object {
         const val MAX_ITEMS = 50
+        /** 先到的进度最多记几份 */
+        const val EARLY_MAX = 16
         const val KEEP_ENDED_MS = 3600_000L
         /** 传输中多久没有进度算中断（核心单块时限 30 秒） */
         const val STALE_ACTIVE_MS = 120_000L

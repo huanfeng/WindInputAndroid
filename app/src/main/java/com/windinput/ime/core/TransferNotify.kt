@@ -64,12 +64,14 @@ object TransferNotify {
     }
 
     /** 待确认的通知；通知不可用（被关、13+ 没授权）返回 false，调用方改用别的提示 */
-    fun pending(ctx: Context, item: TransferBoard.Item): Boolean {
+    fun pending(ctx: Context, item: TransferBoard.Item, note: String? = null): Boolean {
         if (!canNotify(ctx)) return false
         channels(ctx)
         val text = buildString {
             append(ctx.getString(R.string.transfer_pending_text, item.name, TransferPolicy.sizeText(item.size)))
             if (item.risky) append(ctx.getString(R.string.transfer_pending_risky))
+            // 上次点按钮没成（已有大文件在收、暂时查不了磁盘等）：说明原因，待确认仍在
+            if (note != null) append('\n').append(ctx.getString(R.string.transfer_op_failed, note))
         }
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
@@ -94,16 +96,16 @@ object TransferNotify {
         runCatching { NotificationManagerCompat.from(ctx).cancel(TransferPolicy.pendingNotificationId(id)) }
     }
 
-    /** 前台服务的通知：进行中的份数、合计进度与「取消」 */
-    fun progress(ctx: Context, board: TransferBoard): Notification {
+    /** 前台服务的通知：进行中的份数、合计进度与「取消」；只剩转存时显示「正在存到下载目录」 */
+    fun progress(ctx: Context, board: TransferBoard, saving: Int = 0): Notification {
         channels(ctx)
         val active = board.items().filter { it.state == TransferBoard.State.ACTIVE }
         val (done, total) = board.activeProgress()
         val pct = TransferPolicy.percent(done, total)
-        val text = if (active.size == 1) {
-            ctx.getString(R.string.transfer_fg_text_one, active[0].name, pct)
-        } else {
-            ctx.getString(R.string.transfer_fg_text_many, active.size, pct)
+        val text = when {
+            active.isEmpty() && saving > 0 -> ctx.getString(R.string.transfer_fg_saving)
+            active.size == 1 -> ctx.getString(R.string.transfer_fg_text_one, active[0].name, pct)
+            else -> ctx.getString(R.string.transfer_fg_text_many, active.size, pct)
         }
         return NotificationCompat.Builder(ctx, PROGRESS_CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
@@ -118,8 +120,8 @@ object TransferNotify {
     }
 
     /** 前台服务起着时刷新它的通知 */
-    fun refreshProgress(ctx: Context, board: TransferBoard) {
+    fun refreshProgress(ctx: Context, board: TransferBoard, saving: Int) {
         if (!canNotify(ctx)) return
-        runCatching { NotificationManagerCompat.from(ctx).notify(FOREGROUND_ID, progress(ctx, board)) }
+        runCatching { NotificationManagerCompat.from(ctx).notify(FOREGROUND_ID, progress(ctx, board, saving)) }
     }
 }

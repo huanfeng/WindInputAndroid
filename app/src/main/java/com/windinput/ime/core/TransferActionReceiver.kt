@@ -23,14 +23,20 @@ class TransferActionReceiver : BroadcastReceiver() {
             pending.finish()
         }
         when (intent.action) {
-            ACTION_ACCEPT -> if (id != null) {
-                TransferNotify.cancelPending(app, id)
-                SyncHub.transferAccept(id, done)
-            } else done(null)
-            ACTION_REJECT -> if (id != null) {
-                TransferNotify.cancelPending(app, id)
-                SyncHub.transferReject(id, done)
-            } else done(null)
+            ACTION_ACCEPT, ACTION_REJECT -> {
+                if (id == null) return done(null)
+                val op = if (intent.action == ACTION_ACCEPT) SyncHub::transferAccept else SyncHub::transferReject
+                // 成功才撤通知；失败（已有大文件在收、暂时查不了磁盘等）待确认还在，就把原因写进通知留着
+                op(id) { err ->
+                    when (TransferPolicy.afterNotificationOp(err != null, SyncHub.board.get(id)?.awaitingUser == true)) {
+                        TransferPolicy.NotifAfterOp.CANCEL -> TransferNotify.cancelPending(app, id)
+                        TransferPolicy.NotifAfterOp.KEEP_WITH_REASON -> {
+                            SyncHub.board.get(id)?.let { TransferNotify.pending(app, it, err) }
+                        }
+                    }
+                    done(err)
+                }
+            }
             ACTION_CANCEL_ALL -> SyncHub.transferCancelAll(done)
             else -> done(null)
         }

@@ -112,4 +112,23 @@ class TransferBoardTest {
         b.sweep(1 + TransferBoard.KEEP_ENDED_MS)
         assertNull(b.get("e2"))
     }
+
+    /** 比登记先到的进度：先记下，发出的回执或状态到了再补上；结束了的丢掉 */
+    @Test
+    fun earlyProgressAppliedOnRegistration() {
+        val b = board()
+        assertFalse(b.onProgress("m", 30, 100, 0))
+        b.onSent("m", "a.bin", 100, "书房", 1)
+        assertEquals(State.ACTIVE, b.get("m")!!.state)
+        assertEquals(30L, b.get("m")!!.done)
+        // 状态先到也一样
+        b.onProgress("n", 5, 10, 0)
+        b.onState("n", State.ACTIVE, "", "b.bin", 10, "书房", false, 1)
+        assertEquals(5L, b.get("n")!!.done)
+        // 已结束的不补
+        b.onProgress("x", 5, 10, 0)
+        b.onState("x", State.FAILED, "断了", "c.bin", 10, "书房", true, 1)
+        b.onSent("x", "c.bin", 10, "书房", 2)
+        assertEquals(State.FAILED, b.get("x")!!.state)
+    }
 }

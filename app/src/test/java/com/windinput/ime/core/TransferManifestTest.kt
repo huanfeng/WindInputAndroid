@@ -11,13 +11,19 @@ import javax.xml.parsers.DocumentBuilderFactory
 /** 互传任意文件（开发中）在清单里的形态：开关关时不露出任何入口 */
 class TransferManifestTest {
 
-    private val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = false }
-        .newDocumentBuilder().parse(File("src/main/AndroidManifest.xml"))
+    private fun parse(path: String) = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = false }
+        .newDocumentBuilder().parse(File(path))
 
-    private fun element(tag: String, name: String): Element {
-        val nodes = doc.getElementsByTagName(tag)
-        return (0 until nodes.length).map { nodes.item(it) as Element }.single { it.getAttribute("android:name") == name }
+    private val doc = parse("src/main/AndroidManifest.xml")
+    private val overlay = parse("src/anyFile/AndroidManifest.xml")
+
+    private fun elements(d: org.w3c.dom.Document, tag: String): List<Element> {
+        val nodes = d.getElementsByTagName(tag)
+        return (0 until nodes.length).map { nodes.item(it) as Element }
     }
+
+    private fun element(tag: String, name: String, d: org.w3c.dom.Document = doc): Element =
+        elements(d, tag).single { it.getAttribute("android:name") == name }
 
     /** 收任意文件的分享入口：默认禁用，收 SEND / SEND_MULTIPLE 的任意类型，指向同一分享页 */
     @Test
@@ -30,19 +36,25 @@ class TransferManifestTest {
         assertEquals("com.windinput.ime.settings.ShareAnyFileAlias", TransferFeature.SHARE_ANY_ALIAS)
     }
 
-    /** 接收页、前台服务、通知按钮随开关整体启用 / 禁用，且都不导出 */
+    /** 接收页、前台服务、通知按钮只在开关开的构建里合入（src/anyFile 的清单），且都不导出；默认清单里没有它们 */
     @Test
-    fun transferComponentsFollowSwitchAndAreNotExported() {
+    fun transferComponentsOnlyInAnyFileOverlay() {
         for ((tag, name) in listOf(
-            "activity" to ".settings.TransferActivity",
-            "service" to ".core.TransferService",
-            "receiver" to ".core.TransferActionReceiver",
+            "activity" to "com.windinput.ime.settings.TransferActivity",
+            "service" to "com.windinput.ime.core.TransferService",
+            "receiver" to "com.windinput.ime.core.TransferActionReceiver",
         )) {
-            val e = element(tag, name)
-            assertEquals("$name 随开关", "\${anyFile}", e.getAttribute("android:enabled"))
-            assertEquals("$name 不导出", "false", e.getAttribute("android:exported"))
+            assertEquals("$name 不导出", "false", element(tag, name, overlay).getAttribute("android:exported"))
+            val short = name.removePrefix("com.windinput.ime")
+            assertTrue("$name 不该在默认清单里", elements(doc, tag).none { it.getAttribute("android:name") in setOf(name, short) })
         }
-        assertEquals("dataSync", element("service", ".core.TransferService").getAttribute("android:foregroundServiceType"))
+        assertEquals(
+            "dataSync",
+            element("service", "com.windinput.ime.core.TransferService", overlay).getAttribute("android:foregroundServiceType"),
+        )
+        val gradle = File("build.gradle.kts").readText()
+        assertTrue(gradle.contains("""sourceSets.getByName("debug").manifest.srcFile("src/anyFile/AndroidManifest.xml")"""))
+        assertTrue(gradle.contains("""sourceSets.getByName("release").manifest.srcFile("src/anyFile/AndroidManifest.xml")"""))
     }
 
     /** 开关关时入口复位为清单默认（禁用），开时启用 */

@@ -1,19 +1,94 @@
 package com.windinput.ime.core
 
-import com.windinput.ime.core.TransferPolicy.Fg
+import com.windinput.ime.core.TransferPolicy.FgCmd
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** 前台服务的起停与互传文案的纯判定 */
 class TransferPolicyTest {
 
-    /** 只在有传输进行时存在：有进行中的起 / 刷新，没有了停；待确认的不算 */
+    private fun tracker() = TransferPolicy.FgTracker()
+
+    /** 有要保活的就起、起着就刷新；没了只发「重评估」（从不直接停）；待确认的不算（demand 只含进行中与转存） */
     @Test
-    fun foregroundLifecycle() {
-        assertEquals(Fg.START, TransferPolicy.foreground(active = 1, running = false))
-        assertEquals(Fg.UPDATE, TransferPolicy.foreground(active = 2, running = true))
-        assertEquals(Fg.STOP, TransferPolicy.foreground(active = 0, running = true))
-        assertEquals(Fg.NONE, TransferPolicy.foreground(active = 0, running = false))
+    fun trackerStartsRefreshesAndReevaluates() {
+        val t = tracker()
+        assertEquals(FgCmd.NONE, t.onDemand(0))
+        assertEquals(FgCmd.START, t.onDemand(1))
+        assertEquals(FgCmd.REFRESH, t.onDemand(2))
+        assertEquals(FgCmd.REEVALUATE, t.onDemand(0))
+        assertEquals(FgCmd.NONE, t.onDemand(0))
+    }
+
+    /** START 紧接 STOP：第二步只是重评估，服务先 startForeground 再按此刻没有要保活的自己停；再来又起 */
+    @Test
+    fun startImmediatelyFollowedByStop() {
+        val t = tracker()
+        assertEquals(FgCmd.START, t.onDemand(1))
+        assertEquals(FgCmd.REEVALUATE, t.onDemand(0))
+        // 服务处理两条命令：每条都先 startForeground，此刻 demand 为 0 → 自己停
+        assertEquals(TransferPolicy.Svc.STOP_SELF, TransferPolicy.serviceStep(true, 0))
+        t.onServiceForeground()
+        t.onServiceStopped()
+        assertEquals(FgCmd.START, t.onDemand(1))
+    }
+
+    /** 重复 START：已发过就只刷新，不再 startForegroundService */
+    @Test
+    fun repeatedStartOnlyRefreshes() {
+        val t = tracker()
+        assertEquals(FgCmd.START, t.onDemand(1))
+        assertEquals(FgCmd.REFRESH, t.onDemand(1))
+        // 服务报前台后仍是刷新
+        t.onServiceForeground()
+        assertEquals(FgCmd.REFRESH, t.onDemand(3))
+    }
+
+    /** 服务没起（没发过起）时要停：什么都不做 */
+    @Test
+    fun stopWhileNotForegroundDoesNothing() {
+        val t = tracker()
+        assertEquals(FgCmd.NONE, t.onDemand(0))
+        assertEquals(false, t.requested)
+    }
+
+    /** 重评估发出后、服务停之前又有传输：服务看此刻有要保活的就留着，并报前台，之后照常刷新、再停时再重评估 */
+    @Test
+    fun reevaluateRacesWithNewTransfer() {
+        val t = tracker()
+        t.onDemand(1)
+        t.onDemand(0)
+        assertEquals(FgCmd.START, t.onDemand(1))
+        assertEquals(TransferPolicy.Svc.KEEP, TransferPolicy.serviceStep(true, 1))
+        t.onServiceForeground()
+        // 旧实例迟到的销毁回调之后，新命令的 startForeground 又报前台
+        t.onServiceStopped()
+        t.onServiceForeground()
+        assertEquals(FgCmd.REEVALUATE, t.onDemand(0))
+    }
+
+    /** startForeground 失败：降级为不保活、不停服务；这一轮不再起，传完复位 */
+    @Test
+    fun startForegroundFailureDegrades() {
+        assertEquals(TransferPolicy.Svc.DEGRADE, TransferPolicy.serviceStep(false, 1))
+        assertEquals(TransferPolicy.Svc.DEGRADE, TransferPolicy.serviceStep(false, 0))
+        val t = tracker()
+        t.onDemand(1)
+        t.onServiceDegraded()
+        assertEquals(FgCmd.NONE, t.onDemand(1))
+        assertEquals(FgCmd.NONE, t.onDemand(0))
+        assertEquals(FgCmd.START, t.onDemand(1))
+        // startForegroundService 本身被拒同样
+        t.onStartRefused()
+        assertEquals(FgCmd.NONE, t.onDemand(2))
+    }
+
+    /** 通知上点了接受 / 拒绝：成功撤；失败且仍待确认留着写原因；失败但已不在待确认（过期）撤 */
+    @Test
+    fun notificationAfterOp() {
+        assertEquals(TransferPolicy.NotifAfterOp.CANCEL, TransferPolicy.afterNotificationOp(failed = false, stillAwaiting = true))
+        assertEquals(TransferPolicy.NotifAfterOp.KEEP_WITH_REASON, TransferPolicy.afterNotificationOp(failed = true, stillAwaiting = true))
+        assertEquals(TransferPolicy.NotifAfterOp.CANCEL, TransferPolicy.afterNotificationOp(failed = true, stillAwaiting = false))
     }
 
     /** 同核心 transfer_size_text */

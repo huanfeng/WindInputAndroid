@@ -19,11 +19,6 @@
     <!-- 只用于互传收到文件时的通知（点开打开文件）。不主动申请；没授权时改弹提示（ReceiveStore.notifyReceived） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- 只用于设备间互传文件（开发中，默认关）：传输进行期间起前台服务，在通知栏显示进度与取消，传完即停
-         （TransferService，类型 dataSync）。开关关时服务在下面被禁用，从不启动 -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-
     <!-- 官方同步登录：查有没有支持 Custom Tab 的浏览器，没有就退回普通的打开网页 -->
     <queries>
         <intent>
@@ -195,30 +190,5 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity-alias>
-
-        <!-- 互传接收页（开发中，开关关时禁用）：待确认的接受 / 拒绝、进度与取消。只由本应用的通知与设置页打开 -->
-        <activity
-            android:name=".settings.TransferActivity"
-            android:enabled="${anyFile}"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density|fontScale|layoutDirection"
-            android:excludeFromRecents="true"
-            android:launchMode="singleTop"
-            android:taskAffinity=""
-            android:label="@string/transfer_page_title"
-            android:theme="@style/Theme.WindInput.ShareDialog" />
-
-        <!-- 互传进行期间的前台服务（开发中，开关关时禁用）：只为传输期间进程不被回收，传完即停 -->
-        <service
-            android:name=".core.TransferService"
-            android:enabled="${anyFile}"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
-        <!-- 互传通知上的接受 / 拒绝 / 取消（开发中，开关关时禁用；不导出，只收本应用的 PendingIntent） -->
-        <receiver
-            android:name=".core.TransferActionReceiver"
-            android:enabled="${anyFile}"
-            android:exported="false" />
     </application>
 </manifest>

@@ -11,36 +11,48 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 
 /**
- * 互传进行期间的前台服务（类型 dataSync，开关 any-file）：只在有传输进行时存在（何时起停由 [TransferPolicy.foreground]
- * 判、[SyncHub] 调），通知显示合计进度与「取消」。它本身不做事，只让进程在键盘收起、熄屏时不被回收。
+ * 互传进行期间的前台服务（类型 dataSync，开关 any-file）：只在有传输进行或正在转存时存在。宿主只发「起 / 重评估」
+ * （[TransferPolicy.FgTracker]），停由服务自己在 startForeground 之后决定（[TransferPolicy.serviceStep]）。
+ * 通知显示合计进度与「取消」。它本身不做事，只让进程在键盘收起、熄屏时不被回收。
  */
 class TransferService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 不论是起还是重评估，都先 startForeground：startForegroundService 之后不调它就停会让进程被判崩
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-        try {
-            ServiceCompat.startForeground(this, TransferNotify.FOREGROUND_ID, TransferNotify.progress(this, SyncHub.board), type)
+        val ok = try {
+            ServiceCompat.startForeground(this, TransferNotify.FOREGROUND_ID, SyncHub.foregroundNotification(this), type)
+            true
         } catch (e: Exception) {
-            // 不让起前台（后台启动受限、超了每日时长）：传输照常，只是没有保活
+            // 不让起前台（后台启动受限、超了每日时长）：降级为不保活，传输照常；这里不再停服务
             Log.w(TAG, "startForeground failed", e)
-            stopSelf()
-            return START_NOT_STICKY
+            false
         }
-        // 起的途中传输已结束：立刻收
-        if (SyncHub.board.activeCount() == 0) stopSelf()
+        when (TransferPolicy.serviceStep(ok, SyncHub.foregroundDemand())) {
+            TransferPolicy.Svc.KEEP -> SyncHub.onServiceForeground()
+            TransferPolicy.Svc.STOP_SELF -> {
+                SyncHub.onServiceForeground()
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                // 只在这是最新一次命令时才停：之后又来的「起」不会被这次停掉
+                stopSelf(startId)
+            }
+            TransferPolicy.Svc.DEGRADE -> SyncHub.onServiceDegraded()
+        }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        SyncHub.onForegroundStopped()
+        SyncHub.onServiceStopped()
         super.onDestroy()
     }
 
-    /** Android 15 起 dataSync 每天有时长上限：到了就收，传输本身不受影响 */
+    /** Android 15 起 dataSync 每天有时长上限：到了就收（这时已在前台，停是安全的），传输本身不受影响 */
     override fun onTimeout(startId: Int, fgsType: Int) {
         Log.w(TAG, "foreground time limit reached")
+        SyncHub.onServiceDegraded()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
@@ -56,8 +68,7 @@ class TransferService : Service() {
             false
         }
 
-        fun stop(ctx: Context) {
-            runCatching { ctx.stopService(Intent(ctx, TransferService::class.java)) }
-        }
+        /** 请服务自己重评估去留（同样经 startForegroundService，服务先 startForeground 再决定） */
+        fun reevaluate(ctx: Context): Boolean = start(ctx)
     }
 }

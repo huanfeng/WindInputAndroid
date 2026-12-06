@@ -162,7 +162,25 @@ object SyncHub {
                     main.post { transferNotice(app, app.getString(R.string.transfer_text_to_clipboard)) }
                     return
                 }
-                publishExec.execute { publishReceived(app, id, fromName, name, kind.toInt(), path) }
+                if (!BuildConfig.ANY_FILE) {
+                    publishExec.execute { publishReceived(app, id, fromName, name, kind.toInt(), path) }
+                    return
+                }
+                // 大文件转存要拷很久：转存期间前台服务保活，转完再释放
+                main.post {
+                    publishing++
+                    onBoardChanged()
+                    publishExec.execute {
+                        try {
+                            publishReceived(app, id, fromName, name, kind.toInt(), path)
+                        } finally {
+                            main.post {
+                                publishing--
+                                onBoardChanged()
+                            }
+                        }
+                    }
+                }
             }
 
             override fun onTransferFailed(fromName: String, reason: String) {
@@ -219,10 +237,10 @@ object SyncHub {
     private val transferObservers = LinkedHashSet<() -> Unit>()
     /** 接受、拒绝、取消要拨对端：排成一条队，不占主线程 */
     private val transferExec = Executors.newSingleThreadExecutor { Thread(it, "wind-transfer-op") }
-    private var fgRunning = false
-    /** 这一轮系统不让起前台服务：传完之前不再试 */
-    private var fgRefused = false
+    private val fg = TransferPolicy.FgTracker()
     private var fgRefreshAt = 0L
+    /** 收妥后正在转存到下载目录的份数（开关 any-file 时计入前台服务保活） */
+    private var publishing = 0
     private val sweepTimer = Runnable {
         if (board.sweep(System.currentTimeMillis()).isNotEmpty() || board.holdsEngine()) onBoardChanged()
     }
@@ -246,37 +264,39 @@ object SyncHub {
         for (l in transferObservers.toList()) l()
     }
 
+    /** 前台服务要保活的份数：进行中的传输 + 正在转存的（主线程） */
+    fun foregroundDemand(): Int = board.activeCount() + publishing
+
+    /** 前台服务的通知（主线程） */
+    fun foregroundNotification(ctx: Context) = TransferNotify.progress(ctx, board, publishing)
+
     private fun syncForeground(app: Context) {
-        val active = board.activeCount()
-        if (active == 0) fgRefused = false
-        if (fgRefused) return
-        when (TransferPolicy.foreground(active, fgRunning)) {
-            TransferPolicy.Fg.START -> {
-                fgRunning = TransferService.start(app)
-                fgRefused = !fgRunning
+        when (fg.onDemand(foregroundDemand())) {
+            TransferPolicy.FgCmd.START -> {
+                if (!TransferService.start(app)) fg.onStartRefused()
                 fgRefreshAt = SystemClock.elapsedRealtime()
             }
-            TransferPolicy.Fg.UPDATE -> {
+            TransferPolicy.FgCmd.REFRESH -> {
                 val now = SystemClock.elapsedRealtime()
                 if (now - fgRefreshAt >= FG_REFRESH_MS) {
                     fgRefreshAt = now
-                    TransferNotify.refreshProgress(app, board)
+                    TransferNotify.refreshProgress(app, board, publishing)
                 }
             }
-            TransferPolicy.Fg.STOP -> {
-                fgRunning = false
-                TransferService.stop(app)
-            }
-            TransferPolicy.Fg.NONE -> {}
+            // 不直接 stopService：交给服务先 startForeground 再自己停
+            TransferPolicy.FgCmd.REEVALUATE -> TransferService.reevaluate(app)
+            TransferPolicy.FgCmd.NONE -> {}
         }
     }
 
-    /** 前台服务自己停了（时长上限、起不来）：这一轮不再起 */
-    fun onForegroundStopped() {
-        if (!fgRunning) return
-        fgRunning = false
-        fgRefused = board.activeCount() > 0
-    }
+    /** 服务已 startForeground（服务的 onStartCommand 调） */
+    fun onServiceForeground() = fg.onServiceForeground()
+
+    /** 服务起前台失败或到了时长上限：这一轮不再起 */
+    fun onServiceDegraded() = fg.onServiceDegraded()
+
+    /** 服务销毁了 */
+    fun onServiceStopped() = fg.onServiceStopped()
 
     /** 待确认：发带按钮的通知；通知不可用时提示一句，键盘开着就直接打开接收页 */
     private fun promptPending(item: TransferBoard.Item) {

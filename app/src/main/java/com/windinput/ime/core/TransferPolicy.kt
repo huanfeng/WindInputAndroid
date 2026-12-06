@@ -5,19 +5,78 @@ package com.windinput.ime.core
  */
 object TransferPolicy {
 
-    /** 前台服务要做的事 */
-    enum class Fg { START, UPDATE, STOP, NONE }
+    /** 宿主对前台服务发的命令：起（startForegroundService）、刷新通知、请它自己重评估（同样经 startForegroundService） */
+    enum class FgCmd { START, REFRESH, REEVALUATE, NONE }
 
     /**
-     * 前台服务只在有传输进行（任一方向）时存在：有进行中的且服务没起 → 起；起着 → 刷新进度；
-     * 没有进行中的且服务起着 → 停。待确认的不算（不占前台服务，只发通知）。
+     * 宿主一侧的前台服务状态（主线程）。宿主**从不直接 stopService**：刚 startForegroundService、服务还没来得及
+     * startForeground 就被停，输入法进程会被系统判崩。要停时只发「重评估」，服务先 startForeground 再看还有没有
+     * 进行中的（[serviceStep]）决定是否 stopSelf。`demand` = 进行中的传输 + 正在转存的份数；待确认的不算。
      */
-    fun foreground(active: Int, running: Boolean): Fg = when {
-        active > 0 && !running -> Fg.START
-        active > 0 -> Fg.UPDATE
-        running -> Fg.STOP
-        else -> Fg.NONE
+    class FgTracker {
+        /** 发过起服务的命令、服务还没报停 */
+        var requested = false
+            private set
+        /** 这一轮系统不让起（或到了时长上限）：传完之前不再试 */
+        var refused = false
+            private set
+
+        fun onDemand(demand: Int): FgCmd {
+            if (demand == 0) refused = false
+            return when {
+                demand > 0 && refused -> FgCmd.NONE
+                demand > 0 && !requested -> {
+                    requested = true
+                    FgCmd.START
+                }
+                demand > 0 -> FgCmd.REFRESH
+                requested -> {
+                    requested = false
+                    FgCmd.REEVALUATE
+                }
+                else -> FgCmd.NONE
+            }
+        }
+
+        /** startForegroundService 本身被拒（后台启动受限等） */
+        fun onStartRefused() {
+            requested = false
+            refused = true
+        }
+
+        /** 服务已在前台（每次 onStartCommand 成功 startForeground 后） */
+        fun onServiceForeground() {
+            requested = true
+        }
+
+        /** 服务里 startForeground 失败或到了时长上限：降级为不保活，这一轮不再试 */
+        fun onServiceDegraded() {
+            requested = false
+            refused = true
+        }
+
+        /** 服务销毁了 */
+        fun onServiceStopped() {
+            requested = false
+        }
     }
+
+    /** 服务收到命令后的处理 */
+    enum class Svc { KEEP, STOP_SELF, DEGRADE }
+
+    /** 服务一侧：总是先 startForeground（`foregroundOk` 为其结果），再按此刻还有没有要保活的定去留；失败只降级、不停 */
+    fun serviceStep(foregroundOk: Boolean, demand: Int): Svc = when {
+        !foregroundOk -> Svc.DEGRADE
+        demand > 0 -> Svc.KEEP
+        else -> Svc.STOP_SELF
+    }
+
+    /** 通知上点了接受 / 拒绝之后通知怎么办 */
+    enum class NotifAfterOp { CANCEL, KEEP_WITH_REASON }
+
+    /** 成功、或失败但那份已不在待确认（过期、已处理）→ 撤；失败且仍待确认 → 留着并写上原因 */
+    fun afterNotificationOp(failed: Boolean, stillAwaiting: Boolean): NotifAfterOp =
+        if (failed && stillAwaiting) NotifAfterOp.KEEP_WITH_REASON else NotifAfterOp.CANCEL
 
     /** 文件大小（与核心 `transfer_size_text` 一致）：B / KB 整数 / MB 一位 / GB 两位 */
     fun sizeText(n: Long): String {

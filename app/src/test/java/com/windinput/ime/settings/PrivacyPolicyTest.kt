@@ -1,6 +1,7 @@
 package com.windinput.ime.settings
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -8,41 +9,47 @@ import java.io.File
 /** 隐私政策里写的事实要与清单一致：改了权限却忘了改政策，这里失败 */
 class PrivacyPolicyTest {
 
-    private val permissions = Regex("""<uses-permission\s+android:name="([^"]+)"""")
-        .findAll(File("src/main/AndroidManifest.xml").readText())
+    private fun permissionsOf(path: String) = Regex("""<uses-permission\s+android:name="([^"]+)"""")
+        .findAll(File(path).readText())
         .map { it.groupValues[1] }
         .toSet()
 
-    /**
-     * 政策写的是「只申请振动、网络、Wi-Fi 组播与网络状态（后两者只给局域网剪贴板同步）、通知（只给互传收到文件）、
-     * 前台服务（只在互传进行期间）」
-     */
+    /** 默认构建只合入 main 的清单 */
+    private val permissions = permissionsOf("src/main/AndroidManifest.xml")
+
+    /** 互传任意文件的开发构建另叠加 src/anyFile 的清单 */
+    private val anyFilePermissions = permissions + permissionsOf("src/anyFile/AndroidManifest.xml")
+
+    private val base = setOf(
+        "android.permission.VIBRATE",
+        "android.permission.INTERNET",
+        "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.POST_NOTIFICATIONS",
+    )
+
+    /** 默认构建：只申请振动、网络、Wi-Fi 组播与网络状态（后两者只给局域网剪贴板同步）、通知（只给互传收到文件）；政策不提前台服务 */
     @Test
-    fun manifestRequestsOnlyDeclaredPermissions() {
-        assertEquals(
-            setOf(
-                "android.permission.VIBRATE",
-                "android.permission.INTERNET",
-                "android.permission.CHANGE_WIFI_MULTICAST_STATE",
-                "android.permission.ACCESS_NETWORK_STATE",
-                "android.permission.POST_NOTIFICATIONS",
-                "android.permission.FOREGROUND_SERVICE",
-                "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
-            ),
-            permissions,
-        )
+    fun defaultBuildRequestsOnlyBasePermissions() {
+        assertEquals(base, permissions)
+        val perms = privacyPolicy(anyFile = false).first { it.first == "权限用途" }.second
+        assertFalse("默认构建的政策不该提前台服务", "前台服务" in perms)
     }
 
-    /** 前台服务权限在政策「权限用途」里有交代 */
+    /** 开发构建（-PanyFile=true）：另有前台服务两项，政策「权限用途」交代它 */
     @Test
-    fun policyExplainsForegroundService() {
-        val perms = PRIVACY_POLICY.first { it.first == "权限用途" }.second
-        assertTrue("政策缺前台服务的用途", "前台服务" in perms && "互传" in perms)
+    fun anyFileBuildAddsForegroundServiceAndPolicyLine() {
+        assertEquals(
+            base + setOf("android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC"),
+            anyFilePermissions,
+        )
+        val perms = privacyPolicy(anyFile = true).first { it.first == "权限用途" }.second
+        assertTrue("政策缺前台服务的用途", PRIVACY_FGS_LINE in perms)
     }
 
     @Test
     fun policyCoversRequiredTopics() {
-        val titles = PRIVACY_POLICY.map { it.first }
+        val titles = privacyPolicy(anyFile = false).map { it.first }
         for (t in listOf("联网", "启用时的系统提示", "数据只存本地", "权限用途", "删除数据")) {
             assertTrue("隐私政策缺「$t」", t in titles)
         }

@@ -18,15 +18,20 @@ internal const val WEBSITE_URL = "https://windinput.com/privacy"
 
 /**
  * 隐私政策（纯文本）。每一条都要与代码事实一致，改功能时一起改：
- * - 联网：清单只申请了 VIBRATE、INTERNET、CHANGE_WIFI_MULTICAST_STATE 与 ACCESS_NETWORK_STATE（另有 POST_NOTIFICATIONS 与
- *   互传文件用的 FOREGROUND_SERVICE / FOREGROUND_SERVICE_DATA_SYNC，不联网）。INTERNET 用于「检查更新」（用户点了才请求，UpdateCheck）、
+ * - 联网：清单只申请了 VIBRATE、INTERNET、CHANGE_WIFI_MULTICAST_STATE 与 ACCESS_NETWORK_STATE（另有 POST_NOTIFICATIONS；
+ *   互传任意文件的开发构建另有 FOREGROUND_SERVICE / FOREGROUND_SERVICE_DATA_SYNC，见 src/anyFile，政策里那行也只在该构建显示）。INTERNET 用于「检查更新」（用户点了才请求，UpdateCheck）、
  *   用户自己启用并配置的数据同步与用户打开的局域网剪贴板同步（SyncHub）；组播锁只给局域网剪贴板的设备发现，
  *   网络状态只用于判断是否连着 Wi-Fi / 以太网或开着热点
  *   （PrivacyPolicyTest 核对 AndroidManifest）；
  * - 备份范围：见 res/xml/backup_rules.xml、data_extraction_rules.xml；
  * - 诊断信息的内容：见 [Diagnostics]。
  */
-internal val PRIVACY_POLICY: List<Pair<String, String>> = listOf(
+/** 前台服务那一行：只在互传任意文件的开发构建（带这两项权限）里出现 */
+internal const val PRIVACY_FGS_LINE =
+    "· 前台服务（数据同步）：仅在与你自己的设备互传文件、传输进行期间使用，通知栏显示进度并可取消，传完即停\n"
+
+/** `anyFile` 为互传任意文件的开发构建（[BuildConfig.ANY_FILE]） */
+internal fun privacyPolicy(anyFile: Boolean = com.windinput.ime.BuildConfig.ANY_FILE): List<Pair<String, String>> = listOf(
     "联网" to
         "清风输入法只在三种情况下联网：\n" +
         "· 你点「关于 → 检查更新」，或你自己在关于页打开了「打开设置时自动检查更新」（默认关闭，打开后每次进设置页、24 小时内最多一次）：" +
@@ -66,7 +71,7 @@ internal val PRIVACY_POLICY: List<Pair<String, String>> = listOf(
         "· Wi-Fi 组播：仅「同步剪贴板」打开时用于发现同一局域网里你自己的设备\n" +
         "· 网络状态：仅「同步剪贴板」打开时用于判断是否连着 Wi-Fi、以太网或开着热点，只有移动数据时不做局域网发现\n" +
         "· 通知：仅在收到你别的设备发来的文件时提示保存位置、点开查看；不授权就改为屏幕上的短提示\n" +
-        "· 前台服务（数据同步）：仅在与你自己的设备互传文件、传输进行期间使用，通知栏显示进度并可取消，传完即停\n" +
+        (if (anyFile) PRIVACY_FGS_LINE else "") +
         "· 输入法服务：系统要求输入法声明的绑定权限，只有系统能连接它\n" +
         "清风输入法不申请麦克风、通讯录、位置、存储等权限。语音输入是把你转到系统里另装的语音输入法，" +
         "本应用不录音。导入方案、导入导出词库时读写的文件，都由你在系统文件选择器里逐次选定，或由你从别的应用打开 / 分享过来。",
@@ -86,7 +91,7 @@ internal val PRIVACY_POLICY: List<Pair<String, String>> = listOf(
 @Composable
 internal fun PrivacySection() {
     val context = LocalContext.current
-    for ((title, body) in PRIVACY_POLICY) {
+    for ((title, body) in privacyPolicy()) {
         SectionTitle(title)
         Card(modifier = Modifier.fillMaxWidth()) {
             Text(
