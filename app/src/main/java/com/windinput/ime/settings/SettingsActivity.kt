@@ -598,7 +598,8 @@ private fun SettingsApp(
     }
     Row(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
         Box(Modifier.width(SettingsLayout.navWidth(widthDp).dp).fillMaxHeight()) {
-            stateHolder.SaveableStateProvider(Route().key) {
+            // 左栏用自己的 key：若宽窄切换不重建 Activity，切换那一帧右栏可能仍画着首页（Route().key），同 key 登记两次会抛异常
+            stateHolder.SaveableStateProvider(SPLIT_NAV_KEY) {
                 Screen(route = Route(), title = "清风输入法", onBack = null) {
                     HomeScreen(setup, manifest, values, schemaState, versionName, actions, selectedPage = shown.page) {
                         selectPage(it)
@@ -612,6 +613,9 @@ private fun SettingsApp(
         }
     }
 }
+
+/** 分栏左栏（首页）的可保存状态 key，与路由 key 不重 */
+private const val SPLIT_NAV_KEY = "split-nav-home"
 
 private fun screenTitle(manifest: SettingsManifestData, r: Route, titles: Map<String, String>): String =
     r.sub?.let { sub -> titles[sub] ?: schemeIdOf(sub) ?: sub }
