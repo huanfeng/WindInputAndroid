@@ -20,6 +20,8 @@ import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +42,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +72,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -369,6 +375,14 @@ private fun SettingsApp(
         }
     }
     val route = Route(routePage, routeSub, routeDetail, routeVia)
+    // 大屏分栏（SettingsLayout）：平板宽窗口左栏首页、右栏当前页。路由在首页时右栏显示默认页，
+    // 只是显示（shown），不写进路由——变窄后仍回到首页
+    val configuration = LocalConfiguration.current
+    val widthDp = configuration.screenWidthDp
+    val split = SettingsLayout.split(configuration.smallestScreenWidthDp >= SettingsLayout.SPLIT_MIN_WIDTH, widthDp)
+    val defaultPage = remember(manifest) { SettingsLayout.defaultPage(manifest.pages) }
+    val shownPage = SettingsLayout.displayPage(split, route.page, defaultPage)
+    val shown = if (shownPage == route.page) route else Route(shownPage)
     // 详情页标题（方案名）：进页前由入口填上，页内读到核心的方案名后再校正；转屏丢了就先显示 id
     val detailTitles = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     // 每一层的可保存状态（滚动位置、标题栏收起、搜索词…）按路由存住：进下一级再返回，
@@ -439,18 +453,27 @@ private fun SettingsApp(
     // - 不给进度曲线时，animateTo 按「过渡总时长」推进；页面内容中途变化（码表页下半截异步
     //   加载出来）总时长被重算，进度随之重排，快到位的页面又往回跳一截再滑进来
     //   （「点进下一级会再弹一下」）。进度单调了，位置就只会往前走。
-    val transitionState = remember { SeekableTransitionState(route) }
+    val transitionState = remember { SeekableTransitionState(shown) }
     // 顶栏返回箭头与系统返回走同一条分发链：页面内的 BackHandler（如同步页未保存密钥时拦住关闭）对两者都生效
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     // 放弃手势后的收尾协程：新手势、路由变化时先取消它，免得两边抢同一个 transitionState
     val cancelBackJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
-    LaunchedEffect(route) {
+    // 宽窄切换（拖窗口、分屏）引起的换页直接落定，不播层叠动画
+    val lastSplit = remember { booleanArrayOf(split) }
+    LaunchedEffect(shown, split) {
         cancelBackJob[0]?.cancel()
-        transitionState.animateTo(route, tween(300, easing = FastOutSlowInEasing))
+        val splitChanged = lastSplit[0] != split
+        lastSplit[0] = split
+        if (splitChanged) {
+            transitionState.snapTo(shown)
+        } else {
+            transitionState.animateTo(shown, tween(300, easing = FastOutSlowInEasing))
+        }
     }
-    PredictiveBackHandler(enabled = route.depth > 0) { events ->
+    // 分栏时右栏根页（深度 1）不接管返回：系统返回直接退出设置，与手机首页一致
+    PredictiveBackHandler(enabled = shown.depth > (if (split) 1 else 0)) { events ->
         cancelBackJob[0]?.cancel()
-        val target = route.up()
+        val target = shown.up()
         try {
             events.collect { transitionState.seekTo(it.progress, target) }
         } catch (e: CancellationException) {
@@ -463,7 +486,7 @@ private fun SettingsApp(
             cancelBackJob[0] = appScope.launch {
                 if (from < 0.001f) {
                     // 系统已把进度弹回 0：页面就在原位，直接落定，不空跑 200ms
-                    if (transitionState.targetState == target) transitionState.snapTo(route)
+                    if (transitionState.targetState == target) transitionState.snapTo(shown)
                     return@launch
                 }
                 val back = TargetBasedAnimation(
@@ -476,7 +499,7 @@ private fun SettingsApp(
                     if (transitionState.targetState != target) return@launch
                     transitionState.seekTo(back.getValueFromNanos(t), target)
                 }
-                if (transitionState.targetState == target) transitionState.snapTo(route)
+                if (transitionState.targetState == target) transitionState.snapTo(shown)
             }
             throw e
         }
@@ -489,8 +512,30 @@ private fun SettingsApp(
     }
     val transition = rememberTransition(transitionState, label = "settings-route")
 
+    /** 分栏左栏点一页：右栏换成那一页的根（不叠层）；同步子页关不得时与返回同样拦下并说明 */
+    fun selectPage(id: String) {
+        syncHolder.ui?.takeIf { it.closeBlocked }?.let {
+            it.closeFlow()
+            return
+        }
+        if (id != shown.page) {
+            // 换到别的一级页：原页各层状态都丢掉，再点回来从顶上开始
+            var p = route
+            while (p.depth > 0) {
+                stateHolder.removeState(p.key)
+                p = p.up()
+            }
+        }
+        go(Route(id))
+    }
+
+    val routeContent: @Composable () -> Unit = {
     transition.AnimatedContent(
         transitionSpec = {
+            // 分栏左栏切一级页：两页同层，淡入淡出，不做层叠滑动
+            if (split && initialState.depth == 1 && targetState.depth == 1 && initialState.page != targetState.page) {
+                return@AnimatedContent (fadeIn(tween(200)) togetherWith fadeOut(tween(200))) using null
+            }
             // 层叠式（HyperOS / 系统设置同款）：深的一层总压在上面、整页从右边进出，
             // 浅的一层在下面只带一点视差。侧滑返回时就是当前页被手指拖开、露出下面的上一级
             val linear = tween<androidx.compose.ui.unit.IntOffset>(300, easing = LinearEasing)
@@ -511,7 +556,7 @@ private fun SettingsApp(
         Screen(
             route = r,
             title = r.detail?.let { detailTitles[it] ?: it } ?: screenTitle(manifest, r, detailTitles),
-            onBack = if (r.depth > 0) ({ backDispatcher?.onBackPressed() ?: go(r.up()) }) else null,
+            onBack = if (SettingsLayout.showBack(split, r.depth)) ({ backDispatcher?.onBackPressed() ?: go(r.up()) }) else null,
         ) {
             val page = manifest.pages.firstOrNull { it.id == r.page }
             val schemeId = schemeIdOf(r.sub)
@@ -543,6 +588,27 @@ private fun SettingsApp(
                 }
             }
         }
+        }
+    }
+    }
+
+    if (!split) {
+        routeContent()
+        return
+    }
+    Row(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+        Box(Modifier.width(SettingsLayout.navWidth(widthDp).dp).fillMaxHeight()) {
+            stateHolder.SaveableStateProvider(Route().key) {
+                Screen(route = Route(), title = "清风输入法", onBack = null) {
+                    HomeScreen(setup, manifest, values, schemaState, versionName, actions, selectedPage = shown.page) {
+                        selectPage(it)
+                    }
+                }
+            }
+        }
+        VerticalDivider()
+        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.widthIn(max = SettingsLayout.CONTENT_MAX_WIDTH.dp).fillMaxSize()) { routeContent() }
         }
     }
 }
@@ -643,6 +709,8 @@ private fun HomeScreen(
     schemaState: SchemaState?,
     versionName: String,
     actions: SettingsActions,
+    /** 分栏左栏：当前右栏的一级页，那一行显示选中 */
+    selectedPage: String? = null,
     onOpen: (String) -> Unit,
 ) {
     // 「统计」一行写今日字数：比列卡片名（只有一张「统计设置」）有用。统计走 JNI，后台取
@@ -698,6 +766,7 @@ private fun HomeScreen(
                         pageSummary(manifest, p, values, schemaState, versionName)
                     },
                     icon = SettingsIcons.page(p.icon),
+                    selected = p.id == selectedPage,
                 ) { onOpen(p.id) }
             }
         }
@@ -1291,6 +1360,8 @@ internal fun NavRow(
     summary: String?,
     icon: ImageVector? = null,
     highlight: Boolean = false,
+    /** 分栏左栏的当前页：常显按下态 */
+    selected: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val start: (@Composable () -> Unit)? = icon?.let { { RowIcon(it) } }
@@ -1306,6 +1377,7 @@ internal fun NavRow(
             summaryColor = summaryColor,
             startAction = start,
             onClick = onClick,
+            holdDownState = selected,
         )
     } else {
         BasicComponent(title = title, summary = summary?.ifEmpty { null }, summaryColor = summaryColor, startAction = start)
