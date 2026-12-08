@@ -120,8 +120,11 @@ init_geometry() {
         # 条区 = 编码行（BarView.PREEDIT_DP）+ 候选行（BarView.MAIN_ROW_DP）；工具栏占满两者
         codeBarPx = int(19 * d + 0.5)
         mainRowPx = int(38 * d + 0.5)
-        # 底部 insets（手势条/导航栏）：InputRootView 的 bottomSpacer 高度
-        insetPx   = int(48 * d + 0.5)
+        # 底部 insets（手势条/导航栏）：InputRootView 的 bottomSpacer 高度，
+        # 与 InputRootView.chooseBottomAvoidance 同步——手势导航（模拟器 nav=0）不垫
+        # 整个识别区（模拟器实测 48dp），只垫到手势条 16dp 上限；三键导航才垫全高
+        insetDp   = (0 > 0 ? 0 : (48 < 16 ? 48 : 16))
+        insetPx   = int(insetDp * d + 0.5)
         kbBottom  = h - insetPx
         kbTop     = kbBottom - 4 * rowPx - padTopPx
         # 候选行在条区下半：条区顶 = kbTop-(编码栏+主行)，候选行中心再下移半个主行
@@ -1917,11 +1920,11 @@ source "$ROOT/scripts/emu-cases/quick-input.sh"
 source "$ROOT/scripts/emu-cases/assoc-hold.sh"
 # 触屏键盘的 - / = 不当翻页键（[94]）
 source "$ROOT/scripts/emu-cases/touch-minus.sh"
+# 用户键位覆盖：上滑改字符、下滑出文本 / 全选（[95]）
+source "$ROOT/scripts/emu-cases/keymap-gestures.sh"
 
 section "[14] 跑完不改变活跃方案"
 schema_after="$(get_active_schema)"
-# 用户键位覆盖：上滑改字符、下滑出文本 / 全选（[95]）
-source "$ROOT/scripts/emu-cases/keymap-gestures.sh"
 if [[ -z "$SCHEMA_BEFORE" ]]; then
     echo "  ${D}SKIP  首次运行，无基线可比${N}"
 else
