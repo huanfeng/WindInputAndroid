@@ -634,6 +634,66 @@ fn shuangpin_layout_is_listable_and_settable() {
     );
 }
 
+/// 双拼九宫格的左栏读法：一对键给出各种读音（label 拼音、head 击键），点一个就锁定这一对，
+/// 左栏随之推进到下一对；首选用的读音排第一。小鹤 `64` = ni / mi，`42` = hc（hao）。
+#[test]
+fn shuangpin_keypad_readings_lock_pair_by_pair() {
+    use wind_android::{EngineCommand, KeySource, PressKey};
+    let Some((core, _rec, _env)) = setup_exclusive("sp_keypad_readings") else {
+        return;
+    };
+    let schemas = core.schemas();
+    let Some(idx) = schemas.iter().position(|s| s.id == "shuangpin") else {
+        eprintln!("跳过：没有双拼方案");
+        return;
+    };
+    // 设布局会重建引擎集，先设再选方案
+    core.run_command(EngineCommand::SetShuangpinLayout {
+        id: "xiaohe".into(),
+    });
+    settle();
+    core.run_command(EngineCommand::SelectSchema { index: idx as u32 });
+    std::thread::sleep(std::time::Duration::from_secs(8));
+    core.set_keypad(true);
+    assert!(core.keypad_active(), "双拼九宫格应生效");
+    for k in ["6", "4", "4", "2"] {
+        core.press(PressKey::Keypad { key: k.into() }, KeySource::Touch);
+    }
+    settle();
+
+    let view = |core: &WindCore| -> Vec<(String, String, u32)> {
+        core.leading_readings()
+            .into_iter()
+            .map(|r| (r.label, r.head, r.orig_len))
+            .collect()
+    };
+    let first = view(&core);
+    assert_eq!(
+        first.first().map(|r| r.0.as_str()),
+        Some("ni"),
+        "首选用的读音排第一：{first:?}"
+    );
+    assert!(
+        first.contains(&("mi".into(), "mi".into(), 2)),
+        "一对键的另一种读音：{first:?}"
+    );
+    let default_items = core.candidates(0, 30).items;
+
+    assert!(core.set_leading_reading("mi".into(), 2).is_some());
+    settle();
+    let locked_items = core.candidates(0, 30).items;
+    assert_ne!(locked_items, default_items, "锁成 mi 后候选应变化");
+    assert!(
+        !locked_items.first().is_some_and(|t| t.starts_with('你')),
+        "{locked_items:?}"
+    );
+    let second = view(&core);
+    assert!(
+        second.contains(&("hao".into(), "mi'hc".into(), 4)),
+        "锁定后左栏推进到下一对，head 累加：{second:?}"
+    );
+}
+
 // ── 候选拉取与绝对下标选词 ────────────────────────────────────────────
 
 /// 候选窗口能读到**超出当页**的候选，且总数与推送帧的页数自洽。
