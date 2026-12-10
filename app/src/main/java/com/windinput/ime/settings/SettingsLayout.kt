@@ -14,6 +14,22 @@ internal object SettingsLayout {
     const val NAV_WIDE_AT = 1000
     const val CONTENT_MAX_WIDTH = 720
 
+    /**
+     * 分栏时「开始使用」（启用 / 切换 / 试一试）收成左栏一行，点进右栏这一页（代码画，不在清单里）。
+     * 单栏首页仍是三行。
+     */
+    const val START_PAGE = "start"
+    const val START_TITLE = "开始使用"
+
+    fun startSummary(setup: ImeSetup): String = when (setup) {
+        ImeSetup.ENABLE -> "下一步：启用清风输入法"
+        ImeSetup.SWITCH -> "下一步：切换到清风输入法"
+        ImeSetup.READY -> "已在使用 ✓ · 试一试"
+    }
+
+    /** 没装好时这一行摘要用强调色，新用户不用猜卡在哪 */
+    fun startHighlight(setup: ImeSetup): Boolean = setup != ImeSetup.READY
+
     /** [largeDevice]：不是手机（安卓 smallestScreenWidthDp ≥ 600）；[widthDp]：当前窗口宽 */
     fun split(largeDevice: Boolean, widthDp: Int): Boolean = largeDevice && widthDp >= SPLIT_MIN_WIDTH
 

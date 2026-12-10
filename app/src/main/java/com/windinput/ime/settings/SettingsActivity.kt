@@ -567,6 +567,7 @@ private fun SettingsApp(
                 go(Route(SettingsActivity.PAGE_SCHEMA, schemeSub(id), via = via))
             }
             when {
+                r.page == SettingsLayout.START_PAGE -> StartScreen(setup, actions)
                 page == null -> HomeScreen(setup, manifest, values, schemaState, versionName, actions) { go(Route(it)) }
                 r.sub == null -> PageScreen(manifest, page, values, session, schemaState, versionName, syncUi, ::openScheme) { go(r.copy(sub = it)) }
                 r.page == PAGE_SYNC -> SyncFlow.current(r.sub, r.detail)?.let { f -> syncUi?.let { SyncFlowScreen(it, f) } }
@@ -601,7 +602,7 @@ private fun SettingsApp(
             // 左栏用自己的 key：若宽窄切换不重建 Activity，切换那一帧右栏可能仍画着首页（Route().key），同 key 登记两次会抛异常
             stateHolder.SaveableStateProvider(SPLIT_NAV_KEY) {
                 Screen(route = Route(), title = "清风输入法", onBack = null) {
-                    HomeScreen(setup, manifest, values, schemaState, versionName, actions, selectedPage = shown.page) {
+                    HomeScreen(setup, manifest, values, schemaState, versionName, actions, selectedPage = shown.page, compactStart = true) {
                         selectPage(it)
                     }
                 }
@@ -618,7 +619,7 @@ private fun SettingsApp(
 private const val SPLIT_NAV_KEY = "split-nav-home"
 
 private fun screenTitle(manifest: SettingsManifestData, r: Route, titles: Map<String, String>): String =
-    r.sub?.let { sub -> titles[sub] ?: schemeIdOf(sub) ?: sub }
+    if (r.page == SettingsLayout.START_PAGE) SettingsLayout.START_TITLE else r.sub?.let { sub -> titles[sub] ?: schemeIdOf(sub) ?: sub }
         ?: manifest.pages.firstOrNull { it.id == r.page }?.title ?: "清风输入法"
 
 
@@ -705,6 +706,46 @@ private val SEGMENT_TITLES = listOf(
     "tail" to "其他",
 )
 
+/** 「启用输入法」「切换输入法」两行：单栏首页与分栏的开始使用页共用 */
+@Composable
+private fun ImeSetupRows(setup: ImeSetup, actions: SettingsActions) {
+    val enabled = setup != ImeSetup.ENABLE
+    NavRow(
+        title = "启用输入法",
+        summary = if (enabled) "已启用 ✓" else "下一步：在系统的输入法列表里打开「清风输入法」",
+        icon = if (enabled) SettingsIcons.enabled else SettingsIcons.enable,
+        highlight = !enabled,
+        onClick = actions.enableIme,
+    )
+    NavRow(
+        title = "切换输入法",
+        summary = when (setup) {
+            ImeSetup.READY -> "当前正在使用清风输入法 ✓"
+            ImeSetup.SWITCH -> "下一步：在弹出的选择框里选「清风输入法」"
+            ImeSetup.ENABLE -> "启用后再切换"
+        },
+        icon = SettingsIcons.switchIme,
+        highlight = setup == ImeSetup.SWITCH,
+        onClick = actions.switchIme,
+    )
+}
+
+/**
+ * 分栏右栏的「开始使用」页：启用 / 切换两行 + 直接嵌一个测试台，不必再开盖满窗口的试一试页。
+ * 测试台定高（页面整体可滚动，里面的对话列表要有界），不抢焦点，点输入框才弹键盘。
+ */
+@Composable
+private fun StartScreen(setup: ImeSetup, actions: SettingsActions) {
+    Card(modifier = Modifier.fillMaxWidth()) { ImeSetupRows(setup, actions) }
+    SmallTitle("试一试")
+    Card(modifier = Modifier.fillMaxWidth()) {
+        TestPadBody(autoFocus = false, modifier = Modifier.fillMaxWidth().height(START_PAD_HEIGHT.dp).padding(top = 12.dp))
+    }
+}
+
+/** 开始使用页里测试台的高度：放得下场景分段、说明、几条对话与输入栏 */
+private const val START_PAD_HEIGHT = 460
+
 @Composable
 private fun HomeScreen(
     setup: ImeSetup,
@@ -715,6 +756,8 @@ private fun HomeScreen(
     actions: SettingsActions,
     /** 分栏左栏：当前右栏的一级页，那一行显示选中 */
     selectedPage: String? = null,
+    /** 分栏左栏：「开始使用」收成一行，点进右栏的开始使用页（[SettingsLayout.START_PAGE]） */
+    compactStart: Boolean = false,
     onOpen: (String) -> Unit,
 ) {
     // 「统计」一行写今日字数：比列卡片名（只有一张「统计设置」）有用。统计走 JNI，后台取
@@ -725,34 +768,28 @@ private fun HomeScreen(
         }
     }
     // 开始使用：三行常在——装好了也要能再跳（换了系统设置、想在别的框里试打）。
-    // 没完成的那一步用强调色写「下一步」，新用户不用猜自己卡在哪
-    SmallTitle("开始使用")
-    Card(modifier = Modifier.fillMaxWidth()) {
-        val enabled = setup != ImeSetup.ENABLE
-        NavRow(
-            title = "启用输入法",
-            summary = if (enabled) "已启用 ✓" else "下一步：在系统的输入法列表里打开「清风输入法」",
-            icon = if (enabled) SettingsIcons.enabled else SettingsIcons.enable,
-            highlight = !enabled,
-            onClick = actions.enableIme,
-        )
-        NavRow(
-            title = "切换输入法",
-            summary = when (setup) {
-                ImeSetup.READY -> "当前正在使用清风输入法 ✓"
-                ImeSetup.SWITCH -> "下一步：在弹出的选择框里选「清风输入法」"
-                ImeSetup.ENABLE -> "启用后再切换"
-            },
-            icon = SettingsIcons.switchIme,
-            highlight = setup == ImeSetup.SWITCH,
-            onClick = actions.switchIme,
-        )
-        NavRow(
-            title = "试一试",
-            summary = "普通 / 搜索 / 数字 / 密码 / 句子五种场景的输入框",
-            icon = SettingsIcons.tryIt,
-            onClick = actions.openTestPad,
-        )
+    // 没完成的那一步用强调色写「下一步」，新用户不用猜自己卡在哪。分栏时收成一行，三项放进右栏
+    if (compactStart) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            NavRow(
+                title = SettingsLayout.START_TITLE,
+                summary = SettingsLayout.startSummary(setup),
+                icon = if (setup == ImeSetup.READY) SettingsIcons.enabled else SettingsIcons.enable,
+                highlight = SettingsLayout.startHighlight(setup),
+                selected = selectedPage == SettingsLayout.START_PAGE,
+            ) { onOpen(SettingsLayout.START_PAGE) }
+        }
+    } else {
+        SmallTitle("开始使用")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            ImeSetupRows(setup, actions)
+            NavRow(
+                title = "试一试",
+                summary = "普通 / 搜索 / 数字 / 密码 / 句子五种场景的输入框",
+                icon = SettingsIcons.tryIt,
+                onClick = actions.openTestPad,
+            )
+        }
     }
     for ((segment, title) in SEGMENT_TITLES) {
         val pages = manifest.pages.filter { it.segment == segment }
