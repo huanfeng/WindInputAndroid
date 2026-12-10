@@ -744,7 +744,7 @@ private fun StartScreen(setup: ImeSetup, actions: SettingsActions) {
 }
 
 /** 开始使用页里测试台的高度：放得下场景分段、说明、几条对话与输入栏 */
-private const val START_PAD_HEIGHT = 460
+private const val START_PAD_HEIGHT = 400
 
 @Composable
 private fun HomeScreen(
