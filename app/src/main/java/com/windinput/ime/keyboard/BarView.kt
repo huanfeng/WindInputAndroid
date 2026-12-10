@@ -73,7 +73,7 @@ class BarView(
          */
         val TOTAL_DP: Float get() = KeyboardDimens.barPreeditDp + KeyboardDimens.barMainRowDp
 
-        private const val SUGGESTION_TIMEOUT_MS = 30_000L
+        private const val DEFAULT_SUGGESTION_SECONDS = 30
 
         private const val PREPARING_TEXT = "词库准备中…"
 
@@ -479,6 +479,15 @@ class BarView(
         }
     }
 
+    /** 建议条自动消失的秒数（设置项 ui.android.clip_suggestion_seconds）；非正数按默认 */
+    var suggestionSeconds: Int = DEFAULT_SUGGESTION_SECONDS
+        set(v) {
+            field = if (v > 0) v else DEFAULT_SUGGESTION_SECONDS
+        }
+
+    /** 用户开始自己输入（上屏、空格、退格、回车）：建议已过时，收起；没在显示时无事发生 */
+    fun dismissClipSuggestion() = hideClipSuggestion()
+
     /** 复制新内容后的建议条（候选优先级更高，仅空闲时展示） */
     fun showClipSuggestion(text: String) {
         if (wantsCandidateRow) return
@@ -489,7 +498,7 @@ class BarView(
         }
         applyState(State.CLIP_SUGGESTION)
         removeCallbacks(dismissSuggestion)
-        postDelayed(dismissSuggestion, SUGGESTION_TIMEOUT_MS)
+        postDelayed(dismissSuggestion, suggestionSeconds * 1000L)
     }
 
     private fun hideClipSuggestion() {

@@ -2965,10 +2965,28 @@ source = "android"
 type = "toggle"
 title = "复制后提示粘贴"
 summary = "复制新内容后，候选栏出现一条粘贴建议"
-detail = "30 秒后自动消失。"
+detail = "开始输入后自动收起；没输入时的停留时间可在「高级」里调整。"
 default = true
 
 # ═══ 高级 ═══════════════════════════════════════════════════════
+
+[[item]]
+page = "advanced"
+section = "剪贴板"
+key = "ui.android.clip_suggestion_seconds"
+source = "android"
+type = "select"
+title = "粘贴建议停留时间"
+summary = "复制后建议条最长停留多久"
+detail = "错过了也可以在剪贴板历史里点选。"
+enabled_when = "ui.android.clip_suggestion"
+default = 30
+options = [
+  { value = "10", label = "10 秒" },
+  { value = "30", label = "30 秒" },
+  { value = "60", label = "1 分钟" },
+  { value = "120", label = "2 分钟" },
+]
 
 [[item]]
 page = "advanced"

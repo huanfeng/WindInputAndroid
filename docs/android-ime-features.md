@@ -54,7 +54,7 @@ Press / LongPress / Repeat / Swipe / DoubleTap + Popup，新手势的边际成�
 | 横向候选条 | P0 | K | 已有占位 ✅；fcitx5 有三种填充策略 |
 | **展开式候选面板**（全键盘区网格） | P0 | K | 中文输入法刚需（重码多）。fcitx5: Grid/Flexbox 两种布局 + Paging3 分页 + 展开按钮状态机；✅ `ExpandedCandidatesWindow` |
 | 候选长按操作（删词/置顶/反查） | P1 | K+R | 桌面右键菜单语义的移动端映射（shadow pin/delete 是 Rust 现成能力）。✅ 2026-10-20 已做（反查除外），见 §14.11 |
-| 剪贴板建议条（复制后提示粘贴） | P1 | K | fcitx5: 30s 超时 + 敏感内容遮蔽；Gboard 同款；✅ `ui.android.clip_suggestion`，30s 超时 |
+| 剪贴板建议条（复制后提示粘贴） | P1 | K | fcitx5: 30s 超时 + 敏感内容遮蔽；Gboard 同款；✅ `ui.android.clip_suggestion`，默认 30s 超时（`ui.android.clip_suggestion_seconds` 可调），开始输入即收起 |
 | 内联建议 Inline Suggestions（Autofill，Android 11+） | P2 | K | 系统 API：密码管理器等的填充建议展示在候选条，隐私上系统托管 |
 | 密码框数字行 | P2 | K | fcitx5: 检测密码框在工具栏位置放数字行 |
 | 工具栏/候选区状态机 | P1 | K | fcitx5: Empty/Toolbar/Clipboard/NumberRow/InlineSuggestion 五态切换，架构值得抄；✅ `BarView` 三态（候选 / 剪贴板建议 / 工具栏） |

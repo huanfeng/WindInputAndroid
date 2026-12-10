@@ -921,6 +921,14 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_cliplistener_on_notice(
     ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_send_to(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_peers(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_session_end(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_session_start(
+    ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_start(
     ): Int
     external fun uniffi_wind_android_checksum_method_mobilesynchandle_clip_stop(
@@ -1155,6 +1163,14 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_wind_android_fn_constructor_mobilesynchandle_new(`core`: Long,`userDir`: RustBuffer.ByValue,`stateDir`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`deviceModel`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_send_to(`ptr`: Long,`key`: RustBuffer.ByValue,`what`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_share_peers(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_share_session_end(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_share_session_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_method_mobilesynchandle_clip_stop(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1543,6 +1559,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_cliplistener_on_notice() != 41392) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_send_to() != 57001) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_peers() != 30885) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_session_end() != 28362) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_share_session_start() != 721) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_mobilesynchandle_clip_start() != 50034) {
@@ -2598,6 +2626,26 @@ public object FfiConverterTypeClipListener: FfiConverter<ClipListener, Long> {
 public interface MobileSyncHandleInterface {
     
     /**
+     * 把文字或 PNG 图片只发给 `key` 指的设备并等回执（最多约 8.5 秒，**须在后台线程调用**）
+     */
+    fun `clipSendTo`(`key`: kotlin.String, `what`: ShareContent): ShareResult
+    
+    /**
+     * 当前在线的同圈设备（毫秒级，不等网络）；引擎没在运行为空
+     */
+    fun `clipSharePeers`(): List<SharePeer>
+    
+    /**
+     * 「发送到」页关闭：键盘仍显示时引擎继续运行（立即返回）
+     */
+    fun `clipShareSessionEnd`()
+    
+    /**
+     * 「发送到」页打开：键盘没显示也拉起局域网引擎（可叠加，立即返回）
+     */
+    fun `clipShareSessionStart`()
+    
+    /**
      * 键盘显示：开着「同步剪贴板」时起局域网监听与发现（立即返回，不阻塞主线程）
      */
     fun `clipStart`()
@@ -2789,6 +2837,70 @@ open class MobileSyncHandle: Disposable, AutoCloseable, MobileSyncHandleInterfac
             UniffiLib.uniffi_wind_android_fn_clone_mobilesynchandle(handle, status)
         }
     }
+
+    
+    /**
+     * 把文字或 PNG 图片只发给 `key` 指的设备并等回执（最多约 8.5 秒，**须在后台线程调用**）
+     */override fun `clipSendTo`(`key`: kotlin.String, `what`: ShareContent): ShareResult {
+            return FfiConverterTypeShareResult.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_clip_send_to(
+        it,
+        
+        FfiConverterString.lower(`key`),
+        FfiConverterTypeShareContent.lower(`what`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 当前在线的同圈设备（毫秒级，不等网络）；引擎没在运行为空
+     */override fun `clipSharePeers`(): List<SharePeer> {
+            return FfiConverterSequenceTypeSharePeer.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_clip_share_peers(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 「发送到」页关闭：键盘仍显示时引擎继续运行（立即返回）
+     */override fun `clipShareSessionEnd`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_clip_share_session_end(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 「发送到」页打开：键盘没显示也拉起局域网引擎（可叠加，立即返回）
+     */override fun `clipShareSessionStart`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_mobilesynchandle_clip_share_session_start(
+        it,
+        _status)
+}
+    }
+    
+    
 
     
     /**
@@ -7016,6 +7128,52 @@ public object FfiConverterTypeSchemePreviewInfo: FfiConverterRustBuffer<SchemePr
 
 
 /**
+ * 「发送到」页可选的在线设备；`key` 发送时原样传回。
+ */
+data class SharePeer (
+    var `key`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `online`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSharePeer: FfiConverterRustBuffer<SharePeer> {
+    override fun read(buf: ByteBuffer): SharePeer {
+        return SharePeer(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SharePeer) = (
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`online`)
+    )
+
+    override fun write(value: SharePeer, buf: ByteBuffer) {
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`online`, buf)
+    }
+}
+
+
+
+/**
  * 统计概览（[`wind_mobile::StatsSummary`] 的投影）。速度单位：字 / 分钟。
  */
 data class StatsSummaryInfo (
@@ -7980,6 +8138,276 @@ public object FfiConverterTypeSchemaSettingKind: FfiConverterRustBuffer<SchemaSe
 
 
 
+/**
+ * 「发送到」的内容；图片须是 PNG。
+ */
+sealed class ShareContent {
+    
+    data class Text(
+        val `text`: kotlin.String) : ShareContent()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Image(
+        val `png`: kotlin.ByteArray) : ShareContent()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeShareContent : FfiConverterRustBuffer<ShareContent>{
+    override fun read(buf: ByteBuffer): ShareContent {
+        return when(buf.getInt()) {
+            1 -> ShareContent.Text(
+                FfiConverterString.read(buf),
+                )
+            2 -> ShareContent.Image(
+                FfiConverterByteArray.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: ShareContent): ULong = when(value) {
+        is ShareContent.Text -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is ShareContent.Image -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterByteArray.allocationSize(value.`png`)
+            )
+        }
+    }
+
+    override fun write(value: ShareContent, buf: ByteBuffer) {
+        when(value) {
+            is ShareContent.Text -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is ShareContent.Image -> {
+                buf.putInt(2)
+                FfiConverterByteArray.write(value.`png`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * 「发送到」的结果。
+ */
+sealed class ShareResult {
+    
+    object Ok : ShareResult()
+    
+    
+    object NoPeer : ShareResult()
+    
+    
+    object Offline : ShareResult()
+    
+    
+    data class TooLarge(
+        val `maxMb`: kotlin.UInt) : ShareResult()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class TooLong(
+        val `maxKb`: kotlin.UInt) : ShareResult()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object Disabled : ShareResult()
+    
+    
+    object NotRunning : ShareResult()
+    
+    
+    object Empty : ShareResult()
+    
+    
+    object Failed : ShareResult()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeShareResult : FfiConverterRustBuffer<ShareResult>{
+    override fun read(buf: ByteBuffer): ShareResult {
+        return when(buf.getInt()) {
+            1 -> ShareResult.Ok
+            2 -> ShareResult.NoPeer
+            3 -> ShareResult.Offline
+            4 -> ShareResult.TooLarge(
+                FfiConverterUInt.read(buf),
+                )
+            5 -> ShareResult.TooLong(
+                FfiConverterUInt.read(buf),
+                )
+            6 -> ShareResult.Disabled
+            7 -> ShareResult.NotRunning
+            8 -> ShareResult.Empty
+            9 -> ShareResult.Failed
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: ShareResult): ULong = when(value) {
+        is ShareResult.Ok -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ShareResult.NoPeer -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ShareResult.Offline -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ShareResult.TooLarge -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`maxMb`)
+            )
+        }
+        is ShareResult.TooLong -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`maxKb`)
+            )
+        }
+        is ShareResult.Disabled -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ShareResult.NotRunning -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ShareResult.Empty -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ShareResult.Failed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: ShareResult, buf: ByteBuffer) {
+        when(value) {
+            is ShareResult.Ok -> {
+                buf.putInt(1)
+                Unit
+            }
+            is ShareResult.NoPeer -> {
+                buf.putInt(2)
+                Unit
+            }
+            is ShareResult.Offline -> {
+                buf.putInt(3)
+                Unit
+            }
+            is ShareResult.TooLarge -> {
+                buf.putInt(4)
+                FfiConverterUInt.write(value.`maxMb`, buf)
+                Unit
+            }
+            is ShareResult.TooLong -> {
+                buf.putInt(5)
+                FfiConverterUInt.write(value.`maxKb`, buf)
+                Unit
+            }
+            is ShareResult.Disabled -> {
+                buf.putInt(6)
+                Unit
+            }
+            is ShareResult.NotRunning -> {
+                buf.putInt(7)
+                Unit
+            }
+            is ShareResult.Empty -> {
+                buf.putInt(8)
+                Unit
+            }
+            is ShareResult.Failed -> {
+                buf.putInt(9)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 
 
 /**
@@ -8583,6 +9011,34 @@ public object FfiConverterSequenceTypeSchemeFormSet: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeSchemeFormSet.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSharePeer: FfiConverterRustBuffer<List<SharePeer>> {
+    override fun read(buf: ByteBuffer): List<SharePeer> {
+        val len = buf.getInt()
+        return List<SharePeer>(len) {
+            FfiConverterTypeSharePeer.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SharePeer>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSharePeer.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SharePeer>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSharePeer.write(it, buf)
         }
     }
 }

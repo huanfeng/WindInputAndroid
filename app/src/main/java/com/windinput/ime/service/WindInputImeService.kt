@@ -717,6 +717,7 @@ class WindInputImeService :
         barView?.setIncognito(manualIncognito || fieldSuspendsLearning)
         barView?.setPinned(visiblePins())
         clipSuggestionEnabled = userConfig.getBoolean("ui.android.clip_suggestion", true)
+        barView?.suggestionSeconds = userConfig.getInt("ui.android.clip_suggestion_seconds", 30)
         inlinePreedit = userConfig.getBoolean("ui.android.inline_preedit", false)
         autoCapEnabled = userConfig.getBoolean("ui.android.auto_cap", true)
         session.setAutoSpace(userConfig.getBoolean("ui.android.auto_space", true))
@@ -1240,6 +1241,8 @@ class WindInputImeService :
      * @return true = 已处理；false = 引擎不接，调用方走默认行为
      */
     private fun engineKey(action: KeyAction, shifted: Boolean, source: KeySource = KeySource.TOUCH): Boolean {
+        // 用户开始自己输入：刚才的粘贴建议已过时（错过了还能去剪贴板历史里点）
+        barView?.dismissClipSuggestion()
         // 前置条件：直出（密码框等）绝不进核心，核心的英文判断含密码框强制英文
         if (directInput) return false
         // 联想态（没有编码、候选条上是联想）按空格：出厂同豆包、微信，收起联想、出空格，不选联想词；
