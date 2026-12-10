@@ -56,6 +56,7 @@ import com.windinput.ime.keyboard.LayoutRepository
 import com.windinput.ime.keyboard.NumberSideSymbols
 import com.windinput.ime.keyboard.T9Availability
 import com.windinput.ime.keyboard.T9SideSymbols
+import com.windinput.ime.keyboard.TouchSelectKeys
 import com.windinput.ime.keyboard.T9_SEPARATOR
 import com.windinput.ime.keyboard.Palette
 import com.windinput.ime.panels.ClipboardWindow
@@ -650,6 +651,7 @@ class WindInputImeService :
         autoCapEnabled = userConfig.getBoolean("ui.android.auto_cap", true)
         session.setAutoSpace(userConfig.getBoolean("ui.android.auto_space", true))
         session.setTouchQuickTrigger(userConfig.getBoolean("ui.android.touch_quick_input", false))
+        session.setTouchKeyBindings(TouchSelectKeys.bindings(userConfig.getString(TouchSelectKeys.KEY, TouchSelectKeys.OFF)))
         selecting = false
         applyGaps()
         windowManager?.showKeyboard()

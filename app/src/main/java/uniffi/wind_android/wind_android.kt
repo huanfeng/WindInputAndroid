@@ -837,6 +837,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_set_tooltip_section_enabled(
     ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_set_touch_key_bindings(
+    ): Int
     external fun uniffi_wind_android_checksum_method_windcore_set_touch_quick_trigger(
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_shuangpin_layouts(
@@ -1031,6 +1033,8 @@ internal object UniffiLib {
     external fun uniffi_wind_android_fn_method_windcore_set_schema_setting(`ptr`: Long,`schemaId`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_method_windcore_set_tooltip_section_enabled(`ptr`: Long,`label`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_windcore_set_touch_key_bindings(`ptr`: Long,`spec`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_method_windcore_set_touch_quick_trigger(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1381,6 +1385,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_set_tooltip_section_enabled() != 59430) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_set_touch_key_bindings() != 38634) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_set_touch_quick_trigger() != 28094) {
@@ -3112,6 +3119,13 @@ public interface WindCoreInterface {
     fun `setTooltipSectionEnabled`(`label`: kotlin.String, `on`: kotlin.Boolean)
     
     /**
+     * 触屏字符键的「按键 → 动作」绑定（手机专用，空串 = 不绑）。格式：空白分隔的 `键=动作`，
+     * 如 `,=select:2 .=select:3`（有候选时逗号选次选、句号选三选）。只管触屏点按，
+     * 外接键盘与电脑端的 `keys.*` 不受影响。
+     */
+    fun `setTouchKeyBindings`(`spec`: kotlin.String)
+    
+    /**
      * 触摸键盘的 `;` 是否进快捷输入（默认关：当普通标点）。物理键盘不受影响。
      */
     fun `setTouchQuickTrigger`(`on`: kotlin.Boolean)
@@ -4332,6 +4346,24 @@ open class WindCore: Disposable, AutoCloseable, WindCoreInterface
         
         FfiConverterString.lower(`label`),
         FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 触屏字符键的「按键 → 动作」绑定（手机专用，空串 = 不绑）。格式：空白分隔的 `键=动作`，
+     * 如 `,=select:2 .=select:3`（有候选时逗号选次选、句号选三选）。只管触屏点按，
+     * 外接键盘与电脑端的 `keys.*` 不受影响。
+     */override fun `setTouchKeyBindings`(`spec`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_set_touch_key_bindings(
+        it,
+        
+        FfiConverterString.lower(`spec`),_status)
 }
     }
     

@@ -205,6 +205,10 @@ class RustSession(
         guard.run("setTouchQuickTrigger", Unit) { core.setTouchQuickTrigger(on) }
     }
 
+    override fun setTouchKeyBindings(spec: String) {
+        guard.run("setTouchKeyBindings", Unit) { core.setTouchKeyBindings(spec) }
+    }
+
     override fun setKeypad(on: Boolean) {
         val t0 = SystemClock.elapsedRealtimeNanos()
         val result = guard.run("setKeypad", null) { core.setKeypad(on) } ?: return

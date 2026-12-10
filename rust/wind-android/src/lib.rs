@@ -582,6 +582,13 @@ impl WindCore {
         self.core.set_touch_quick_trigger(on);
     }
 
+    /// 触屏字符键的「按键 → 动作」绑定（手机专用，空串 = 不绑）。格式：空白分隔的 `键=动作`，
+    /// 如 `,=select:2 .=select:3`（有候选时逗号选次选、句号选三选）。只管触屏点按，
+    /// 外接键盘与电脑端的 `keys.*` 不受影响。
+    pub fn set_touch_key_bindings(&self, spec: String) {
+        self.core.set_touch_key_bindings(&spec);
+    }
+
     /// 焦点获得（对应 onStartInput）。
     ///
     /// 词库预热在核心构造时就已启动（不在这里），所以本调用是廉价的。

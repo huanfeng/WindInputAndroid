@@ -132,6 +132,7 @@ class DeferredSession(
                 session.setLearningSuspended(learningSuspended)
                 session.setAutoSpace(autoSpace)
                 session.setTouchQuickTrigger(touchQuickTrigger)
+                session.setTouchKeyBindings(touchKeyBindings)
                 session.setKeypad(keypad)
                 session.candidateComments = candidateComments
                 delegate = session
@@ -238,6 +239,14 @@ class DeferredSession(
     override fun setTouchQuickTrigger(on: Boolean) {
         touchQuickTrigger = on
         call("setTouchQuickTrigger") { it.setTouchQuickTrigger(on) }
+    }
+
+    @Volatile
+    private var touchKeyBindings = ""
+
+    override fun setTouchKeyBindings(spec: String) {
+        touchKeyBindings = spec
+        call("setTouchKeyBindings") { it.setTouchKeyBindings(spec) }
     }
 
     @Volatile

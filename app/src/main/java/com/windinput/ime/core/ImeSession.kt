@@ -287,6 +287,12 @@ interface ImeSession {
     fun setTouchQuickTrigger(on: Boolean) = Unit
 
     /**
+     * 触屏字符键的「按键 → 动作」绑定（格式见主仓 wind-mobile 的 touch_bindings，空串 = 不绑）。只管触屏点按，
+     * 外接键盘与电脑端的 `keys.*` 不受影响。
+     */
+    fun setTouchKeyBindings(spec: String) = Unit
+
+    /**
      * 九宫格拼音形态开关（字母层换成 / 换离九宫格时调）。正在组的编码由核心先清掉，
      * 清空产生的编辑指令经 listener 推回。
      */

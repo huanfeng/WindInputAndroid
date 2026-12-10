@@ -2756,6 +2756,23 @@ options = [
 [[item]]
 page = "keyboard"
 section = "键位"
+key = "ui.android.touch_select_keys"
+source = "android"
+type = "select"
+title = "逗号句号选候选"
+summary = "有候选时，点逗号或句号选词"
+detail = "开启后有候选时，点这些键选候选而不是打标点；候选不够时仍打标点。只管触摸键盘，外接键盘不受影响。"
+default = "off"
+options = [
+  { value = "off", label = "关" },
+  { value = "comma", label = "逗号选次选" },
+  { value = "period", label = "句号选次选" },
+  { value = "comma_period", label = "逗号次选、句号三选" },
+]
+
+[[item]]
+page = "keyboard"
+section = "键位"
 key = "ui.android.bottom_row"
 source = "android"
 type = "select"
