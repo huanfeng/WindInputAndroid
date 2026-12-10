@@ -831,7 +831,7 @@ private fun pageSummary(
             ?: schemaState?.let { schemaHomeSummary(it.activeName, it.schemas.size) }
             ?: sectionList(manifest, page.id)
         "dict" -> "我的词条 · 添加词条 · 命令短语 · 词库统计"
-        "sync" -> "WebDAV / S3 · 同步密钥加密 · 设备组"
+        "sync" -> "数据同步 · 设备互联 · 同步密钥"
         "about" -> "版本 $versionName" + (UpdateAuto.found?.let { " · 发现新版本 ${it.version}" } ?: "")
         else -> sectionList(manifest, page.id)
     }

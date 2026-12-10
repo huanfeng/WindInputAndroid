@@ -12,7 +12,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * 「数据同步」页的纯逻辑（可测）：状态快照、存储表单、命令步骤序列、设备与分组、身份选项、文案。
+ * 「同步与互联」页的纯逻辑（可测）：状态快照、存储表单、命令步骤序列、设备与分组、身份选项、文案。
  * 界面（SyncSection）只管画与调用。照桌面设置端 `wind-setting/src/pages/sync/model.rs`、`wizard.rs` 翻译，
  * JSON 形状同桌面 `sync.getSettings` / `sync.status` / `sync.command`。
  *
@@ -32,6 +32,9 @@ internal object SyncModel {
         "needs_setup" -> "需要生成或粘贴同步密钥"
         "idle" -> "空闲，已是最新"
         "syncing" -> "同步中…"
+        "resetting" -> "正在清空远端…"
+        "creating" -> "正在创建同步库…"
+        "checking" -> "正在连接并核对…"
         "error" -> "出错"
         "halted" -> "已停止，需要处理"
         "" -> "状态未知"
@@ -525,7 +528,7 @@ internal object SyncModel {
 
     const val SCHEMAS_DESC = "输入方案"
     const val THEMES_DESC = "皮肤"
-    const val RESOURCE_OFF_HINT = "已关闭的类别不再同步。云端空间要等其他设备也关闭、并过一段时间后才会释放，各类占用见存储区的「明细」。"
+    const val RESOURCE_OFF_HINT = "已关闭的类别不再同步；云端空间要等其他设备也关闭后才释放"
 
     /** 本机体量达到它就在说明里标「较大」 */
     const val LARGE_LOCAL_BYTES = 50L shl 20
@@ -676,8 +679,8 @@ internal object SyncModel {
      */
     enum class BackendKind(val type: String, val label: String, val desc: String) {
         OFFICIAL("official", "官方同步", "用清风账号登录，空间由清风托管"),
-        WEBDAV("webdav", "WebDAV", "坚果云、群晖、Nextcloud 等网盘或自建服务"),
-        S3("s3", "S3 兼容存储", "Cloudflare R2、阿里云 OSS、腾讯云 COS、MinIO 等对象存储"),
+        WEBDAV("webdav", "WebDAV", "坚果云、Nextcloud 等网盘"),
+        S3("s3", "S3 兼容存储", "R2、阿里云 OSS 等对象存储"),
         UNKNOWN("", "未知存储类型", UNKNOWN_BACKEND_TEXT);
 
         companion object {
@@ -1106,15 +1109,20 @@ internal object SyncModel {
     const val KEY_SAVED_HINT = "请保存好同步密钥，其他设备加入时要用；丢失后无法解开已同步的数据"
     const val KEY_ACK = "我已保存同步密钥"
     const val KEY_PLACEHOLDER = "粘贴同步密钥"
-    const val RESET_DESC = "清空远端全部同步数据并生成新的同步密钥，其他设备需要用新密钥重新加入"
+    const val RESET_DESC = "清空远端数据并换新同步密钥"
     const val RESET_WARN = "这会删除远端存储里全部同步数据（含其他设备上传的内容），以本机当前数据重新上传，并生成新的同步密钥。其他设备需要用新密钥重新加入。此操作不可撤销。"
     const val MASS_DELETE_WARN = "这些文件在本机看似被删除。确认后，这些删除会同步到所有设备，其他设备上对应的文件也会被删掉。请确认不是误操作。"
     const val REMOVE_DEVICE_WARN = "移除后该设备的同步记录会从存储中删除。若该设备仍在使用，下次同步时会重新出现；要彻底阻止，请重置远端（会生成新的同步密钥）。"
-    const val INTRO = "用官方同步、WebDAV 或 S3 在多台设备间同步，数据先在本机加密"
+    const val INTRO = "在多台设备间同步配置与词库"
+    const val LINK_IMPORT_DESC = "粘贴其他设备的配置文本"
+    const val MASS_DELETE_DESC = "确认后这些删除会同步到所有设备"
+    const val CONFLICT_TITLE = "冲突"
+    const val CONFLICT_INFO = "两台设备改了同一个文件，另一份已另存为文件名含 .conflict- 的副本。请比对后手动保留需要的一份并删除另一份。"
+
+    fun conflictDesc(n: Int): String = "有 $n 个冲突副本，请手动处理"
 
     fun removeDeviceArgs(id: String): String = JSONObject().put("dev", id).put("confirm", true).toString()
 
-    fun resetArgs(): String = JSONObject().put("confirm", true).toString()
 
     /** 「重置远端」要照打的文字 */
     const val RESET_CONFIRM_WORD = "重置远端"
@@ -1213,8 +1221,17 @@ internal object SyncModel {
     }
 
     /** 第 3 步：远端为空时生成同步密钥（不看输入框），已有时粘贴同步密钥加入 */
-    fun wizardKeySteps(remoteInitialized: Boolean, key: String): Plan =
-        if (remoteInitialized) importKeySteps(key) else Plan.Run(createKeySteps())
+    fun wizardKeySteps(remoteInitialized: Boolean, key: String, ownKey: Boolean = false): Plan = when {
+        remoteInitialized -> importKeySteps(key)
+        !ownKey -> Plan.Run(createKeySteps())
+        else -> when (val c = SyncKeyModel.precheck(key)) {
+            is SyncKeyModel.Check.Bad -> Plan.Invalid(c.reason)
+            is SyncKeyModel.Check.Ok -> Plan.Run(listOf(Step.Command("create_key", SyncKeyModel.createKeyArgs(c.key))))
+        }
+    }
+
+    /** 建库步用不用输入框里的密钥：手动选了「使用已有密钥」，或来自配置文本且框里有密钥（清空则随机） */
+    fun useOwnKey(chosen: Boolean, fromLink: Boolean, key: String): Boolean = chosen || (fromLink && key.isNotBlank())
 
     /** 测试连接失败后能否「重试」（不再带密码）：这次没发新密码，或 set_secret（第 [secretStep] 步）已成功 */
     fun canRetryTest(secretStep: Int?, failedAt: Int): Boolean = secretStep == null || failedAt > secretStep
@@ -1609,21 +1626,62 @@ internal object SyncModel {
         }
 
     private fun linkArgs(text: String, passphrase: String): String {
-        val a = JSONObject().put("link", text)
+        val a = JSONObject().put("link", text).put("reveal", true)
         if (passphrase.isNotEmpty()) a.put("passphrase", passphrase)
         return a.toString()
     }
 
-    /** 预检：只解析不连接。口令框没显示时不带口令 */
+    /** 解析配置文本：只解析不连接，带 `reveal` 取回存储密码与同步密钥，用来预填向导。口令框没显示时不带口令 */
     fun inspectLinkSteps(text: String, passphrase: String): Plan = when {
         text.isBlank() -> Plan.Invalid("请粘贴配置文本")
         !looksLikeLink(text) -> Plan.Invalid(LINK_ERR_BROKEN)
         else -> Plan.Run(listOf(Step.Command("inspect_link", linkArgs(text, passphrase))))
     }
 
-    /** 确认后导入：`import_link` → 读状态（看是否待确认身份） */
-    fun importLinkSteps(text: String, passphrase: String): List<Step> =
-        listOf(Step.Command("import_link", linkArgs(text, passphrase)), Step.ReadStatus)
+    /** 导入配置文本后向导的起点：预填的存储表单、存储密码、同步密钥、官方账号 */
+    data class LinkStart(val form: Form, val secret: String, val key: String, val expectAccount: String?)
+
+    /** 把解析结果铺到向导第 1 步：表单在 [base]（已保存的设置）上改存储字段，其余（间隔、内容等）原样保留 */
+    fun linkStart(p: LinkInspect.Ok, base: Form): LinkStart {
+        val f = when (p.kind) {
+            BackendKind.OFFICIAL -> base.copy(
+                kind = p.kind,
+                officialAccountId = p.accountId,
+                officialAccount = p.location,
+                skipCertVerify = false,
+            )
+            BackendKind.S3 -> base.copy(
+                kind = p.kind,
+                s3Endpoint = p.endpoint,
+                s3Region = p.region,
+                s3Bucket = p.bucket,
+                s3Prefix = p.prefix,
+                s3AccessKeyId = p.account,
+                s3PathStyle = p.pathStyle,
+                skipCertVerify = p.skipCertVerify,
+            )
+            else -> base.copy(kind = p.kind, wdUrl = p.location, wdUser = p.account, skipCertVerify = p.skipCertVerify)
+        }
+        return LinkStart(
+            form = f,
+            secret = p.secret,
+            key = p.key,
+            expectAccount = if (p.kind == BackendKind.OFFICIAL) p.accountId.trim().ifEmpty { null } else null,
+        )
+    }
+
+    // ───────────────────────────── 耗时步骤的提示 ─────────────────────────────
+
+    const val BUSY_INSPECT = "正在解析配置文本…"
+    const val BUSY_CONNECT = "正在连接存储…"
+    const val BUSY_JOIN = "正在加入同步库…"
+    const val BUSY_CREATE = "正在创建同步库…"
+    const val BUSY_RESET = "正在清空远端，可能较慢…"
+    const val BUSY_CONTENT = "正在保存同步内容…"
+    const val BUSY_IDENTITY = "正在确认本机身份…"
+
+    /** 全部提示，供单测核对长度与非空 */
+    val BUSY_NOTES = listOf(BUSY_INSPECT, BUSY_CONNECT, BUSY_JOIN, BUSY_CREATE, BUSY_RESET, BUSY_CONTENT, BUSY_IDENTITY)
 
     /** inspect_link 的结论 */
     sealed interface LinkInspect {
@@ -1638,6 +1696,16 @@ internal object SyncModel {
             val skipCertVerify: Boolean,
             /** 官方同步的账号号（登录时作期望账号），其余为空 */
             val accountId: String = "",
+            /** S3 的各字段（[location] 是拼好的显示串） */
+            val endpoint: String = "",
+            val region: String = "",
+            val bucket: String = "",
+            val prefix: String = "",
+            val pathStyle: Boolean = false,
+            /** 存储密码，仅 reveal 解析才有，可为空 */
+            val secret: String = "",
+            /** 同步密钥，仅 reveal 解析才有 */
+            val key: String = "",
         ) : LinkInspect
 
         /** 要口令（没给或给错了）：显示口令框并提示 */
@@ -1673,6 +1741,13 @@ internal object SyncModel {
                     account = if (official) "" else if (s3) b.optString("access_key_id") else b.optString("user"),
                     skipCertVerify = o.optBoolean("skip_cert_verify"),
                     accountId = if (official) b.optString("account_id") else "",
+                    endpoint = if (s3) b.optString("endpoint") else "",
+                    region = if (s3) b.optString("region") else "",
+                    bucket = if (s3) b.optString("bucket") else "",
+                    prefix = if (s3) b.optString("prefix") else "",
+                    pathStyle = s3 && b.optBoolean("path_style"),
+                    secret = o.optString("secret"),
+                    key = o.optString("key"),
                 )
             }
         }
@@ -1714,7 +1789,7 @@ internal object SyncModel {
     const val LINK_WARN = "配置文本含同步密钥（WebDAV、S3 另含存储密码），只在自己的设备间使用；不设口令时不要发给他人或发到公开场合。"
     const val LINK_PASS_HINT = "导入口令（至少 8 位，留空则不加密）"
     const val LINK_EXPORT_LEAD = "配置文本含存储设置与同步密钥。在其他设备的同步页点「从配置文本导入」，粘贴即可加入。"
-    const val LINK_IMPORT_LEAD = "粘贴在另一台设备上复制的配置文本（同步页的「导出配置文本」），存储设置与同步密钥一次填好。"
+    const val LINK_IMPORT_LEAD = "粘贴在另一台设备上复制的配置文本；存储与同步密钥会填好，之后照常一步步确认。"
     const val LINK_TRUST_WARN = "只导入你自己导出的配置文本。导入后本机词库与设置会上传到这个存储。"
     const val LINK_REPLACE_WARN = "将替换当前存储与同步密钥；原存储里的冲突副本与其他设备的统计不会清理。"
 }

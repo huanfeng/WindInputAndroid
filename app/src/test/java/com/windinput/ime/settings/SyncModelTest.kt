@@ -853,10 +853,10 @@ class SyncModelTest {
         assertEquals(" windinput-sync#XYZ\n", args(plain[0]).getString("link"))
         assertFalse(args(plain[0]).has("passphrase"))
 
-        val imp = SyncModel.importLinkSteps("windinput-sync#e1.XYZ", " p w ")
-        assertEquals("import_link", cmd(imp[0]).op)
-        assertEquals(" p w ", args(imp[0]).getString("passphrase"))
-        assertEquals(Step.ReadStatus, imp.last())
+        // 口令原样透传；解析一律带 reveal，用来预填向导
+        val withPass = runSteps(SyncModel.inspectLinkSteps("windinput-sync#e1.XYZ", " p w "))
+        assertEquals(" p w ", args(withPass[0]).getString("passphrase"))
+        assertTrue(args(withPass[0]).getBoolean("reveal"))
     }
 
     @Test

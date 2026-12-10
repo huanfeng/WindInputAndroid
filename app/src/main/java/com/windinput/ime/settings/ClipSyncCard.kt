@@ -42,7 +42,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.windinput.ime.WindInputApp
+import com.windinput.ime.core.ReceiveOpen
+import com.windinput.ime.core.UserConfig
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
@@ -79,10 +84,25 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
     /** 更多选项框里的单张上限（MB）与接收提示草稿，保存时才写 */
     var imageMbDraft by mutableStateOf("")
     var notifyDraft by mutableStateOf(SyncModel.ClipNotify.FULL)
+    /** 收到文件后「点通知打开」的方式；null = 还没读到（主线程不读配置文件，读到前这一行不显示） */
+    var receiveOpen by mutableStateOf<String?>(null)
+        private set
     private var bad = ClipSyncModel.Bad()
     /** 每次新码回来 +1：旧轮询带回的上一个窗口的收尾状态不算数 */
     private var epoch = 0
     private var poll: Job? = null
+
+    /** 在 IO 线程读配置里的接收打开方式，页面首次读取前调用 */
+    suspend fun loadReceiveOpen() {
+        receiveOpen = withContext(Dispatchers.IO) { ReceiveOpen.normalize(userConfig().getString(ReceiveOpen.KEY, "")) }
+    }
+
+    fun chooseReceiveOpen(mode: String) {
+        receiveOpen = mode
+        scope.launch(Dispatchers.IO) { userConfig().put(ReceiveOpen.KEY, mode) }
+    }
+
+    private fun userConfig() = UserConfig((context.applicationContext as WindInputApp).dataDirs.keyboardConfigFile)
 
     /** 设备显示名：名册里有（开着文件同步）用名册的名字，否则设备号 */
     fun title(dev: String): String = ui.devices.firstOrNull { it.id == dev && it.name.isNotBlank() }?.name ?: dev
@@ -501,22 +521,17 @@ private fun FilesCard(ui: SyncUiState) {
                     },
                 )
             }
-            val config = remember(ctx) {
-                com.windinput.ime.core.UserConfig((ctx.applicationContext as com.windinput.ime.WindInputApp).dataDirs.keyboardConfigFile)
-            }
-            var openMode by remember {
-                mutableStateOf(com.windinput.ime.core.ReceiveOpen.normalize(config.getString(com.windinput.ime.core.ReceiveOpen.KEY, "")))
-            }
-            WithTitleInfo(ClipSyncModel.RECEIVE_OPEN, ClipSyncModel.RECEIVE_OPEN_INFO) {
-                top.yukonga.miuix.kmp.preference.WindowDropdownPreference(
-                    items = com.windinput.ime.core.ReceiveOpen.LABELS,
-                    selectedIndex = if (openMode == com.windinput.ime.core.ReceiveOpen.MODE_FILE) 1 else 0,
-                    title = ClipSyncModel.RECEIVE_OPEN,
-                    onSelectedIndexChange = { i ->
-                        openMode = if (i == 1) com.windinput.ime.core.ReceiveOpen.MODE_FILE else com.windinput.ime.core.ReceiveOpen.MODE_DIR
-                        config.put(com.windinput.ime.core.ReceiveOpen.KEY, openMode)
-                    },
-                )
+            c.receiveOpen?.let { openMode ->
+                WithTitleInfo(ClipSyncModel.RECEIVE_OPEN, ClipSyncModel.RECEIVE_OPEN_INFO) {
+                    top.yukonga.miuix.kmp.preference.WindowDropdownPreference(
+                        items = com.windinput.ime.core.ReceiveOpen.LABELS,
+                        selectedIndex = if (openMode == com.windinput.ime.core.ReceiveOpen.MODE_FILE) 1 else 0,
+                        title = ClipSyncModel.RECEIVE_OPEN,
+                        onSelectedIndexChange = { i ->
+                            c.chooseReceiveOpen(if (i == 1) com.windinput.ime.core.ReceiveOpen.MODE_FILE else com.windinput.ime.core.ReceiveOpen.MODE_DIR)
+                        },
+                    )
+                }
             }
             BasicComponent(
                 title = androidx.compose.ui.res.stringResource(com.windinput.ime.R.string.transfer_page_entry),

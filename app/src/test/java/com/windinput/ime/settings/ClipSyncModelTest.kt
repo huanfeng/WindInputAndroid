@@ -295,7 +295,7 @@ class ClipSyncModelTest {
             assertEquals("$s", s == KeyState.LOCKED, ClipSyncModel.pairInfo(s) != null)
         }
         val why = ClipSyncModel.JOIN_LOCKED_REASON
-        assertTrue("原因之外要给办法", "配置文本" in why && "关闭本机的文件同步" in why)
+        assertTrue("原因之外要给办法", "同步密钥" in why && "关闭本机的文件同步" in why)
         assertFalse("一行", '\n' in why)
     }
 

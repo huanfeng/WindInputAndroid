@@ -28,7 +28,7 @@ internal const val WEBSITE_URL = "https://windinput.com/privacy"
  */
 /** 前台服务那一行：只在互传任意文件的开发构建（带这两项权限）里出现 */
 internal const val PRIVACY_FGS_LINE =
-    "· 前台服务（数据同步）：仅在与你自己的设备互传文件、传输进行期间使用，通知栏显示进度并可取消，传完即停\n"
+    "· 前台服务（设备互联）：仅在与你自己的设备互传文件、传输进行期间使用，通知栏显示进度并可取消，传完即停\n"
 
 /** `anyFile` 为互传任意文件的开发构建（[BuildConfig.ANY_FILE]） */
 internal fun privacyPolicy(anyFile: Boolean = com.windinput.ime.BuildConfig.ANY_FILE): List<Pair<String, String>> = listOf(
@@ -36,7 +36,7 @@ internal fun privacyPolicy(anyFile: Boolean = com.windinput.ime.BuildConfig.ANY_
         "清风输入法只在三种情况下联网：\n" +
         "· 你点「关于 → 检查更新」，或你自己在关于页打开了「打开设置时自动检查更新」（默认关闭，打开后每次进设置页、24 小时内最多一次）：" +
         "向官网（windinput.com）请求一份很小的版本信息，与用浏览器打开网页相同，请求里不带你输入的内容，也不带设备标识。\n" +
-        "· 你在「数据同步」里启用并配置后：连接你选的同步存储——清风官方同步（需要清风账号，在浏览器里登录），" +
+        "· 你在「同步与互联」里启用数据同步并配置后：连接你选的同步存储——清风官方同步（需要清风账号，在浏览器里登录），" +
         "或你自己填写的 WebDAV / S3 存储。同步的文件在本机用同步密钥加密后才上传，只有同步密钥能解开；" +
         "官方同步里我们保存的只有密文，另有账号信息（登录邮箱或 GitHub 账号标识、密码哈希）、已授权设备（设备名、平台、最后在线时间）、" +
         "套餐与用量，以及常规访问日志（含 IP 地址）；自备存储不经过我们的服务器，我们看不到内容。" +
