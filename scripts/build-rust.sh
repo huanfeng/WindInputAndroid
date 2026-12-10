@@ -3,6 +3,8 @@
 #
 # 前置：rustup target add aarch64-linux-android x86_64-linux-android；cargo install cargo-ndk
 # 用法：scripts/build-rust.sh [release|debug]
+#       ANY_FILE=1 scripts/build-rust.sh …  打开互传任意文件的开发期开关（cargo feature any-file，默认关；
+#       Kotlin 侧另用 gradle 属性 -PanyFile=true，两边要一起开）
 #
 # 编译对象是**本仓的** rust/wind-android（UniFFI 绑定层）。输入法内核在主仓，
 # 经 wind-mobile 门面以 path 依赖引入——因此**两仓必须并列存放**：
@@ -34,8 +36,12 @@ echo "NDK: $ANDROID_NDK_HOME"
 
 cd "$rust_dir"
 
+# 开发期开关：只影响核心行为，导出的接口不变，绑定照常一致
+features=()
+[[ "${ANY_FILE:-}" == "1" ]] && features=(--features any-file)
+
 # 1. 交叉编译 .so（模拟器 x86_64 + 真机 arm64）
-ndk_args=(-t x86_64 -t arm64-v8a -o "$jni_libs" build -p wind-android)
+ndk_args=(-t x86_64 -t arm64-v8a -o "$jni_libs" build -p wind-android "${features[@]}")
 [[ "$profile" == "release" ]] && ndk_args+=(--release)
 cargo ndk "${ndk_args[@]}"
 
@@ -45,7 +51,7 @@ rm -f "$jni_libs"/*/libredb*.so
 # 2. host 构建 + 生成 Kotlin 绑定（从 host .so 读元数据）
 #    --no-format：本机装了 ktlint 时 bindgen 会自动格式化，CI 上没有 ktlint，
 #    产物整份对不上，CI 的「绑定未漂移」检查就会失败。固定不格式化，两边才一致。
-cargo build -p wind-android
+cargo build -p wind-android "${features[@]}"
 cargo run -p wind-android --features cli --bin uniffi-bindgen -- \
     generate --library target/debug/libwind_android.so \
     --language kotlin --out-dir "$java_dir" --no-format

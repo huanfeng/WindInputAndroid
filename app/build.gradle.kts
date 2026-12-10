@@ -7,6 +7,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// 互传任意文件的开发期开关（默认关）：-PanyFile=true，核心另用 ANY_FILE=1 scripts/build-rust.sh，两边一起开。
+// 关时接收页、前台服务、通知按钮与前台服务权限都不进清单，任意文件的分享入口保持禁用
+val anyFile = (findProperty("anyFile") as String?)?.trim()?.toBoolean() ?: false
+
 android {
     namespace = "com.windinput.ime"
     // miuix 0.9.3 要求 compileSdk ≥ 37；AGP 8.13 官方推荐上限 36，
@@ -27,6 +31,14 @@ android {
         versionName = "0.5.4-beta.2"
         // 仪器测试（androidTest）：自绘控件的无障碍动作等要在真实 Android 运行时里验
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "ANY_FILE", anyFile.toString())
+    }
+
+    // 互传任意文件的清单片段（前台服务权限、接收页、服务、通知按钮）只在开关开时合入：
+    // 作为 debug / release 源集的清单叠加到 main 上，默认构建里一项都没有
+    if (anyFile) {
+        sourceSets.getByName("debug").manifest.srcFile("src/anyFile/AndroidManifest.xml")
+        sourceSets.getByName("release").manifest.srcFile("src/anyFile/AndroidManifest.xml")
     }
 
     // ── 签名 ─────────────────────────────────────────────────────────

@@ -56,6 +56,8 @@ class WindInputApp : Application() {
         // 核心 .so 有几十 MB，dlopen 在主线程上是十几到几十毫秒；先在后台载入，输入法服务
         // onCreate 里再问 available 时多半已经载好
         thread(name = "core-preload") { RustCoreLoader.available }
+        // 分享菜单入口按「同步剪贴板」开关启停（含互传任意文件的开发期入口）
+        thread(name = "transfer-feature") { com.windinput.ime.core.SyncHub.alignShareEntry(this) }
         // Rust 核心（libwind_android.so）由 IME 服务按需加载（RustCoreLoader）
     }
 }

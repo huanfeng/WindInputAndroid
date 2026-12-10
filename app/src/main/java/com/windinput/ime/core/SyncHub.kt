@@ -12,13 +12,19 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.windinput.ime.BuildConfig
+import com.windinput.ime.R
 import com.windinput.ime.WindInputApp
 import com.windinput.ime.settings.CoreAccess
 import com.windinput.ime.settings.SyncModel
+import com.windinput.ime.settings.TransferActivity
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -27,6 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import uniffi.wind_android.ClipListener
 import uniffi.wind_android.MobileSyncHandle
 import uniffi.wind_android.ShareContent
+import uniffi.wind_android.ShareFileResult
 import uniffi.wind_android.ShareResult
 import uniffi.wind_android.SharePeer
 import uniffi.wind_android.SyncException
@@ -42,7 +49,10 @@ import uniffi.wind_android.WindCore
  * 局域网剪贴板同步（设计 docs/design/sync-clipboard.md §5.3、「Android 耗电」，主仓）：引擎在核心里，
  * 只在键盘显示、亮屏、连着 Wi-Fi、以太网或开着热点时运行，键盘收起 15 秒后才停（判定在 [ClipGate]，接线见 [keyboardShown]）；
  * 引擎在跑期间持有 Wi-Fi 组播锁（不持有时多数机型的 Wi-Fi 会滤掉 mDNS 组播包）。
- * 设置页的配对窗口 / 加入框开着时也持有（[holdMulticast]）。不用 WakeLock、闹钟或前台服务。
+ * 设置页的配对窗口 / 加入框开着时也持有（[holdMulticast]）。不用 WakeLock 与闹钟。
+ *
+ * 互传任意文件（开关 any-file，[BuildConfig.ANY_FILE]）：核心报来的待确认、进度、状态拼进 [board]；有没结束的传输时
+ * 引擎保持运行（熄屏也不停），有传输进行时起前台服务 [TransferService]；待确认的发带「接受 / 拒绝」的通知。
  */
 object SyncHub {
 
@@ -78,6 +88,13 @@ object SyncHub {
     private val clipListenerSet = AtomicBoolean(false)
     private val main = Handler(Looper.getMainLooper())
 
+    /** 构造句柄时的应用上下文：互传收到文件后转存、发通知用 */
+    @Volatile
+    private var appCtx: Context? = null
+
+    /** 互传文件转存（拷贝可能较久，不占同步线程） */
+    private val publishExec = Executors.newSingleThreadExecutor { Thread(it, "wind-transfer-publish") }
+
     /** 剪贴板引擎启停排成一条队：快速弹出收起时先后不乱 */
     private val clipExec = Executors.newSingleThreadExecutor { Thread(it, "wind-clip-gate") }
 
@@ -92,7 +109,17 @@ object SyncHub {
             Settings.Global.getString(context.applicationContext.contentResolver, Settings.Global.DEVICE_NAME)
         }.getOrNull().orEmpty().trim()
         val model = SyncModel.deviceModel(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
-        return MobileSyncHandle(core, dirs.userRoot.absolutePath, dirs.localRoot.absolutePath, name, model)
+        val app = context.applicationContext
+        appCtx = app
+        val recvDir = ReceiveStore.privateDir(app)
+        val recv = recvDir.absolutePath
+        // 清掉上次转存失败或中断留下的过期文件
+        publishExec.execute {
+            val now = System.currentTimeMillis()
+            val n = ReceiveStore.cleanStale(recvDir, now) + TransferTemp.cleanStale(TransferTemp.dir(app), now)
+            if (n > 0) Log.i(TAG, "removed $n stale transfer files")
+        }
+        return MobileSyncHandle(core, dirs.userRoot.absolutePath, dirs.localRoot.absolutePath, name, model, recv)
             .also { handle = it }
     }
 
@@ -119,7 +146,310 @@ object SyncHub {
             override fun onNotice(text: String) {
                 main.post { clipHost?.onNotice(text) }
             }
+
+            override fun onTransferDone(
+                id: String,
+                fromName: String,
+                name: String,
+                size: ULong,
+                kind: UByte,
+                path: String,
+                toClipboard: Boolean,
+            ) {
+                val app = appCtx ?: return
+                // 短文本：核心已经写进剪贴板，只提示
+                if (toClipboard) {
+                    main.post { transferNotice(app, app.getString(R.string.transfer_text_to_clipboard)) }
+                    return
+                }
+                if (!BuildConfig.ANY_FILE) {
+                    publishExec.execute { publishReceived(app, id, fromName, name, kind.toInt(), path) }
+                    return
+                }
+                // 大文件转存要拷很久：转存期间前台服务保活，转完再释放
+                main.post {
+                    publishing++
+                    onBoardChanged()
+                    publishExec.execute {
+                        try {
+                            publishReceived(app, id, fromName, name, kind.toInt(), path)
+                        } finally {
+                            main.post {
+                                publishing--
+                                onBoardChanged()
+                            }
+                        }
+                    }
+                }
+            }
+
+            override fun onTransferFailed(fromName: String, reason: String) {
+                val app = appCtx ?: return
+                main.post { transferNotice(app, app.getString(R.string.transfer_failed, reason)) }
+            }
+
+            override fun onTransferPending(id: String, fromName: String, name: String, size: ULong, expiresAtMs: ULong, risky: Boolean) {
+                if (!BuildConfig.ANY_FILE) return
+                main.post {
+                    val now = System.currentTimeMillis()
+                    if (board.onPending(id, fromName, name, size.toSafeLong(), expiresAtMs.toSafeLong(), risky, now)) {
+                        board.get(id)?.let(::promptPending)
+                        onBoardChanged()
+                    }
+                }
+            }
+
+            override fun onTransferProgress(id: String, done: ULong, total: ULong, outgoing: Boolean) {
+                if (!BuildConfig.ANY_FILE) return
+                main.post {
+                    if (board.onProgress(id, done.toSafeLong(), total.toSafeLong(), System.currentTimeMillis())) onBoardChanged()
+                }
+            }
+
+            override fun onTransferState(
+                id: String,
+                state: UByte,
+                reason: String,
+                name: String,
+                size: ULong,
+                peer: String,
+                outgoing: Boolean,
+            ) {
+                if (!BuildConfig.ANY_FILE) return
+                val st = TransferBoard.State.of(state.toInt()) ?: return
+                main.post {
+                    val now = System.currentTimeMillis()
+                    if (board.onState(id, st, reason, name, size.toSafeLong(), peer, outgoing, now)) {
+                        if (st != TransferBoard.State.PENDING) appCtx?.let { TransferNotify.cancelPending(it, id) }
+                        onBoardChanged()
+                    }
+                }
+            }
         })
+    }
+
+    private fun ULong.toSafeLong(): Long = if (this > Long.MAX_VALUE.toULong()) Long.MAX_VALUE else toLong()
+
+    // ── 互传任意文件（开关 any-file）：列表、通知、前台服务、接收页。以下都在主线程 ──
+
+    /** 进行中、待确认与最近结束的传输（主线程读写） */
+    val board = TransferBoard()
+    private val transferObservers = LinkedHashSet<() -> Unit>()
+    /** 接受、拒绝、取消要拨对端：排成一条队，不占主线程 */
+    private val transferExec = Executors.newSingleThreadExecutor { Thread(it, "wind-transfer-op") }
+    private val fg = TransferPolicy.FgTracker()
+    private var fgRefreshAt = 0L
+    /** 收妥后正在转存到下载目录的份数（开关 any-file 时计入前台服务保活） */
+    private var publishing = 0
+    private val sweepTimer = Runnable {
+        if (board.sweep(System.currentTimeMillis()).isNotEmpty() || board.holdsEngine()) onBoardChanged()
+    }
+
+    /** 列表变化时回调（主线程）；页面关时撤掉 */
+    fun observeTransfers(l: () -> Unit) {
+        transferObservers += l
+    }
+
+    fun unobserveTransfers(l: () -> Unit) {
+        transferObservers -= l
+    }
+
+    /** 列表变了：引擎保活、前台服务、兜底扫描、通知界面 */
+    private fun onBoardChanged() {
+        val app = appCtx ?: return
+        applyGate(gate.onTransferHold(board.holdsEngine()))
+        syncForeground(app)
+        main.removeCallbacks(sweepTimer)
+        if (board.holdsEngine()) main.postDelayed(sweepTimer, SWEEP_MS)
+        for (l in transferObservers.toList()) l()
+    }
+
+    /** 前台服务要保活的份数：进行中的传输 + 正在转存的（主线程） */
+    fun foregroundDemand(): Int = board.activeCount() + publishing
+
+    /** 前台服务的通知（主线程） */
+    fun foregroundNotification(ctx: Context) = TransferNotify.progress(ctx, board, publishing)
+
+    private fun syncForeground(app: Context) {
+        when (fg.onDemand(foregroundDemand())) {
+            TransferPolicy.FgCmd.START -> {
+                if (!TransferService.start(app)) fg.onStartRefused()
+                fgRefreshAt = SystemClock.elapsedRealtime()
+            }
+            TransferPolicy.FgCmd.REFRESH -> {
+                val now = SystemClock.elapsedRealtime()
+                if (now - fgRefreshAt >= FG_REFRESH_MS) {
+                    fgRefreshAt = now
+                    TransferNotify.refreshProgress(app, board, publishing)
+                }
+            }
+            // 不直接 stopService：交给服务先 startForeground 再自己停
+            TransferPolicy.FgCmd.REEVALUATE -> if (!TransferService.reevaluate(app)) {
+                // 发不出去：撤掉可能挂着的前台通知，别让它常驻
+                fg.onReevaluateFailed()
+                TransferNotify.cancelForeground(app)
+            }
+            TransferPolicy.FgCmd.NONE -> {}
+        }
+    }
+
+    /** 服务处理完一条命令（服务的 onStartCommand 调） */
+    fun onServiceStep(step: TransferPolicy.Svc) = fg.onServiceStep(step)
+
+    /** 服务起前台失败或到了时长上限：这一轮不再起 */
+    fun onServiceDegraded() = fg.onServiceDegraded()
+
+    /** 服务销毁了 */
+    fun onServiceStopped() = fg.onServiceStopped()
+
+    /** 待确认：发带按钮的通知；通知不可用时提示一句，键盘开着就直接打开接收页 */
+    private fun promptPending(item: TransferBoard.Item) {
+        val app = appCtx ?: return
+        if (TransferNotify.pending(app, item)) return
+        val peer = item.peer.ifBlank { app.getString(R.string.transfer_peer_unknown) }
+        transferNotice(app, app.getString(R.string.transfer_pending_toast, peer, item.name, TransferPolicy.sizeText(item.size)))
+        if (keyboardUp) {
+            try {
+                app.startActivity(
+                    Intent(app, TransferActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra(TransferActivity.EXTRA_ID, item.id),
+                )
+            } catch (e: Throwable) {
+                Log.w(TAG, "open transfer page failed", e)
+            }
+        }
+    }
+
+    /** 接受待确认的（后台做，结果回主线程：null 为成功，否则是可展示的原因） */
+    fun transferAccept(id: String, done: (String?) -> Unit) = transferOp(done) { it.transferAccept(id) }
+
+    fun transferReject(id: String, done: (String?) -> Unit) = transferOp(done) { it.transferReject(id) }
+
+    fun transferCancel(id: String, done: (String?) -> Unit) = transferOp(done) { it.transferCancel(id) }
+
+    /** 前台服务通知上的「取消」：取消所有进行中的与发出去还没人取的 */
+    fun transferCancelAll(done: (String?) -> Unit) {
+        val ids = board.items().filter { it.state.live && !it.awaitingUser }.map { it.id }
+        transferOp(done) { h -> ids.forEach { runCatching { h.transferCancel(it) } } }
+    }
+
+    private fun transferOp(done: (String?) -> Unit, op: (MobileSyncHandle) -> Unit) {
+        val h = handle
+        if (h == null) {
+            done(appCtx?.getString(R.string.transfer_not_running) ?: "")
+            return
+        }
+        transferExec.execute {
+            val err = try {
+                op(h)
+                null
+            } catch (e: SyncException.Failed) {
+                e.reason
+            } catch (e: Throwable) {
+                Log.w(TAG, "transfer op failed", e)
+                e.message ?: "未知错误"
+            }
+            main.post { done(err) }
+        }
+    }
+
+    /** 接收页要不要引擎（异步查网络期间页面已关闭则不再起） */
+    private var pageWanted = false
+
+    /** 接收页打开：同分享页，键盘没显示也拉起引擎。同步剪贴板没开时不起（页面用 [shareStatus] 解释原因） */
+    fun transferPageOpen(context: Context) {
+        val app = context.applicationContext
+        val dirs = (app as WindInputApp).dataDirs
+        pageWanted = true
+        gateCtx = app
+        appCtx = appCtx ?: app
+        clipExec.execute {
+            val h = handle
+            val off = if (h == null) !File(dirs.localRoot, "sync/settings.toml").isFile else !clipSettings().enabled
+            if (off) return@execute
+            val net = queryNet(app)
+            main.post {
+                if (!pageWanted) return@post
+                val interactive = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+                applyGate(gate.onNetwork(net))
+                applyGate(gate.onTransferPage(true, interactive))
+            }
+        }
+    }
+
+    fun transferPageClosed() {
+        pageWanted = false
+        applyGate(gate.onTransferPage(false))
+    }
+
+    /**
+     * 把分享来的文件（已打开的普通文件）只发给 `key` 指的设备（后台线程，最多约 8.5 秒），结果回主线程给 [cb]。
+     * 已有发送在进行、或分享会话不在时返回 false 且不回调，`pfd` 仍归调用方（要自己关）；返回 true 后 `pfd` 归这里，
+     * detach 后交给核心关闭。成功后列表里记一条发出的，进度与结局随核心报来；会话保活同 [sendTo]。
+     */
+    fun sendFile(key: String, peerName: String, pfd: ParcelFileDescriptor, name: String, size: Long, cb: (ShareFileResult) -> Unit): Boolean {
+        val token = gate.tryBeginSend() ?: return false
+        val h = handle
+        Thread({
+            val r = try {
+                if (h == null) {
+                    pfd.close()
+                    ShareFileResult(ShareResult.NotRunning, "")
+                } else {
+                    h.clipSendFile(key, pfd.detachFd(), name, size.toULong())
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "send file failed", e)
+                ShareFileResult(ShareResult.Failed, "")
+            }
+            main.post {
+                val ok = r.result is ShareResult.Ok
+                if (ok) {
+                    board.onSent(r.id, name, size, peerName, System.currentTimeMillis())
+                    onBoardChanged()
+                }
+                applyGate(gate.onSendDone(token, ok))
+                cb(r)
+            }
+        }, "wind-share-send").start()
+        return true
+    }
+
+    /** 互传收到的文件转存到下载目录并发通知（转存线程）；失败时私有文件保留并提示 */
+    private fun publishReceived(app: Context, id: String, from: String, name: String, kind: Int, path: String) {
+        val src = File(path)
+        if (!ReceiveStore.isInside(ReceiveStore.privateDir(app), src) || !src.isFile) {
+            Log.w(TAG, "transfer $id: file not in receive dir")
+            return
+        }
+        // 任意文件按扩展名再查一次系统的 MIME 表，点开时才找得到合适的应用
+        val mime = ReceiveStore.mimeFor(name, kind).let { m ->
+            if (m != "application/octet-stream") m
+            else android.webkit.MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: m
+        }
+        ReceiveStore.publish(app, src, name, mime).fold(
+            onSuccess = { uri ->
+                // 系统同名去重后名字可能变了：显示实际的
+                val shown = ReceiveStore.displayName(app, uri) ?: name
+                main.post {
+                    if (!ReceiveStore.notifyReceived(app, id, shown, from, uri, mime)) {
+                        transferNotice(app, app.getString(R.string.transfer_received_toast, shown, ReceiveStore.locationLabel(app)))
+                    }
+                }
+            },
+            onFailure = { e ->
+                Log.w(TAG, "transfer $id: publish failed", e)
+                main.post { transferNotice(app, app.getString(R.string.transfer_publish_failed, name)) }
+            },
+        )
+    }
+
+    /** 互传提示（主线程）：键盘在就走键盘的提示，否则弹系统 Toast */
+    private fun transferNotice(app: Context, text: String) {
+        val host = clipHost
+        if (host != null) host.onNotice(text) else Toast.makeText(app, text, Toast.LENGTH_LONG).show()
     }
 
     // ── 剪贴板引擎启停：判定在 ClipGate，以下全在主线程 ──
@@ -127,7 +457,23 @@ object SyncHub {
     private val gate = ClipGate()
     private val stopTimer = Runnable { applyGate(gate.onStopTimer()) }
     private val leaseTimer = Runnable { applyGate(gate.onShareLeaseTimer()) }
-    private val graceTimer = Runnable { applyGate(gate.onShareGraceTimer()) }
+    /** 最近一次排的收尾轮询序号（到点时带着它去查，结果回来由 ClipGate 核对） */
+    private var drainSeq = 0
+    private val drainTimer = Runnable {
+        val seq = drainSeq
+        // 查在途份数会等同步线程回话，排在引擎启停队列里查，回主线程再判
+        clipExec.execute {
+            // 没有句柄才是真 0；查不出（同步线程忙、异常）为 null，闸门当作仍有在途
+            val h = handle
+            val n: Int? = if (h == null) 0 else try {
+                h.clipSharePending()?.let { minOf(it, Int.MAX_VALUE.toUInt()).toInt() }
+            } catch (e: Throwable) {
+                Log.w(TAG, "share pending failed", e)
+                null
+            }
+            main.post { applyGate(gate.onShareDrainTimer(seq, n)) }
+        }
+    }
     /** 分享页要不要会话（异步查网络期间页面已关闭则不再起） */
     private var shareWanted = false
     private var gateCtx: Context? = null
@@ -172,7 +518,7 @@ object SyncHub {
         }
     }
 
-    // ── 「发送到」分享会话：键盘没显示也拉起引擎；最长租期与图片宽限由 ClipGate 管，以下都在主线程调用 ──
+    // ── 「发送到」分享会话：键盘没显示也拉起引擎；最长租期与发送后的收尾由 ClipGate 管，以下都在主线程调用 ──
 
     /** 分享页打开 / 续租。同步剪贴板没开或没有设置文件时不起（页面用 [shareStatus] 解释原因） */
     fun shareSessionStart(context: Context) {
@@ -198,7 +544,7 @@ object SyncHub {
         }
     }
 
-    /** 分享页关闭：键盘没显示就立即停；图片刚发出的宽限期内不停 */
+    /** 分享页关闭：键盘没显示就立即停；发成功过的等对方取完再停 */
     fun shareSessionEnd() {
         shareWanted = false
         applyGate(gate.onShareEnd())
@@ -258,12 +604,12 @@ object SyncHub {
 
     /**
      * 只发给 `key` 指的设备（后台线程，最多约 8.5 秒），结果回主线程给 [cb]。
-     * 已有发送在进行、或分享会话不在时返回 false 且不回调。文本成功与失败立即结束会话，图片成功留宽限。
+     * 已有发送在进行、或分享会话不在时返回 false 且不回调。成功（文字或图片）后会话保活到对方取完
+     * （约每秒查一次在途份数，归零后再留 2 秒，最长到租期上限）；会话里从没成功过的失败立即结束。
      */
     fun sendTo(key: String, what: ShareContent, cb: (ShareResult) -> Unit): Boolean {
         val token = gate.tryBeginSend() ?: return false
         val h = handle
-        val image = what is ShareContent.Image
         Thread({
             val r = try {
                 h?.clipSendTo(key, what) ?: ShareResult.NotRunning
@@ -272,7 +618,7 @@ object SyncHub {
                 ShareResult.Failed
             }
             main.post {
-                applyGate(gate.onSendDone(token, image, r is ShareResult.Ok))
+                applyGate(gate.onSendDone(token, r is ShareResult.Ok))
                 cb(r)
             }
         }, "wind-share-send").start()
@@ -308,11 +654,12 @@ object SyncHub {
                     main.postDelayed(leaseTimer, e.delayMs)
                 }
                 ClipGate.Effect.CancelLease -> main.removeCallbacks(leaseTimer)
-                is ClipGate.Effect.ScheduleGrace -> {
-                    main.removeCallbacks(graceTimer)
-                    main.postDelayed(graceTimer, e.delayMs)
+                is ClipGate.Effect.ScheduleDrain -> {
+                    drainSeq = e.seq
+                    main.removeCallbacks(drainTimer)
+                    main.postDelayed(drainTimer, e.delayMs)
                 }
-                ClipGate.Effect.CancelGrace -> main.removeCallbacks(graceTimer)
+                ClipGate.Effect.CancelDrain -> main.removeCallbacks(drainTimer)
             }
         }
         // 核心一侧的「键盘」与「分享会话」两路各自对齐到闸门现状（只在变化时入队）
@@ -323,12 +670,16 @@ object SyncHub {
         }
     }
 
-    /** 同步剪贴板已关（主线程）：键盘与分享会话一起收，复位 shareWanted，清掉同步来的条目 */
+    /** 同步剪贴板已关（主线程）：键盘、分享会话、接收页一起收，复位 shareWanted，清掉同步来的条目 */
     private fun disableAll() {
         shareWanted = false
+        pageWanted = false
         applyGate(gate.onDisabled())
         clipHost?.onClipDisabled()
     }
+
+    private const val SWEEP_MS = 30_000L
+    private const val FG_REFRESH_MS = 1_000L
 
     private fun logEngine(what: String, n: Int, other: Int) {
         if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "clip engine $what #$n (other $other)")
@@ -502,6 +853,27 @@ object SyncHub {
         } catch (e: Throwable) {
             Log.w(TAG, "clip copy failed", e)
         }
+    }
+
+    /**
+     * 按「同步剪贴板」开关对齐分享菜单里的「发送到（清风）」入口（后台线程调用）。
+     * 没有设置文件就是从没开过：不载核心、直接关；读不出设置时保持原状，免得误关。
+     */
+    fun alignShareEntry(context: Context) {
+        val app = context.applicationContext
+        val dirs = (app as WindInputApp).dataDirs
+        val enabled = if (handle == null && !File(dirs.localRoot, "sync/settings.toml").isFile) {
+            false
+        } else {
+            try {
+                val core = CoreAccess.obtainCore(app) ?: return
+                SyncModel.parseForm(get(app, core, dirs).getSettings()).clip.enabled
+            } catch (e: Throwable) {
+                Log.w(TAG, "align share entry failed", e)
+                return
+            }
+        }
+        TransferFeature.applyComponents(app, enabled)
     }
 
     /** 开着「同步剪贴板」与「同步图片」（读设置内存副本，开销可忽略）。没有句柄为 false */

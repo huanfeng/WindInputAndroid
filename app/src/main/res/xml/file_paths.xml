@@ -3,4 +3,6 @@
     <cache-path name="diagnostics" path="diagnostics/" />
     <!-- 同步来的图片：插入输入框（commitContent）或放进剪贴板时给对方的 content:// 地址 -->
     <cache-path name="clip_images" path="clip-images/" />
+    <!-- 互传收到的文件（Android 9 及以下）：通知点开时给查看器的 content:// 地址 -->
+    <external-media-path name="received" path="清风接收/" />
 </paths>

@@ -16,6 +16,9 @@
          省电也省流量（SyncHub.keyboardShown）。普通权限，安装即授予 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- 只用于互传收到文件时的通知（点开打开文件）。不主动申请；没授权时改弹提示（ReceiveStore.notifyReceived） -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- 官方同步登录：查有没有支持 Custom Tab 的浏览器，没有就退回普通的打开网页 -->
     <queries>
         <intent>
@@ -144,16 +147,26 @@
             </intent-filter>
         </activity>
 
-        <!-- 系统分享菜单「发送到（清风）」：把图片 / 文字经局域网发给选定的一台设备。
+        <!-- 系统分享页（透明壳）。自身不带分享过滤器、不导出，分享菜单里的入口都是下面两个别名，
+             且同一时刻最多启用一个（见 TransferFeature.shareEntryStates），免得同一张图出现两个菜单项。
              不申请任何存储 / 媒体权限，只读分享方授权的 content:// 流；转屏不重建（发送进度在 ViewModel 里） -->
         <activity
             android:name=".settings.ShareToActivity"
-            android:exported="true"
+            android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density|fontScale|layoutDirection"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:label="@string/share_label"
-            android:theme="@style/Theme.WindInput.ShareDialog">
+            android:theme="@style/Theme.WindInput.ShareDialog" />
+
+        <!-- 「发送到（清风）」：图片 / 文字经局域网发给选定的一台设备。默认禁用，开着「同步剪贴板」
+             且没开任意文件开关时启用 -->
+        <activity-alias
+            android:name=".settings.ShareImageTextAlias"
+            android:targetActivity=".settings.ShareToActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/share_label">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -166,6 +179,26 @@
                 <data android:mimeType="image/*" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <!-- 「发送文件（清风）」（互传任意文件，开发中）：收任意类型，已覆盖图片与文字，所以启用时上面那个
+             别名停用。默认禁用，开着「同步剪贴板」且开发期开关打开时由 TransferFeature 启用 -->
+        <activity-alias
+            android:name=".settings.ShareAnyFileAlias"
+            android:targetActivity=".settings.ShareToActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/share_label_any">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

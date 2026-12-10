@@ -2,7 +2,7 @@ package com.windinput.ime.settings
 
 /**
  * 「发送到」分享入口的纯判定（不碰 Android，JVM 单测直接测）：分享来的是文本还是图片、文本能不能发、
- * 图片要不要转 PNG、解码时缩多少。上限与核心一致：文本 16 KB（UTF-8 字节），图片随设置的 `image_max_mb`。
+ * 图片原样发还是转 PNG、解码时缩多少。上限与核心一致：文本 16 KB（UTF-8 字节），图片随设置的 `image_max_mb`。
  */
 object ShareInput {
 
@@ -61,11 +61,13 @@ object ShareInput {
     sealed class Plan {
         data class Text(val text: String) : Plan()
         data class Images(val count: Int) : Plan()
+        /** 任意文件逐个原样发（开关 any-file） */
+        data class Files(val count: Int) : Plan()
         data class Reject(val reason: ShareInput.Reject) : Plan()
     }
 
-    /** 逐张图片的处理决定 */
-    enum class ImageStep { PASS_PNG, CONVERT, TOO_LARGE }
+    /** 逐张图片的处理决定：PASS 原样发，CONVERT 解码转 PNG */
+    enum class ImageStep { PASS, CONVERT, TOO_LARGE }
 
     fun kindOf(mime: String?): Kind {
         val m = mime?.substringBefore(';')?.trim()?.lowercase() ?: return Kind.OTHER
@@ -79,8 +81,14 @@ object ShareInput {
     /**
      * 由意图的 MIME、`EXTRA_TEXT` 与各 `EXTRA_STREAM` 的类型（取不到为 null）定本次要发什么。
      * 图片优先于文本（图片分享常附带标题 / 链接文字）；流里有明确的非图片类型就整体拒绝。
+     * `anyFile`（开关 any-file）：有流且不全是图片时按文件原样发；全是图片仍走图片（认得的原样发，其余转 PNG）。
      */
-    fun plan(mime: String?, text: String?, streamMimes: List<String?>): Plan {
+    fun plan(mime: String?, text: String?, streamMimes: List<String?>, anyFile: Boolean = false): Plan {
+        if (anyFile && streamMimes.isNotEmpty()) {
+            if (streamMimes.size > MAX_IMAGES) return Plan.Reject(Reject.TOO_MANY)
+            val allImages = kindOf(mime) == Kind.IMAGE && streamMimes.all { it == null || kindOf(it) == Kind.IMAGE }
+            if (!allImages) return Plan.Files(streamMimes.size)
+        }
         return when (kindOf(mime)) {
             Kind.TEXT -> textPlan(text)
             Kind.IMAGE -> {
@@ -99,19 +107,77 @@ object ShareInput {
         return Plan.Text(text)
     }
 
-    fun isPng(head: ByteArray): Boolean {
-        val sig = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
-        return head.size >= sig.size && sig.indices.all { head[it] == sig[it] }
+    /** 按魔数认对端能直接收的格式（与核心 `sniff_image_mime` 一致）：PNG / JPEG / GIF / WebP / BMP，其余 null */
+    fun sniffImageMime(head: ByteArray): String? {
+        fun at(i: Int, vararg b: Int) = head.size >= i + b.size && b.indices.all { head[i + it] == b[it].toByte() }
+        return when {
+            at(0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> "image/png"
+            at(0, 0xFF, 0xD8, 0xFF) -> "image/jpeg"
+            at(0, 0x47, 0x49, 0x46, 0x38, 0x37, 0x61) || at(0, 0x47, 0x49, 0x46, 0x38, 0x39, 0x61) -> "image/gif"
+            at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50) -> "image/webp"
+            at(0, 0x42, 0x4D) -> "image/bmp"
+            else -> null
+        }
     }
 
     /**
-     * 读到图片字节后：PNG 原样发（超限拒绝），其余解码转 PNG。`size` 未知传 -1。
-     * 非 PNG 源文件本身已超限时，转出来的 PNG 只会更大，同样拒绝。
+     * 读到图片字节后：认得的格式（[sniffImageMime]）原样发，其余（HEIC 等）解码转 PNG；超限拒绝。`size` 未知传 -1。
+     * 要转码的源文件本身已超限时，转出来的 PNG 只会更大，同样拒绝。
      */
-    fun imageStep(isPng: Boolean, size: Long, maxBytes: Long): ImageStep = when {
+    fun imageStep(mime: String?, size: Long, maxBytes: Long): ImageStep = when {
         size > maxBytes -> ImageStep.TOO_LARGE
-        isPng -> ImageStep.PASS_PNG
+        mime != null -> ImageStep.PASS
         else -> ImageStep.CONVERT
+    }
+
+    // ── 任意文件（开关 any-file） ──
+
+    /** 单个文件的上限（与核心 `MAX_FILE` 一致：2 GiB） */
+    const val MAX_FILE_BYTES = 2L shl 30
+
+    /** 设置里的单文件上限（MB）换成字节，封顶 [MAX_FILE_BYTES] */
+    fun maxFileBytes(mb: Int): Long = minOf(mb.coerceAtLeast(1).toLong() shl 20, MAX_FILE_BYTES)
+
+    /** 发出去用的文件名：提供方给的显示名，没有就用 URI 最后一段，再没有叫 file（核心还会再清洗） */
+    fun fileName(display: String?, lastSegment: String?): String =
+        display?.trim()?.takeIf { it.isNotEmpty() }
+            ?: lastSegment?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "file"
+
+    /** 文件大小：普通文件以描述符的实际长度为准；不是（管道等）就只能信提供方的 SIZE 列；都没有为 -1 */
+    fun fileSize(column: Long?, fstat: Long?, regular: Boolean): Long = when {
+        regular && fstat != null && fstat >= 0 -> fstat
+        column != null && column >= 0 -> column
+        else -> -1L
+    }
+
+    /** 一个文件怎么交给核心：普通文件直接交描述符；管道之类先拷成私有临时文件（核心要随机读）；超限拒绝 */
+    enum class FileStep { DIRECT, COPY, TOO_LARGE }
+
+    fun fileStep(regular: Boolean, size: Long, maxBytes: Long): FileStep = when {
+        size > maxBytes -> FileStep.TOO_LARGE
+        regular -> FileStep.DIRECT
+        else -> FileStep.COPY
+    }
+
+    sealed class Copied {
+        data class Ok(val bytes: Long) : Copied()
+        data object TooLarge : Copied()
+        data object Cancelled : Copied()
+    }
+
+    /** 流式拷贝，最多 `max` 字节（多一个字节即超限，不往下读）；每块之间查 `cancelled` */
+    fun copyCapped(ins: java.io.InputStream, out: java.io.OutputStream, max: Long, cancelled: () -> Boolean = { false }): Copied {
+        val buf = ByteArray(256 * 1024)
+        var total = 0L
+        while (true) {
+            if (cancelled()) return Copied.Cancelled
+            val n = ins.read(buf)
+            if (n < 0) return Copied.Ok(total)
+            total += n
+            if (total > max) return Copied.TooLarge
+            out.write(buf, 0, n)
+        }
     }
 
     enum class Retry { SEND, WAIT, GIVE_UP }
@@ -127,8 +193,8 @@ object ShareInput {
         else -> Retry.WAIT
     }
 
-    /** PNG 能否原样直通：像素数在解码预算内（超了走转码缩小，对端才解得动） */
-    fun pngPassThrough(w: Int, h: Int): Boolean =
+    /** 能否原样直通：像素数在解码预算内（超了走转码缩小，对端才解得动） */
+    fun passThrough(w: Int, h: Int): Boolean =
         w > 0 && h > 0 && w.toLong() * h <= MAX_DECODE_PIXELS
 
     /** 取分享内容（文字与流）：任何一步抛异常（坏包裹、类型不符）都当没有可分享内容 */

@@ -41,6 +41,7 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 
 /**
  * 系统分享菜单「发送到（清风）」：把分享来的图片 / 文字经局域网发给选定的一台设备。
+ * 开关 any-file 打开时另有一个入口（activity-alias，默认禁用，由 [com.windinput.ime.core.TransferFeature] 启用）收任意文件。
  *
  * 透明壳 + 底部卡片。流程与状态在 [ShareModel]（转屏不重建、不重复发送）；
  * 引擎会话与页面前台成对：onStart 起、onStop 停，onDestroy 兜底再停一次（幂等）。
@@ -113,8 +114,11 @@ private fun ShareScreen(model: ShareModel, onClose: () -> Unit) {
                     ShareModel.Phase.PICK -> PickBody(model, onClose)
                     ShareModel.Phase.LOADING, ShareModel.Phase.SENDING -> {
                         Text(ui.message)
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if (ui.cancellable) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth(), progress = ui.progress)
+                        if (ui.transferId != null) {
+                            // 文件已交给核心：取消即取消这次传输（对方随之得知），页面留着看结局
+                            TextButton(stringResource(R.string.share_cancel_send), onClick = { model.cancelTransfer() }, modifier = Modifier.fillMaxWidth())
+                        } else if (ui.cancellable) {
                             TextButton(stringResource(R.string.share_cancel), onClick = cancel, modifier = Modifier.fillMaxWidth())
                         }
                     }
@@ -127,9 +131,6 @@ private fun ShareScreen(model: ShareModel, onClose: () -> Unit) {
                     }
                     ShareModel.Phase.SENT -> {
                         Text(ui.message)
-                        if (ui.note.isNotEmpty()) {
-                            Text(ui.note, fontSize = MiuixTheme.textStyles.footnote1.fontSize, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        }
                         TextButton(stringResource(R.string.share_close), onClick = onClose, modifier = Modifier.fillMaxWidth())
                         LaunchedEffect(Unit) {
                             delay(ui.autoCloseMs)

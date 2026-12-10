@@ -9,6 +9,7 @@
         <exclude domain="file" path="rust/data/WindInput/logs/" />
         <exclude domain="file" path="rust/data/WindInput/sync/" />
         <exclude domain="file" path="rust/data/WindInput/state/" />
+        <exclude domain="file" path="transfer/" />
         <exclude domain="external" path="userdata.redb.state/" />
         <exclude domain="sharedpref" path="ime_insets.xml" />
     </cloud-backup>
@@ -19,6 +20,7 @@
         <exclude domain="file" path="rust/data/WindInput/logs/" />
         <exclude domain="file" path="rust/data/WindInput/sync/" />
         <exclude domain="file" path="rust/data/WindInput/state/" />
+        <exclude domain="file" path="transfer/" />
         <exclude domain="external" path="userdata.redb.state/" />
         <exclude domain="sharedpref" path="ime_insets.xml" />
     </device-transfer>

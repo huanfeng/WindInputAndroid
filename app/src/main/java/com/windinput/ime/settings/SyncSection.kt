@@ -1434,6 +1434,9 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
             return
         }
         if (!busy) applyForm(SyncModel.parseForm(got.first))
+        // 同步剪贴板开关变了，分享菜单里的清风入口跟着启停
+        val clipOn = SyncModel.parseForm(got.first).clip.enabled
+        withContext(Dispatchers.IO) { com.windinput.ime.core.TransferFeature.applyComponents(context, clipOn) }
         applyStatus(SyncModel.parseStatus(got.second), loginFresh = epoch == loginEpoch)
         loaded = true
         if (clearPolls > 0 && !busy) {

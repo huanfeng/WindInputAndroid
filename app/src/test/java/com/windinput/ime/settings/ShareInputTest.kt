@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 「发送到」分享入口的纯判定：MIME、文本长度、多图、转码与解码缩放。 */
+/** 「发送到」分享入口的纯判定：MIME、文本长度、多图、原样发还是转码、解码缩放。 */
 class ShareInputTest {
 
     @Test
@@ -76,24 +76,42 @@ class ShareInputTest {
         assertEquals(ShareInput.Plan.Text("x"), ShareInput.plan("text/plain", "x", listOf("text/plain")))
     }
 
+    private fun bytes(vararg b: Int) = ByteArray(b.size) { b[it].toByte() }
+
     @Test
-    fun pngMagic() {
-        val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x0D, 0x0A, 0x1A, 0x0A, 0)
-        assertTrue(ShareInput.isPng(png))
-        assertFalse(ShareInput.isPng(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())))
-        assertFalse(ShareInput.isPng(ByteArray(0)))
+    fun sniffImageMagic() {
+        assertEquals("image/png", ShareInput.sniffImageMime(bytes(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0)))
+        assertEquals("image/jpeg", ShareInput.sniffImageMime(bytes(0xFF, 0xD8, 0xFF, 0xE0)))
+        assertEquals("image/gif", ShareInput.sniffImageMime("GIF89a..".toByteArray()))
+        assertEquals("image/gif", ShareInput.sniffImageMime("GIF87a".toByteArray()))
+        assertEquals("image/webp", ShareInput.sniffImageMime("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ".toByteArray()))
+        assertEquals("image/bmp", ShareInput.sniffImageMime("BM\u0000\u0000".toByteArray()))
+        // HEIC（ftypheic）不认：要转 PNG
+        assertNull(ShareInput.sniffImageMime(bytes(0, 0, 0, 0x18) + "ftypheic".toByteArray()))
+        // RIFF 但不是 WEBP（如 WAV）
+        assertNull(ShareInput.sniffImageMime("RIFF\u0000\u0000\u0000\u0000WAVE".toByteArray()))
+        assertNull(ShareInput.sniffImageMime(bytes(0xFF, 0xD8)))
+        assertNull(ShareInput.sniffImageMime(ByteArray(0)))
     }
 
     @Test
-    fun imageDecisionByContent() {
+    fun jpegPassesThroughHeicConverts() {
         val max = 10L
-        assertEquals(ShareInput.ImageStep.PASS_PNG, ShareInput.imageStep(isPng = true, size = 10, maxBytes = max))
-        assertEquals(ShareInput.ImageStep.TOO_LARGE, ShareInput.imageStep(isPng = true, size = 11, maxBytes = max))
-        assertEquals(ShareInput.ImageStep.CONVERT, ShareInput.imageStep(isPng = false, size = 5, maxBytes = max))
-        // 非 PNG 源文件已经超限：转出来的 PNG 只会更大，直接拒绝
-        assertEquals(ShareInput.ImageStep.TOO_LARGE, ShareInput.imageStep(isPng = false, size = 11, maxBytes = max))
+        val jpeg = ShareInput.sniffImageMime(bytes(0xFF, 0xD8, 0xFF, 0xE1))
+        assertEquals(ShareInput.ImageStep.PASS, ShareInput.imageStep(jpeg, size = 10, maxBytes = max))
+        val heic = ShareInput.sniffImageMime(bytes(0, 0, 0, 0x18) + "ftypheic".toByteArray())
+        assertEquals(ShareInput.ImageStep.CONVERT, ShareInput.imageStep(heic, size = 5, maxBytes = max))
+    }
+
+    @Test
+    fun imageDecisionRespectsSizeLimit() {
+        val max = 10L
+        assertEquals(ShareInput.ImageStep.PASS, ShareInput.imageStep("image/png", size = 10, maxBytes = max))
+        assertEquals(ShareInput.ImageStep.TOO_LARGE, ShareInput.imageStep("image/jpeg", size = 11, maxBytes = max))
+        // 要转码的源文件已经超限：转出来的 PNG 只会更大，直接拒绝
+        assertEquals(ShareInput.ImageStep.TOO_LARGE, ShareInput.imageStep(null, size = 11, maxBytes = max))
         // 大小未知
-        assertEquals(ShareInput.ImageStep.CONVERT, ShareInput.imageStep(isPng = false, size = -1, maxBytes = max))
+        assertEquals(ShareInput.ImageStep.CONVERT, ShareInput.imageStep(null, size = -1, maxBytes = max))
     }
 
     @Test
@@ -189,13 +207,13 @@ class ShareInputTest {
         assertEquals(listOf("a"), s3)
     }
 
-    /** PNG 直通也要在像素预算内，超了走转码缩小 */
+    /** 原样直通也要在像素预算内，超了走转码缩小 */
     @Test
-    fun pngPassThroughRespectsPixelBudget() {
-        assertTrue(ShareInput.pngPassThrough(4000, 3000)) // 恰 1200 万
-        assertFalse(ShareInput.pngPassThrough(4001, 3000))
-        assertFalse(ShareInput.pngPassThrough(30000, 30000))
-        assertFalse(ShareInput.pngPassThrough(0, 100))
+    fun passThroughRespectsPixelBudget() {
+        assertTrue(ShareInput.passThrough(4000, 3000)) // 恰 1200 万
+        assertFalse(ShareInput.passThrough(4001, 3000))
+        assertFalse(ShareInput.passThrough(30000, 30000))
+        assertFalse(ShareInput.passThrough(0, 100))
     }
 
     /** 发送被拒后等会话与引擎就绪：就绪即重发，没就绪等到上限才放弃 */
@@ -207,5 +225,101 @@ class ShareInputTest {
         assertEquals(ShareInput.Retry.GIVE_UP, ShareInput.retryDecision(ShareInput.RETRY_WAIT_MS, false))
         // 恰在上限时就绪：仍发
         assertEquals(ShareInput.Retry.SEND, ShareInput.retryDecision(ShareInput.RETRY_WAIT_MS, true))
+    }
+
+    // ── 任意文件（开关 any-file） ──
+
+    /** 开关开：有流且不全是图片按文件发；全是图片仍走图片；纯文字仍走文字；超过 20 个整体拒绝 */
+    @Test
+    fun anyFilePlan() {
+        assertEquals(ShareInput.Plan.Files(1), ShareInput.plan("application/pdf", null, listOf("application/pdf"), anyFile = true))
+        assertEquals(ShareInput.Plan.Files(2), ShareInput.plan("*/*", null, listOf("image/png", "application/zip"), anyFile = true))
+        // 文件管理器分享 .txt：类型 text/plain 但带流，按文件发
+        assertEquals(ShareInput.Plan.Files(1), ShareInput.plan("text/plain", null, listOf("text/plain"), anyFile = true))
+        // 类型取不到的流也按文件
+        assertEquals(ShareInput.Plan.Files(1), ShareInput.plan(null, null, listOf(null), anyFile = true))
+        assertEquals(ShareInput.Plan.Images(2), ShareInput.plan("image/*", null, listOf("image/png", null), anyFile = true))
+        assertEquals(ShareInput.Plan.Text("你好"), ShareInput.plan("text/plain", "你好", emptyList(), anyFile = true))
+        assertEquals(
+            ShareInput.Plan.Reject(ShareInput.Reject.TOO_MANY),
+            ShareInput.plan("*/*", null, List(ShareInput.MAX_IMAGES + 1) { "application/zip" }, anyFile = true),
+        )
+        assertEquals(ShareInput.Plan.Files(ShareInput.MAX_IMAGES), ShareInput.plan("*/*", null, List(ShareInput.MAX_IMAGES) { null }, anyFile = true))
+    }
+
+    /** 开关关：同第一步，非图片的流整体拒绝 */
+    @Test
+    fun anyFileOffKeepsStepOneRules() {
+        val unsupported = ShareInput.Plan.Reject(ShareInput.Reject.UNSUPPORTED)
+        assertEquals(unsupported, ShareInput.plan("application/pdf", null, listOf("application/pdf")))
+        assertEquals(unsupported, ShareInput.plan("image/*", null, listOf("image/png", "application/zip")))
+        assertEquals(ShareInput.Plan.Reject(ShareInput.Reject.EMPTY), ShareInput.plan("text/plain", null, listOf("text/plain")))
+    }
+
+    /** 任意文件同样只收 content://、拒绝自家 provider */
+    @Test
+    fun anyFileStreamsScreenedLikeImages() {
+        val pkg = "com.windinput.ime"
+        val s = ShareInput.screen(
+            listOf(ShareInput.StreamRef("content", "com.android.providers.downloads"), ShareInput.StreamRef("file", null)),
+            pkg,
+        )
+        assertEquals(listOf(0), s.keep)
+        assertEquals(
+            ShareInput.Reject.UNSUPPORTED,
+            ShareInput.screen(listOf(ShareInput.StreamRef("content", "x@COM.WINDINPUT.IME.FILEPROVIDER:1")), pkg).reject,
+        )
+    }
+
+    @Test
+    fun fileNameFallsBack() {
+        assertEquals("报告.pdf", ShareInput.fileName("  报告.pdf ", "123"))
+        assertEquals("doc.pdf", ShareInput.fileName("", "files/doc.pdf"))
+        assertEquals("doc.pdf", ShareInput.fileName(null, "doc.pdf"))
+        assertEquals("file", ShareInput.fileName(" ", null))
+        assertEquals("file", ShareInput.fileName(null, "a/"))
+    }
+
+    /** 普通文件以描述符长度为准（SIZE 列可能不准）；管道只能信 SIZE 列 */
+    @Test
+    fun fileSizeResolution() {
+        assertEquals(10L, ShareInput.fileSize(column = 99, fstat = 10, regular = true))
+        assertEquals(99L, ShareInput.fileSize(column = 99, fstat = 0, regular = false))
+        assertEquals(10L, ShareInput.fileSize(column = null, fstat = 10, regular = true))
+        assertEquals(-1L, ShareInput.fileSize(column = null, fstat = 0, regular = false))
+        assertEquals(-1L, ShareInput.fileSize(column = -5, fstat = null, regular = false))
+    }
+
+    @Test
+    fun fileStepDecides() {
+        val max = ShareInput.maxFileBytes(10)
+        assertEquals(10L shl 20, max)
+        assertEquals(ShareInput.FileStep.DIRECT, ShareInput.fileStep(true, max, max))
+        assertEquals(ShareInput.FileStep.TOO_LARGE, ShareInput.fileStep(true, max + 1, max))
+        assertEquals(ShareInput.FileStep.COPY, ShareInput.fileStep(false, -1, max))
+        assertEquals(ShareInput.FileStep.TOO_LARGE, ShareInput.fileStep(false, max + 1, max))
+        // 设置上限封顶 2 GiB，下限 1 MB
+        assertEquals(ShareInput.MAX_FILE_BYTES, ShareInput.maxFileBytes(4096))
+        assertEquals(1L shl 20, ShareInput.maxFileBytes(0))
+    }
+
+    @Test
+    fun copyCappedStopsAtLimitAndOnCancel() {
+        val data = ByteArray(1000) { it.toByte() }
+        val out = java.io.ByteArrayOutputStream()
+        assertEquals(ShareInput.Copied.Ok(1000), ShareInput.copyCapped(data.inputStream(), out, 1000))
+        assertTrue(out.toByteArray().contentEquals(data))
+        assertEquals(ShareInput.Copied.TooLarge, ShareInput.copyCapped(data.inputStream(), java.io.ByteArrayOutputStream(), 999))
+        assertEquals(ShareInput.Copied.Ok(0), ShareInput.copyCapped(ByteArray(0).inputStream(), java.io.ByteArrayOutputStream(), 0))
+        var reads = 0
+        val slow = object : java.io.InputStream() {
+            override fun read(): Int = 0
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                reads++
+                return 1
+            }
+        }
+        assertEquals(ShareInput.Copied.Cancelled, ShareInput.copyCapped(slow, java.io.ByteArrayOutputStream(), 100) { reads >= 3 })
+        assertEquals(3, reads)
     }
 }

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 互传任意文件（开发中）的清单片段：只在 -PanyFile=true 的构建里合入（build.gradle.kts 把它设为 debug / release
+     源集的清单），默认构建里既没有这两项权限，也没有接收页、前台服务与通知按钮的声明。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 只用于设备间互传文件：传输进行期间起前台服务，在通知栏显示进度与取消，传完即停（TransferService，类型 dataSync） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <application>
+        <!-- 接收页：待确认的接受 / 拒绝、进度与取消。只由本应用的通知与设置页打开 -->
+        <activity
+            android:name="com.windinput.ime.settings.TransferActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density|fontScale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:label="@string/transfer_page_title"
+            android:theme="@style/Theme.WindInput.ShareDialog" />
+
+        <!-- 传输进行期间的前台服务：只为进程不被回收，传完即停 -->
+        <service
+            android:name="com.windinput.ime.core.TransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- 通知上的接受 / 拒绝 / 取消（不导出，只收本应用的 PendingIntent） -->
+        <receiver
+            android:name="com.windinput.ime.core.TransferActionReceiver"
+            android:exported="false" />
+    </application>
+</manifest>
