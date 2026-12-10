@@ -57,6 +57,9 @@ data class SchemeGroup(val name: String, val kind: Kind, val items: List<Setting
         /** 码表整句输入（实验） */
         SENTENCE,
 
+        /** 码表逆切分输入（实验）：一个开关 */
+        SPLIT,
+
         /** 混输的成员方案入口 */
         MEMBERS,
     }
@@ -70,6 +73,7 @@ private const val GROUP_BASIC = "基本"
 private const val GROUP_DICTS = "扩展词库"
 private const val GROUP_BEHAVIOR = "自定义行为"
 internal const val GROUP_SENTENCE = "整句输入（实验性）"
+internal const val GROUP_SPLIT = "切分输入（实验性）"
 private const val GROUP_MEMBERS = "成员方案"
 
 /**
@@ -102,6 +106,7 @@ internal fun schemeGroups(
     if (props.any { it.key == KEY_SENTENCE }) {
         out += SchemeGroup(GROUP_SENTENCE, SchemeGroup.Kind.SENTENCE, manifest.schemeGroups(engineType).toMap()[GROUP_SENTENCE].orEmpty())
     }
+    if (props.any { it.key == KEY_SPLIT }) out += SchemeGroup(GROUP_SPLIT, SchemeGroup.Kind.SPLIT)
     if (hasDicts) out += SchemeGroup(GROUP_DICTS, SchemeGroup.Kind.DICTS)
     if (props.any { it.key in BEHAVIOR_ROWS }) out += SchemeGroup(GROUP_BEHAVIOR, SchemeGroup.Kind.BEHAVIOR)
     if (hasMembers) out += SchemeGroup(GROUP_MEMBERS, SchemeGroup.Kind.MEMBERS)
@@ -289,6 +294,7 @@ internal fun groupPropKeys(g: SchemeGroup): Set<String> = when (g.kind) {
     SchemeGroup.Kind.FORM -> if (g.name == GROUP_BASIC) setOf(KEY_SHUANGPIN_LAYOUT) else emptySet()
     SchemeGroup.Kind.AUX -> setOf(KEY_AUX_FILES)
     SchemeGroup.Kind.SENTENCE -> setOf(KEY_SENTENCE)
+    SchemeGroup.Kind.SPLIT -> setOf(KEY_SPLIT)
     SchemeGroup.Kind.BEHAVIOR -> BEHAVIOR_ROWS.keys
     else -> emptySet()
 }
@@ -381,6 +387,8 @@ private fun groupSummary(g: SchemeGroup, d: SchemeData): String =
         SchemeGroup.Kind.BEHAVIOR -> "标点、命令短语"
         SchemeGroup.Kind.SENTENCE ->
             if (d.props.items.firstOrNull { it.key == KEY_SENTENCE }?.value == "true") "已开启" else "未开启"
+        SchemeGroup.Kind.SPLIT ->
+            if (d.props.items.firstOrNull { it.key == KEY_SPLIT }?.value == "true") "已开启" else "未开启"
         SchemeGroup.Kind.MEMBERS -> d.memberNames.joinToString(" · ") { it.second }
     }
 
@@ -455,6 +463,17 @@ private fun SchemeGroupScreen(
                 )
             }
             FormCard(g.items, d.form, enabled = sentence.value == "true")
+        }
+        SchemeGroup.Kind.SPLIT -> d.props.items.firstOrNull { it.key == KEY_SPLIT }?.let { split ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                WithTitleInfo(
+                    "启用切分输入",
+                    "满码打出后没有任何候选时，把编码切成两段，各取一个简码拼成候选（hfkn → 很可能）。" +
+                        "混输方案下不生效。与整句输入同开时，顶码上屏会失效。",
+                ) {
+                    ToggleLine("启用切分输入", null, split.value == "true") { on -> writeProp(writeFor(split, on.toString())) }
+                }
+            }
         }
         SchemeGroup.Kind.MEMBERS -> Card(modifier = Modifier.fillMaxWidth()) {
             d.memberNames.forEachIndexed { i, (id, name) ->

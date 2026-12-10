@@ -48,6 +48,17 @@ class SchemeSettingsModelTest {
     }
 
     @Test
+    fun splitGroupAppearsOnlyWhenCoreOffersTheSwitch() {
+        assertEquals(
+            false,
+            "切分输入（实验性）" in names("codetable", behavior + prop(KEY_SENTENCE, SchemaSettingGroup.EXPERIMENTAL)),
+        )
+        val withSplit = behavior + prop(KEY_SENTENCE, SchemaSettingGroup.EXPERIMENTAL) + prop(KEY_SPLIT, SchemaSettingGroup.EXPERIMENTAL)
+        assertEquals(true, "切分输入（实验性）" in names("codetable", withSplit))
+        assertEquals(setOf(KEY_SPLIT), groupPropKeys(SchemeGroup(GROUP_SPLIT, SchemeGroup.Kind.SPLIT)))
+    }
+
+    @Test
     fun sentenceGroupCarriesTuningItems() {
         val sentence = prop(KEY_SENTENCE, SchemaSettingGroup.EXPERIMENTAL)
         val g = schemeGroups("codetable", manifest, behavior + sentence, false, false, false).first { it.kind == SchemeGroup.Kind.SENTENCE }

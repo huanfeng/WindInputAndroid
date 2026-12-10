@@ -72,6 +72,7 @@ internal val AUX_SOURCE_LABELS = mapOf(
     "schema:wubi86" to "五笔 86（码表方案）",
 )
 internal const val KEY_SENTENCE = "engine.codetable.sentence_input"
+internal const val KEY_SPLIT = "engine.codetable.split_input"
 
 /**
  * 自定义行为一节列的项：标题与说明。
