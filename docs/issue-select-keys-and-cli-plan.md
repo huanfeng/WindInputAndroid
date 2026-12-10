@@ -49,34 +49,39 @@
 
 ## B. `wind.cli` 在安卓上可用（#2）
 
-### 现状与目标
+### 现状与结论
 
-PC 另起进程跑 CLI，安卓没有这条路。目标：命令在**进程内**执行，不再起进程。分三步，前两步不碰电脑版行为。
+PC 另起进程跑 CLI，安卓没有这条路。**阶段 1、2 已实现**（2026-12-09），阶段 3 待评审。
 
-**阶段 1：补设置项（不依赖 cli）**
-- 手机端「码表方案」设置里加「切分输入」开关，对应 `engine.codetable.split_input`，走方案设置清单。这是 issue 作者真正要的开关，也是当初没同步的项。
-- 同时核对「写进方案文件后，关直通关不掉」是否另有原因（现在推测是关闭同样依赖 `wind.cli`）。
+**阶段 1（已做）：补设置项**——码表方案设置里新增「切分输入（实验性）」开关，对应
+`engine.codetable.split_input`。核心 `schema_settings` 新增该项（只给纯码表），Kotlin 画成独立的一组。
 
-**阶段 2：进程内的 CLI 后端（安卓先用）**
-- 抽出一个 `CliBackend` 抽象：输入子命令参数，输出文本 + 退出码；两种实现：
-  - 电脑端现有实现 = `rpc_online`（不变）；
-  - 进程内实现 = 直接调主进程里 `wind-webdata` 的同一批 RPC 处理函数（`schema.getConfig` / `saveConfig` / `invalidate` 等，它们已经在 crate 里，不在 binary 里）。
-- 安卓的 `ProcessRunner::run_self` 用进程内实现，先支持：`schema set|get|switch|list`、`config set|get`。认不出的子命令返回明确的错误 toast，不静默。
-- 结果文本走现有的 `cli_toast_message`，保持与电脑端一致的提示。
+**阶段 2（已做，与原计划有出入）：进程内执行**
+- 协调器新增可注入的 `CliRunner`（`OnceLock`，电脑端留空，行为不变）；`CoordProc::run_self` 检测到注入就在本进程线程里跑，结果沿用 `cli_toast_message`。
+- **没走原计划的「复用 wind-webdata 的 RPC 处理函数」**：`wind-webdata` 的依赖方向是它 → coordinator，且刻意不进手机的依赖闭包（会把 wind-transfer / fontdb 拉回来）。改为手机端自己实现子集（`wind-mobile/src/cli_inproc.rs`），落到 `MobileCore` 现成的方案设置接口。
+- 已支持：`schema list|get|set|reset`。其余子命令（`config`、`ime`、`dict`、`backup`……）报「手机端暂不支持」并列出用法，不静默。
+- 与电脑端的刻意差别：`schema set` 只认设置页列出的项并带值域校验，不能写任意键。
+- 命令短语里的 `config.get/set/toggle`、`ime.*` 是命令栏自带函数，本来就在进程内，不经 `wind.cli`。
 
-**阶段 3（电脑端优化，需单独评审）**
-- 把电脑端 `run_self` 也换成进程内实现：省去起进程、管道、读回 stdout 的线程。
-- 风险：`apps/service` 的 CLI 是 binary crate，要把命令表挪进库 crate，还要保留 CLI 独立运行的路径（用户在终端敲命令仍走 `rpc_online`）；子进程隔离也会消失（命令卡住会占住动作线程，要有超时）。
-- 阶段 2 做完、抽象稳定后再决定做不做，别和阶段 1、2 混在一次改动里。
+### 注意：配置里有个误导的示例
+
+`config.toml` 工具栏注释里写了 `wind.cli("schema switch wubi86")`，但 CLI 里**没有 `schema switch`**（`schema` 只有 list / get / set / reset / rebuild / dict）。切方案该用命令栏的 `ime.*` 或设置，这行示例应改。
+
+### 阶段 3（电脑端优化，需单独评审）
+
+把电脑端 `run_self` 也换成进程内实现：省去起进程、管道、读回 stdout 的线程。
+- CLI 各子命令在 `apps/service`（binary crate），都靠 `rpc_online` 回连主进程，输出直接 `println!`；要共用得先把命令表挪进库 crate，输出改走 writer，并保留终端里独立运行的路径。
+- 子进程隔离会消失：命令卡住会占住动作线程，需要超时。
+- 阶段 2 的手机实现与电脑端是两套，抽象稳定后再决定是否合并，别和别的改动混在一起。
 
 ### 测试
 
-- 进程内后端：对 `schema set` 的键校验、类型转换、写入后引擎缓存失效各一条（对照 `schema_cli.rs::cmd_set`）。
-- 本仓：用一条 `wind.cli("schema set … split_input true")` 的命令跑端到端，断言方案配置改变、候选行为变化。
+- 主仓 `cli_inproc_tests.rs`：`schema set` 写切分开关并读回、恢复；拒绝设置页没有的键和非法值；未知子命令报错并带用法；`schema list` 标出当前方案。
+- 电脑端未改行为：协调器 `run_self` 只在注入了执行器时才走新分支。
 
 ## 实施顺序
 
-1. A（逗号句号选候选）：用户最直接的诉求，改动面清晰。
-2. B 阶段 1（切分输入设置项）：小。
-3. B 阶段 2（进程内 CLI 后端，安卓用）。
+1. A（逗号句号选候选）：已实现。
+2. B 阶段 1（切分输入设置项）：已实现。
+3. B 阶段 2（进程内 CLI，安卓用）：已实现。
 4. B 阶段 3 单独评审后再定。
