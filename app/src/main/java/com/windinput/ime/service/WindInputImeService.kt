@@ -16,6 +16,8 @@ import android.widget.LinearLayout
 import com.windinput.ime.WindInputApp
 import com.windinput.ime.core.AssetsInstaller
 import com.windinput.ime.core.ClipboardStore
+import com.windinput.ime.core.ClipImageWriter
+import com.windinput.ime.core.ClipImages
 import com.windinput.ime.core.DeferredSession
 import com.windinput.ime.core.SyncHub
 import com.windinput.ime.core.EditOp
@@ -69,6 +71,7 @@ import com.windinput.ime.panels.KeyboardChoices
 import com.windinput.ime.panels.KeyboardSelectWindow
 import com.windinput.ime.panels.QuickPanelWindow
 import com.windinput.ime.panels.TextEditingWindow
+import com.windinput.ime.settings.ClipSyncModel
 import com.windinput.ime.settings.SettingsActivity
 import com.windinput.ime.settings.SUB_NUMPAD_SYMBOLS
 import com.windinput.ime.settings.GROUP_T9
@@ -132,6 +135,18 @@ class WindInputImeService :
     private lateinit var skinStore: com.windinput.ime.skin.SkinStore
     private lateinit var userConfig: UserConfig
     private lateinit var clipboardStore: ClipboardStore
+    /** 取回的同步图片的投递；键盘收起时清掉它留在 cacheDir 的明文 */
+    private var imageWriter: ClipImageWriter? = null
+
+    /** 换输入框计数（onStartInput，非 restarting 时加一）：取回的同步图片只插进点选时的那个输入框 */
+    private var editorSession = 0L
+
+    /** 当前输入框标识；键盘收起（没有输入视图）为 null */
+    private fun currentEditorToken(): ClipImages.EditorToken? {
+        if (!isInputViewShown) return null
+        val info = currentInputEditorInfo ?: return null
+        return ClipImages.EditorToken(editorSession, info.packageName, info.fieldId)
+    }
     private lateinit var recentEmojiStore: RecentStore
     private lateinit var recentSymbolStore: RecentStore
     private lateinit var dataDirs: com.windinput.ime.core.DataDirs
@@ -228,11 +243,63 @@ class WindInputImeService :
         clipboardStore.onNewClip = { text ->
             if (!directInput && clipSuggestionEnabled) barView?.showClipSuggestion(text)
         }
+        // 局域网剪贴板同步：本机复制交给核心（引擎只在键盘显示期间运行，见 SyncHub）；收到的进剪贴板历史
+        clipboardStore.onCopied = { text, sensitive -> SyncHub.onLocalCopy(text, sensitive) }
+        clipboardStore.imagesOn = { SyncHub.imagesEnabled() }
+        clipboardStore.imageMaxMb = { SyncHub.clipSettings().imageMaxMb }
+        clipboardStore.onImageCopied = { png -> SyncHub.onLocalImage(png) }
+        clipboardStore.onImageNotice = { showToast(it) }
+        val images = ClipImageWriter(
+            this,
+            editor = { currentInputConnection to currentInputEditorInfo },
+            token = { currentEditorToken() },
+        )
+        imageWriter = images
+        SyncHub.attachClip(object : SyncHub.ClipHost {
+            override fun onClipReceived(id: String, from: String, text: String, notify: Boolean) {
+                if (!clipboardStore.addFromSync(text, from, id)) return
+                // 提示不带正文；粘贴建议与本机复制一样，只在键盘上显示
+                if (notify) {
+                    val c = SyncHub.clipSettings()
+                    ClipSyncModel.receivedToast(from, c.notify, c.autoWrite)?.let(::showToast)
+                }
+                if (!directInput && clipSuggestionEnabled) barView?.showClipSuggestion(text)
+            }
+
+            override fun writeClipboard(text: String): Boolean = try {
+                // 先登记：监听报回的那一次只留内存，不进历史文件（隐私说明的承诺）
+                clipboardStore.expectSyncWrite(text)
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("WindInput", text))
+                true
+            } catch (e: Exception) {
+                android.util.Log.w("WindInputIme", "write synced clip failed", e)
+                false
+            }
+
+            override fun onImageOffered(id: String, from: String, size: Int, thumb: ByteArray, notify: Boolean) {
+                if (!clipboardStore.addImageFromSync(id, from, size, thumb)) return
+                if (notify) ClipImages.receivedToast(from, SyncHub.clipSettings().notify)?.let(::showToast)
+            }
+
+            override fun writeImage(png: ByteArray): Boolean {
+                val note = images.write(png) ?: return false
+                android.os.Handler(android.os.Looper.getMainLooper()).post { showToast(note) }
+                return true
+            }
+
+            override fun onNotice(text: String) = showToast(text)
+
+            override fun onClipDisabled() = clipboardStore.clearSync()
+        })
         recentEmojiStore = RecentStore(this, "recent_emoji")
         recentSymbolStore = RecentStore(this, "recent_symbol")
     }
 
     override fun onDestroy() {
+        SyncHub.attachClip(null)
+        SyncHub.serviceDestroyed()
+        imageWriter?.clear()
         clipboardStore.stop()
         super.onDestroy()
     }
@@ -570,6 +637,7 @@ class WindInputImeService :
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        if (!restarting) editorSession++
         hasInlineComposition = false // 换了输入框，宿主那边没有我们挂的组合区
         deleteUndo.invalidate() // 删除记录只对原来那个输入框有效
         // 先定学习开关再给焦点：焦点一到，引擎就可能开始记东西
@@ -618,6 +686,8 @@ class WindInputImeService :
         session.candidateComments = userConfig.getBoolean("ui.android.candidate_comment", true)
         // 数据同步：到期（距上次满同步间隔）才起一轮，全程在后台线程，不碰主线程
         SyncHub.syncIfDue(this)
+        // 局域网剪贴板：键盘显示期间才监听与发现（Android 10+ 也只在此期间读得到剪贴板）；熄屏、不在 Wi-Fi 时不跑
+        SyncHub.keyboardShown(this)
         applyOneHand() // 设置页改了单手模式：弹键盘时按新配置摆
         KeyHaptics.init(this)
         KeyHaptics.enabled = userConfig.getBoolean("ui.android.haptic", true)
@@ -726,6 +796,9 @@ class WindInputImeService :
         abandonComposition()
         // 「词库准备中」不在这里撤：它画在条区里随窗口一起收；撤了再弹键盘时词库还没好，提示却没了
         selecting = false
+        // 15 秒后才真停：切应用时键盘收起又弹出，不必每次重建
+        SyncHub.keyboardHidden()
+        imageWriter?.clear()
         super.onFinishInputView(finishingInput)
     }
 
@@ -2255,6 +2328,12 @@ class WindInputImeService :
     }
 
     // ── 剪贴板面板 ───────────────────────────────────────────────
+
+    override fun onPickImage(id: String) {
+        imageWriter?.arm()
+        showToast("正在取图片…")
+        SyncHub.fetchImage(id) { err -> if (err != null) showToast("图片获取失败：$err") }
+    }
 
     override fun onPasteText(text: String) {
         currentInputConnection?.commitText(text, 1)

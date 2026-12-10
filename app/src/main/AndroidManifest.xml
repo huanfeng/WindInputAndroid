@@ -8,6 +8,14 @@
          用户可在系统设置里收回，收回后输入功能不受影响 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- 只用于「同步剪贴板」（默认关）：键盘显示期间、设置页配对框开着时持有 Wi-Fi 组播锁，
+         否则多数机型的 Wi-Fi 会滤掉局域网设备发现（mDNS）的组播包（SyncHub.holdMulticast） -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
+    <!-- 只用于「同步剪贴板」（默认关）：查当前是否连着 Wi-Fi / 以太网或开着热点，只有移动数据时不起局域网发现，
+         省电也省流量（SyncHub.keyboardShown）。普通权限，安装即授予 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- 官方同步登录：查有没有支持 Custom Tab 的浏览器，没有就退回普通的打开网页 -->
     <queries>
         <intent>

@@ -213,6 +213,8 @@ private fun MainPage(ui: SyncUiState) {
             }
             if (residue) ClearRow(ui)
         }
+        // 剪贴板同步不需要存储
+        ClipSyncCard(ui)
         MessageLine(ui)
         ConfirmPrompt(ui)
         return
@@ -220,6 +222,9 @@ private fun MainPage(ui: SyncUiState) {
 
     // ── 服务器：存储信息、已用空间、同步密钥与配置文本操作 ──
     ServerCard(ui)
+
+    // ── 同步剪贴板 ──
+    ClipSyncCard(ui)
 
     // ── 状态 ──
     SectionTitle("状态")
@@ -992,12 +997,12 @@ private fun Intro(text: String) {
 }
 
 @Composable
-private fun Muted(text: String) {
+internal fun Muted(text: String) {
     Text(text = text, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
 }
 
 @Composable
-private fun ErrorLine(text: String) {
+internal fun ErrorLine(text: String) {
     if (text.isNotEmpty()) Text(text = text, color = MiuixTheme.colorScheme.error)
 }
 
@@ -1040,7 +1045,7 @@ private fun ValueRow(title: String, value: String, enabled: Boolean = true, onCl
 
 /** 本身不可点的一行，行尾放直接执行的小按钮 */
 @Composable
-private fun InfoRow(title: String, summary: String?, actions: @Composable () -> Unit) {
+internal fun InfoRow(title: String, summary: String?, actions: @Composable () -> Unit) {
     BasicComponent(
         title = title,
         summary = summary?.ifEmpty { null },
@@ -1050,7 +1055,7 @@ private fun InfoRow(title: String, summary: String?, actions: @Composable () -> 
 
 /** 行尾、标题旁的小按钮：直接执行，不进子页 */
 @Composable
-private fun MiniButton(text: String, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
+internal fun MiniButton(text: String, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
     TextButton(
         text = text,
         onClick = onClick,
@@ -1121,7 +1126,7 @@ private fun KeyInput(value: String, onChange: (String) -> Unit) {
 
 /** 单选的一行：选中项右侧打勾 */
 @Composable
-private fun Choice(title: String, summary: String?, selected: Boolean, onClick: () -> Unit) {
+internal fun Choice(title: String, summary: String?, selected: Boolean, onClick: () -> Unit) {
     RadioButtonPreference(
         title = title,
         summary = summary,
@@ -1378,6 +1383,9 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     /** 本界面状态在回跳门禁里的编号 */
     private val gateOwner = OAuthCallback.nextOwner()
 
+    /** 「同步剪贴板」卡（[ClipSyncCard]） */
+    val clip = ClipUi(this, context, scope)
+
     init {
         // 上一个界面状态（转屏、回收前）留下的应用内登录已没人接：取消并提示
         if (OAuthCallback.gate.register(gateOwner)) {
@@ -1389,6 +1397,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     /** 离开同步页或设置页销毁：取消进行中的登录并注销，之后的回跳不再转交给本界面状态 */
     fun dispose() {
         disposed = true
+        clip.dispose()
         if (loginWaiting) sendLoginCancel()
         settleLogin(LoginPhase.IDLE)
         OAuthCallback.gate.unregister(gateOwner)
@@ -1526,6 +1535,59 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
             if (refresh) refreshAll()
         }
     }
+
+    /**
+     * 剪贴板卡用的执行入口：占 [busy]、遇错即停；`done(replies, error)` 在主线程，error 为 null 即成功。
+     * 失败原因原样给出（卡里自己翻成可操作的话）。
+     */
+    internal fun runSteps(steps: List<Step>, done: (List<String>?, String?) -> Unit) {
+        run(steps) { r ->
+            when (r) {
+                is StepsResult.Ok -> done(r.replies, null)
+                is StepsResult.Failed -> done(null, r.error)
+            }
+        }
+    }
+
+    /** 不占 [busy] 的单条命令（读附近设备、关配对窗口）：在后台线程执行，回执交回主线程 */
+    internal fun quietCommand(op: String, args: String = "{}", done: (String?, String?) -> Unit = { _, _ -> }) {
+        scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                handle()?.let { execute(it, listOf(Step.Command(op, args))) } ?: StepsResult.Failed(0, "输入法核心未就绪")
+            }
+            when (r) {
+                is StepsResult.Ok -> done(r.replies.firstOrNull(), null)
+                is StepsResult.Failed -> done(null, r.error)
+            }
+        }
+    }
+
+    /**
+     * 不随界面作用域取消的单条命令：离开同步页后回执照样回到主线程。配对窗口靠它收尾——
+     * 「添加设备」等回执期间离开页面，界面作用域已取消，窗口若没人关会开满 5 分钟。
+     */
+    internal fun detachedCommand(op: String, done: (String?, String?) -> Unit = { _, _ -> }) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread({
+            val r = try {
+                handle()?.let { execute(it, listOf(Step.Command(op))) } ?: StepsResult.Failed(0, "输入法核心未就绪")
+            } catch (e: Throwable) {
+                StepsResult.Failed(0, e.message ?: "命令失败")
+            }
+            main.post {
+                when (r) {
+                    is StepsResult.Ok -> done(r.replies.firstOrNull(), null)
+                    is StepsResult.Failed -> done(null, r.error)
+                }
+            }
+        }, "wind-sync-detached").start()
+    }
+
+    internal fun clipSaved(c: SyncModel.Clip) {
+        saved = saved.copy(clip = c)
+    }
+
+    internal fun say(text: String, error: Boolean = false) = showMessage(text, error)
 
     /** 简单命令：成功 / 失败各给一句提示 */
     private fun runSimple(label: String, steps: List<Step>, ok: String, onOk: (List<String>) -> Unit = {}) {

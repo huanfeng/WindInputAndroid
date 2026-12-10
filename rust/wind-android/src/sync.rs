@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use wind_mobile::sync::{DeviceHint, MobileSync};
+use wind_mobile::sync::{ClipSink, DeviceHint, MobileSync};
 
 use crate::WindCore;
 
@@ -29,6 +29,69 @@ impl std::error::Error for SyncError {}
 
 fn failed(reason: String) -> SyncError {
     SyncError::Failed { reason }
+}
+
+/// 局域网剪贴板的宿主回调（同步线程调用，**非主线程**，Kotlin 侧自行 post）。
+#[uniffi::export(with_foreign)]
+pub trait ClipListener: Send + Sync {
+    /// 收到一条同步来的剪贴板（已按 `id` 去重）。`notify` 为该不该提示（3 秒内连到的只第一条为真）；
+    /// 提示不得带正文。
+    fn on_clip_received(&self, id: String, from_name: String, text: String, notify: bool);
+    /// 「自动写入系统剪贴板」开着时调用；返回是否写成。指纹已先登记，随后的复制回调不会把它发回去。
+    fn write_clipboard(&self, text: String) -> bool;
+    /// 收到一张图片的预告：只有缩略图（PNG，≤ 16 KiB，只放内存）。用户点选后再 `fetch_image`。
+    fn on_image_offered(
+        &self,
+        id: String,
+        from_name: String,
+        size: u32,
+        thumb_png: Vec<u8>,
+        notify: bool,
+    );
+    /// 点选的图片取回来了（PNG）：插入当前输入框，不支持时写系统剪贴板；返回是否成功。同步线程上调用。
+    fn write_image(&self, png: Vec<u8>) -> bool;
+    /// 一句给用户的提示（图片只在局域网同步、超过上限、取图失败等），不含内容。
+    fn on_notice(&self, text: String);
+}
+
+/// 把 [`ClipListener`]（UniFFI 外部实现）接到门面的 [`ClipSink`] 上，理由同 `ListenerSink`。
+struct ListenerClipSink(Arc<dyn ClipListener>);
+
+impl ClipSink for ListenerClipSink {
+    fn received(&self, id: &str, from_name: &str, text: &str, notify: bool) {
+        self.0
+            .on_clip_received(id.into(), from_name.into(), text.into(), notify);
+    }
+
+    fn write_clipboard(&self, text: &str) -> Result<(), String> {
+        if self.0.write_clipboard(text.into()) {
+            Ok(())
+        } else {
+            Err("系统剪贴板写入失败".into())
+        }
+    }
+
+    fn received_image(&self, id: &str, from_name: &str, size: u32, thumb_png: &[u8], notify: bool) {
+        self.0.on_image_offered(
+            id.into(),
+            from_name.into(),
+            size,
+            thumb_png.to_vec(),
+            notify,
+        );
+    }
+
+    fn write_image(&self, png: &[u8]) -> Result<(), String> {
+        if self.0.write_image(png.to_vec()) {
+            Ok(())
+        } else {
+            Err("图片没能插入或写进剪贴板".into())
+        }
+    }
+
+    fn notice(&self, text: &str) {
+        self.0.on_notice(text.into());
+    }
 }
 
 /// 数据同步句柄，与 [`WindCore`] 同生命周期。
@@ -89,6 +152,43 @@ impl MobileSyncHandle {
     /// 到期则后台起一轮同步并立即返回 true（键盘弹出时调用，耗时可忽略）
     pub fn sync_if_due(&self, min_interval_secs: u64) -> bool {
         self.inner.sync_if_due(min_interval_secs)
+    }
+
+    /// 接上剪贴板收件与写入（进程内一次）
+    pub fn set_clip_listener(&self, listener: Arc<dyn ClipListener>) {
+        self.inner
+            .set_clip_sink(Arc::new(ListenerClipSink(listener)));
+    }
+
+    /// 键盘显示：开着「同步剪贴板」时起局域网监听与发现（立即返回，不阻塞主线程）
+    pub fn clip_start(&self) {
+        self.inner.clip_start();
+    }
+
+    /// 键盘收起：停掉局域网监听与公告（立即返回）
+    pub fn clip_stop(&self) {
+        self.inner.clip_stop();
+    }
+
+    /// 本机复制了这段文本；`excluded` = 来源标了敏感（密码管理器），不发送。立即返回
+    pub fn on_local_copy(&self, text: String, excluded: bool) {
+        self.inner.on_local_copy(&text, excluded);
+    }
+
+    /// 本机复制了图片（PNG，≤ 10 MB）。开了「同步图片」且引擎在运行时向局域网同圈设备发预告。立即返回
+    pub fn on_local_image_copy(&self, png: Vec<u8>) {
+        self.inner.on_local_image_copy(png);
+    }
+
+    /// 用户点选了同步来的图片：向来源设备取原图，成功后经 `ClipListener.write_image` 交回。
+    /// 阻塞至取完（最多 60 秒），**必须在后台线程调用**
+    pub fn fetch_image(&self, id: String) -> Result<(), SyncError> {
+        self.inner.fetch_image(&id).map_err(failed)
+    }
+
+    /// 宿主把这段文本写进系统剪贴板**之前**调用：随后的复制回调不发出
+    pub fn written_by_us(&self, text: String) {
+        self.inner.written_by_us(&text);
     }
 
     /// 停止同步线程，幂等

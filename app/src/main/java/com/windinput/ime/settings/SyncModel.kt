@@ -74,6 +74,32 @@ internal object SyncModel {
     /** 清除同步配置进行中，核心拒绝其他命令的回绝（wind_sync_ipc::CLEAR_BUSY，整串比对） */
     const val CLEAR_BUSY = "正在清除同步配置，请稍后"
 
+    /** 本机所处的互通圈状态（核心 `key_state`，设计 `WindInput/docs/design/sync-clipboard.md` §3.1） */
+    enum class KeyState {
+        /** 还没有同步密钥 */
+        NONE,
+        /** A：本机生成、从没给过别的设备 */
+        FREE,
+        /** B：密钥已与别的设备共用，文件同步没开 */
+        CIRCLE,
+        /** C：文件同步开着，密钥属于同步库，不能被配对换掉 */
+        LOCKED;
+
+        companion object {
+            /**
+             * `raw` 为空而 `hasKey` 为真：原生库是加入 key_state 之前的旧版（部署前须先跑 `scripts/build-rust.sh`），
+             * 按「在圈里」处理——加入前宁可多确认一次，也不悄悄换掉可能已共用的密钥。
+             */
+            fun of(raw: String, hasKey: Boolean): KeyState = when (raw) {
+                "free" -> FREE
+                "circle" -> CIRCLE
+                "locked" -> LOCKED
+                "" -> if (hasKey) CIRCLE else NONE
+                else -> NONE
+            }
+        }
+    }
+
     data class Status(
         val installed: Boolean = true,
         val enabled: Boolean = false,
@@ -87,6 +113,12 @@ internal object SyncModel {
         val hasSecret: Boolean = false,
         /** 本机已加入同步库（持有同步密钥） */
         val joined: Boolean = false,
+        /** 本机持有同步密钥（含只开剪贴板时本地生成、配对得来的）；joined 还要求在存储上核对过 */
+        val hasKey: Boolean = false,
+        /** 互通圈状态：决定「加入设备」可不可用、要不要先确认 */
+        val keyState: KeyState = KeyState.NONE,
+        /** 互通圈号（6 位 hex，由密钥单向派生）；没有密钥为空 */
+        val circle: String = "",
         val device: String = "",
         /** 本机在名册里的显示名（设置里的名称，没填时为核心取的默认名）；从没跑过同步时为空 */
         val deviceName: String = "",
@@ -130,6 +162,9 @@ internal object SyncModel {
             conflicts = o.optInt("conflicts"),
             hasSecret = o.optBoolean("has_secret"),
             joined = o.optBoolean("joined"),
+            hasKey = o.optBoolean("has_key"),
+            keyState = KeyState.of(o.optString("key_state"), o.optBoolean("has_key")),
+            circle = o.optString("circle"),
             device = o.optString("device"),
             deviceName = o.optString("device_name"),
             group = o.optString("group"),
@@ -521,6 +556,55 @@ internal object SyncModel {
         else -> "云端已占用 ${usageSize(u.total)}。"
     }
 
+    /** 收到剪贴板时的提示：完整（说明怎么取）/ 简短（只说来源）/ 不提示；线上为 `full` / `brief` / `off` */
+    enum class ClipNotify(val wire: String, val label: String) {
+        FULL("full", "完整"),
+        BRIEF("brief", "简短"),
+        OFF("off", "关闭"),
+        ;
+
+        companion object {
+            /** 不认识的值按完整（同核心） */
+            fun of(s: String?): ClipNotify = entries.firstOrNull { it.wire == s } ?: FULL
+        }
+    }
+
+    /**
+     * 单张图片上限（MB）：出厂值同核心 `wind_sync_ipc`；手机上封顶 50（桌面可到 200）——整张图在 Rust、
+     * UniFFI 回调与 Java 堆里各有一份，再大容易 OOM。核心在手机上同样按 50 夹（`CLIP_IMAGE_MOBILE_MAX_MB`）。
+     */
+    const val CLIP_IMAGE_DEFAULT_MB = 50
+    const val CLIP_IMAGE_MAX_MB = 50
+
+    /** 越界的单张上限夹到 1..50 */
+    fun clampImageMb(v: Int): Int = v.coerceIn(1, CLIP_IMAGE_MAX_MB)
+
+    /** 局域网剪贴板同步（设置里的 `clip`）；全关是缺省，不写出；提示方式与单张上限是缺省值时也不写出 */
+    data class Clip(
+        val enabled: Boolean = false,
+        val autoWrite: Boolean = false,
+        val images: Boolean = false,
+        val notify: ClipNotify = ClipNotify.FULL,
+        val imageMaxMb: Int = CLIP_IMAGE_DEFAULT_MB,
+    ) {
+        fun toJson(): JSONObject = JSONObject().put("enabled", enabled).put("auto_write", autoWrite).put("images", images).also {
+            if (notify != ClipNotify.FULL) it.put("notify", notify.wire)
+            if (imageMaxMb != CLIP_IMAGE_DEFAULT_MB) it.put("image_max_mb", imageMaxMb)
+        }
+
+        companion object {
+            fun parse(o: JSONObject): Clip = Clip(
+                enabled = o.optBoolean("enabled"),
+                autoWrite = o.optBoolean("auto_write"),
+                images = o.optBoolean("images"),
+                notify = ClipNotify.of(o.optString("notify").ifEmpty { null }),
+                imageMaxMb = o.optDouble("image_max_mb").let { d ->
+                    if (d.isNaN()) CLIP_IMAGE_DEFAULT_MB else clampImageMb(d.coerceIn(-1e9, 1e9).toInt())
+                },
+            )
+        }
+    }
+
     /** 内容开关改动：只改 content，其余设置原样（setSettings 是整份覆盖） */
     fun contentSwitchSteps(saved: Form, content: Content): List<Step> =
         listOf(Step.SetSettings(saved.copy(content = content).toSettingsJson()))
@@ -624,6 +708,8 @@ internal object SyncModel {
         val deviceName: String = "",
         /** 各类内容是否参与同步 */
         val content: Content = Content(),
+        /** 剪贴板同步（不依赖存储） */
+        val clip: Clip = Clip(),
         /** 官方同步的账号号与显示用的打码邮箱 */
         val officialAccountId: String = "",
         val officialAccount: String = "",
@@ -656,6 +742,11 @@ internal object SyncModel {
                 )
             } else {
                 s.remove("content")
+            }
+            if (clip != Clip()) {
+                s.put("clip", clip.toJson())
+            } else {
+                s.remove("clip")
             }
             // 旧版安卓页写过的范围开关，核心已不认
             s.remove("scope")
@@ -704,6 +795,7 @@ internal object SyncModel {
                     it.optBoolean("schemas", true), it.optBoolean("themes", true), it.optBoolean("extensions", true),
                 )
             } ?: Content(),
+            clip = s.optJSONObject("clip")?.let(Clip::parse) ?: Clip(),
             raw = s.toString(),
         )
         val b = s.optJSONObject("backend")
