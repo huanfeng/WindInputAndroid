@@ -37,8 +37,10 @@ import androidx.compose.ui.unit.dp
 import com.windinput.ime.BuildConfig
 import com.windinput.ime.R
 import com.windinput.ime.core.ClipGate
+import com.windinput.ime.core.ReceiveOpen
 import com.windinput.ime.core.SyncHub
 import com.windinput.ime.core.TransferBoard
+import com.windinput.ime.core.TransferMenu
 import com.windinput.ime.core.TransferPolicy
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
@@ -103,6 +105,7 @@ private fun TransferScreen(version: Int, onClose: () -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var busy by remember { mutableStateOf(setOf<String>()) }
     var hint by remember { mutableStateOf("") }
+    var confirmClear by remember { mutableStateOf(false) }
     // 倒计时每秒走一次；每 5 秒看一次引擎为什么没起
     LaunchedEffect(Unit) {
         var tick = 0
@@ -151,9 +154,34 @@ private fun TransferScreen(version: Int, onClose: () -> Unit) {
                         }
                     }
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        TransferMenu.OPEN_FOLDER,
+                        onClick = { ReceiveOpen.openFolder(ctx) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        TransferMenu.CLEAR,
+                        enabled = TransferMenu.canClear(items),
+                        onClick = { confirmClear = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 TextButton(stringResource(R.string.share_close), onClick = onClose, modifier = Modifier.fillMaxWidth())
             }
         }
+    }
+    if (confirmClear) {
+        ConfirmDialog(
+            title = TransferMenu.CLEAR_TITLE,
+            text = TransferMenu.CLEAR_TEXT,
+            confirmText = TransferMenu.CLEAR,
+            onConfirm = {
+                confirmClear = false
+                SyncHub.clearEndedTransfers()
+            },
+            onDismiss = { confirmClear = false },
+        )
     }
 }
 
@@ -209,11 +237,29 @@ private fun TransferRow(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            else -> Text(
-                stateText(ctx, item),
-                color = if (item.state == TransferBoard.State.DONE) MiuixTheme.colorScheme.onSurfaceVariantSummary
-                else MiuixTheme.colorScheme.error,
-            )
+            else -> {
+                Text(
+                    stateText(ctx, item),
+                    color = if (item.state == TransferBoard.State.DONE) MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    else MiuixTheme.colorScheme.error,
+                )
+                if (TransferMenu.canOpenFolder(item)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            TransferMenu.OPEN_ITEM_FOLDER,
+                            onClick = { ReceiveOpen.openFolder(ctx) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (TransferMenu.canOpenFile(item)) {
+                            TextButton(
+                                TransferMenu.OPEN_FILE,
+                                onClick = { ReceiveOpen.openFile(ctx, android.net.Uri.parse(item.openUri), item.openMime.ifBlank { "*/*" }) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

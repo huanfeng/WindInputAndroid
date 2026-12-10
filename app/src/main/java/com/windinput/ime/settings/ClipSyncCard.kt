@@ -1,6 +1,21 @@
 package com.windinput.ime.settings
 
+import android.Manifest
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import com.windinput.ime.core.NotifyGate
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,14 +50,13 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 配对框开着时读附近设备与窗口状态的间隔 */
 private const val PAIR_POLL_MS = 1000L
 
 /**
- * 「同步剪贴板」卡的界面状态：开关（首次打开先看说明）、自动写入、添加设备（发码）、加入设备（输码）、
+ * 「设备互联」组（设备互联 / 同步剪贴板 / 文件互传三张卡）的界面状态：总开关（首次打开先看说明）、两个子开关、自动写入、添加设备（发码）、加入设备（输码）、
  * 换密钥确认。语义同电脑版（wind-setting `pages/sync/clip.rs`），纯逻辑在 [ClipSyncModel]。
  *
  * 配对框开着时持有 Wi-Fi 组播锁（[SyncHub.holdMulticast]），关框即放；配对码只在框里，关框即清，不进日志与提示。
@@ -62,8 +76,9 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
     var joinErr by mutableStateOf("")
     var replaceOpen by mutableStateOf(false)
     var advancedOpen by mutableStateOf(false)
-    /** 高级选项框里的单张上限（MB）草稿，保存时才写 */
+    /** 更多选项框里的单张上限（MB）与接收提示草稿，保存时才写 */
     var imageMbDraft by mutableStateOf("")
+    var notifyDraft by mutableStateOf(SyncModel.ClipNotify.FULL)
     private var bad = ClipSyncModel.Bad()
     /** 每次新码回来 +1：旧轮询带回的上一个窗口的收尾状态不算数 */
     private var epoch = 0
@@ -82,7 +97,7 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
                 if (ui.busy) return
                 val c = saved.clip.copy(enabled = false)
                 ui.runSteps(ClipSyncModel.optionSteps(saved, c)) { _, e ->
-                    if (e == null) ui.clipSaved(c) else ui.say(SyncModel.failureText("关闭剪贴板同步", e).first, true)
+                    if (e == null) ui.clipSaved(c) else ui.say(SyncModel.failureText("关闭设备互联", e).first, true)
                 }
             }
             SwitchAct.NOTHING -> {}
@@ -104,9 +119,9 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
         ui.runSteps(ClipSyncModel.enableSteps(saved, ui.status.hasKey)) { _, e ->
             if (e == null) {
                 ui.clipSaved(c)
-                ui.say("已打开同步剪贴板")
+                ui.say("已打开设备互联")
             } else {
-                ui.say(SyncModel.failureText("开启剪贴板同步", e).first, true)
+                ui.say(SyncModel.failureText("开启设备互联", e).first, true)
                 // 设置可能已写下而密钥没生成：收回，不再另报一条
                 ui.runSteps(ClipSyncModel.optionSteps(saved, saved.clip)) { _, _ -> }
             }
@@ -125,16 +140,21 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
         saveOption(saved.clip.copy(images = on))
     }
 
-    fun setNotify(n: SyncModel.ClipNotify) {
-        val saved = ui.saved
-        if (ui.busy || saved.clip.notify == n) return
-        saveOption(saved.clip.copy(notify = n))
+    /** 同步剪贴板子开关（`clip.text`）：即点即存，忙或没变不写 */
+    fun setText(on: Boolean) {
+        saveOption(ClipSyncModel.textToggle(ui.saved.clip, ui.busy, on) ?: return)
     }
 
-    // ── 高级选项 ──
+    /** 文件互传子开关（`clip.files`）：即点即存，忙或没变不写 */
+    fun setFiles(on: Boolean) {
+        saveOption(ClipSyncModel.filesToggle(ui.saved.clip, ui.busy, on) ?: return)
+    }
+
+    // ── 更多选项 ──
 
     fun openAdvanced() {
         imageMbDraft = ui.saved.clip.imageMaxMb.toString()
+        notifyDraft = ui.saved.clip.notify
         advancedOpen = true
     }
 
@@ -144,7 +164,7 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
 
     /** 没改（或不是数字）只关框；忙时提示稍后、框留着 */
     fun saveAdvanced() {
-        val c = ClipSyncModel.advancedClip(ui.saved.clip, imageMbDraft)
+        val c = ClipSyncModel.advancedClip(ui.saved.clip, imageMbDraft, notifyDraft)
         if (c == null) {
             advancedOpen = false
             return
@@ -159,7 +179,7 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
 
     private fun saveOption(c: SyncModel.Clip) {
         ui.runSteps(ClipSyncModel.optionSteps(ui.saved, c)) { _, e ->
-            if (e == null) ui.clipSaved(c) else ui.say(SyncModel.failureText("保存剪贴板设置", e).first, true)
+            if (e == null) ui.clipSaved(c) else ui.say(SyncModel.failureText("保存设备互联设置", e).first, true)
         }
     }
 
@@ -347,20 +367,35 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
 
 // ───────────────────────────── 界面 ─────────────────────────────
 
-/** 「同步剪贴板」卡：不需要存储，未配置同步时也显示 */
+/**
+ * 设备互联组：「设备互联」卡常显，「同步剪贴板」「文件互传」两张卡只在总开关开着时出现。
+ * 不需要存储，未配置同步时也显示。三张卡的弹窗在 [ClipDialogs]。
+ */
 @Composable
 internal fun ClipSyncCard(ui: SyncUiState) {
+    HubCard(ui)
+    if (ui.saved.clip.enabled) {
+        TextCard(ui)
+        if (com.windinput.ime.BuildConfig.ANY_FILE) FilesCard(ui)
+    }
+    ClipDialogs(ui)
+}
+
+@Composable
+private fun HubCard(ui: SyncUiState) {
     val c = ui.clip
     val clip = ui.saved.clip
-    SectionTitle(ClipSyncModel.TITLE)
+    SectionTitle(ClipSyncModel.HUB_TITLE)
     Card(modifier = Modifier.fillMaxWidth()) {
-        SwitchPreference(
-            checked = clip.enabled,
-            enabled = !ui.busy,
-            onCheckedChange = { c.setSwitch(it) },
-            title = ClipSyncModel.TITLE,
-            summary = ClipSyncModel.DESC,
-        )
+        WithTitleInfo(ClipSyncModel.HUB_TITLE, ClipSyncModel.HUB_INFO) {
+            SwitchPreference(
+                checked = clip.enabled,
+                enabled = !ui.busy,
+                onCheckedChange = { c.setSwitch(it) },
+                title = ClipSyncModel.HUB_TITLE,
+                summary = ClipSyncModel.HUB_DESC,
+            )
+        }
         if (clip.enabled) {
             val circle = ClipSyncModel.circleLabel(ui.status.circle)
             // 圈号放在行尾，不给单行的状态加第二行
@@ -377,70 +412,153 @@ internal fun ClipSyncCard(ui: SyncUiState) {
                     }
                 },
             )
-            SwitchPreference(
-                checked = clip.autoWrite,
-                enabled = !ui.busy,
-                onCheckedChange = { c.setAutoWrite(it) },
-                title = ClipSyncModel.AUTO_WRITE,
-                summary = ClipSyncModel.AUTO_WRITE_DESC,
-            )
-            WindowDropdownPreference(
-                items = SyncModel.ClipNotify.entries.map { it.label },
-                selectedIndex = clip.notify.ordinal,
-                title = ClipSyncModel.NOTIFY,
-                summary = ClipSyncModel.NOTIFY_DESC,
-                enabled = !ui.busy,
-                onSelectedIndexChange = { i -> SyncModel.ClipNotify.entries.getOrNull(i)?.let(c::setNotify) },
-            )
-            SwitchPreference(
-                checked = clip.images,
-                enabled = !ui.busy,
-                onCheckedChange = { c.setImages(it) },
-                title = ClipSyncModel.IMAGES,
-                summary = ClipSyncModel.IMAGES_DESC,
-            )
-            InfoRow(ClipSyncModel.ADVANCED, ClipSyncModel.ADVANCED_DESC) {
-                MiniButton("高级选项…", enabled = !ui.busy) { c.openAdvanced() }
+            val state = ui.status.keyState
+            val buttons = ClipSyncModel.pairButtons(state)
+            WithTitleInfo(ClipSyncModel.PAIR, ClipSyncModel.pairInfo(state)) {
+                InfoRow(ClipSyncModel.PAIR, ClipSyncModel.pairDesc(state)) {
+                    MiniButton("添加设备…", enabled = !ui.busy && buttons.add) { c.openHost() }
+                    MiniButton("加入设备…", enabled = !ui.busy && buttons.join) { c.openJoin() }
+                }
             }
-            // 互传文件的接收页（开发中，开关 any-file）：通知权限被拒时在这里确认
-            if (com.windinput.ime.BuildConfig.ANY_FILE) {
-                val ctx = androidx.compose.ui.platform.LocalContext.current
+        }
+    }
+}
+
+@Composable
+private fun TextCard(ui: SyncUiState) {
+    val c = ui.clip
+    val clip = ui.saved.clip
+    SectionTitle(ClipSyncModel.TEXT_TITLE)
+    Card(modifier = Modifier.fillMaxWidth()) {
+        SwitchPreference(
+            checked = clip.text,
+            enabled = !ui.busy,
+            onCheckedChange = { c.setText(it) },
+            title = ClipSyncModel.TEXT_TITLE,
+            summary = ClipSyncModel.TEXT_DESC,
+        )
+        if (clip.text) {
+            WithTitleInfo(ClipSyncModel.AUTO_WRITE, ClipSyncModel.AUTO_WRITE_INFO) {
+                SwitchPreference(
+                    checked = clip.autoWrite,
+                    enabled = !ui.busy,
+                    onCheckedChange = { c.setAutoWrite(it) },
+                    title = ClipSyncModel.AUTO_WRITE,
+                    summary = ClipSyncModel.AUTO_WRITE_DESC,
+                )
+            }
+            WithTitleInfo(ClipSyncModel.IMAGES, ClipSyncModel.IMAGES_INFO) {
+                SwitchPreference(
+                    checked = clip.images,
+                    enabled = !ui.busy,
+                    onCheckedChange = { c.setImages(it) },
+                    title = ClipSyncModel.IMAGES,
+                    summary = ClipSyncModel.IMAGES_DESC,
+                )
+            }
+            InfoRow(ClipSyncModel.ADVANCED, ClipSyncModel.ADVANCED_DESC) {
+                MiniButton(ClipSyncModel.ADVANCED_BUTTON, enabled = !ui.busy) { c.openAdvanced() }
+            }
+        }
+    }
+}
+
+/** 文件互传卡：开发期开关 any-file 关时整张不出现（调用处判断） */
+@Composable
+private fun FilesCard(ui: SyncUiState) {
+    val c = ui.clip
+    val clip = ui.saved.clip
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // 回到前台时重读通知状态（用户可能刚在系统设置里改过）
+    var tick by remember { mutableIntStateOf(0) }
+    ResumeEffect(ctx) { tick++ }
+    val notifyOk = remember(tick, clip.files) { NotifyGate.canNotify(ctx, "transfer") }
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    SectionTitle(ClipSyncModel.FILES_TITLE)
+    Card(modifier = Modifier.fillMaxWidth()) {
+        WithTitleInfo(ClipSyncModel.FILES_TITLE, ClipSyncModel.FILES_INFO) {
+            SwitchPreference(
+                checked = clip.files,
+                enabled = !ui.busy,
+                onCheckedChange = {
+                    c.setFiles(it)
+                    // 13+ 收文件的通知要运行时授权；输入法服务弹不了框，在这里申请
+                    if (it && NotifyGate.shouldAskPermission(Build.VERSION.SDK_INT, NotifyGate.permissionGranted(ctx))) {
+                        askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                title = ClipSyncModel.FILES_TITLE,
+                summary = ClipSyncModel.FILES_DESC,
+            )
+        }
+        // 接收页：通知权限被拒时在这里确认
+        if (clip.files) {
+            if (!notifyOk) {
                 BasicComponent(
-                    title = androidx.compose.ui.res.stringResource(com.windinput.ime.R.string.transfer_page_entry),
-                    summary = androidx.compose.ui.res.stringResource(com.windinput.ime.R.string.transfer_page_entry_summary),
-                    onClick = {
-                        runCatching { ctx.startActivity(android.content.Intent(ctx, TransferActivity::class.java)) }
+                    title = ClipSyncModel.FILES_NOTIFY_OFF,
+                    endActions = {
+                        MiniButton(ClipSyncModel.FILES_NOTIFY_OPEN) { openNotificationSettings(ctx) }
                     },
                 )
             }
-            val state = ui.status.keyState
-            val buttons = ClipSyncModel.pairButtons(state)
-            InfoRow(ClipSyncModel.PAIR, ClipSyncModel.pairDesc(state)) {
-                MiniButton("添加设备…", enabled = !ui.busy && buttons.add) { c.openHost() }
-                MiniButton("加入设备…", enabled = !ui.busy && buttons.join) { c.openJoin() }
+            val config = remember(ctx) {
+                com.windinput.ime.core.UserConfig((ctx.applicationContext as com.windinput.ime.WindInputApp).dataDirs.keyboardConfigFile)
             }
-            val note = ClipSyncModel.pairNote(state)
-            if (note.isNotEmpty()) {
-                Text(
-                    text = note,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            var openMode by remember {
+                mutableStateOf(com.windinput.ime.core.ReceiveOpen.normalize(config.getString(com.windinput.ime.core.ReceiveOpen.KEY, "")))
+            }
+            WithTitleInfo(ClipSyncModel.RECEIVE_OPEN, ClipSyncModel.RECEIVE_OPEN_INFO) {
+                top.yukonga.miuix.kmp.preference.WindowDropdownPreference(
+                    items = com.windinput.ime.core.ReceiveOpen.LABELS,
+                    selectedIndex = if (openMode == com.windinput.ime.core.ReceiveOpen.MODE_FILE) 1 else 0,
+                    title = ClipSyncModel.RECEIVE_OPEN,
+                    onSelectedIndexChange = { i ->
+                        openMode = if (i == 1) com.windinput.ime.core.ReceiveOpen.MODE_FILE else com.windinput.ime.core.ReceiveOpen.MODE_DIR
+                        config.put(com.windinput.ime.core.ReceiveOpen.KEY, openMode)
+                    },
                 )
             }
-            Text(
-                text = ClipSyncModel.SUBNET_HINT,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            BasicComponent(
+                title = androidx.compose.ui.res.stringResource(com.windinput.ime.R.string.transfer_page_entry),
+                summary = androidx.compose.ui.res.stringResource(com.windinput.ime.R.string.transfer_page_entry_summary),
+                onClick = {
+                    runCatching { ctx.startActivity(android.content.Intent(ctx, TransferActivity::class.java)) }
+                },
             )
         }
     }
+}
+
+/** 打开本应用的系统通知设置 */
+private fun openNotificationSettings(ctx: Context) {
+    val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(i) }
+}
+
+/** 宿主 Activity 每次回到前台时调用 [onResume] */
+@Composable
+private fun ResumeEffect(ctx: Context, onResume: () -> Unit) {
+    var c = ctx
+    while (c is ContextWrapper && c !is LifecycleOwner) c = c.baseContext
+    val owner = c as? LifecycleOwner ?: return
+    val latest by rememberUpdatedState(onResume)
+    DisposableEffect(owner) {
+        val ob = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) latest() }
+        owner.lifecycle.addObserver(ob)
+        onDispose { owner.lifecycle.removeObserver(ob) }
+    }
+}
+
+@Composable
+private fun ClipDialogs(ui: SyncUiState) {
+    val c = ui.clip
     if (c.introOpen) {
         ConfirmDialog(
-            title = ClipSyncModel.TITLE,
+            title = ClipSyncModel.HUB_TITLE,
             text = ClipSyncModel.INTRO,
-            confirmText = "打开同步剪贴板",
+            confirmText = ClipSyncModel.INTRO_CONFIRM,
             onConfirm = { c.confirmIntro() },
             onDismiss = { c.cancelIntro() },
         )
@@ -464,7 +582,13 @@ private fun AdvancedDialog(ui: SyncUiState, c: ClipUi) {
     Dialog(onDismissRequest = { c.closeAdvanced() }) {
         Card(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
             Column(Modifier.padding(20.dp)) {
-                Text("剪贴板同步 · 高级选项", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(ClipSyncModel.ADVANCED_TITLE, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                Text(ClipSyncModel.NOTIFY, fontWeight = FontWeight.Medium)
+                Muted(ClipSyncModel.NOTIFY_DESC)
+                for (n in SyncModel.ClipNotify.entries) {
+                    Choice(n.label, null, n == c.notifyDraft) { c.notifyDraft = n }
+                }
                 Spacer(Modifier.height(12.dp))
                 TextField(
                     value = c.imageMbDraft,

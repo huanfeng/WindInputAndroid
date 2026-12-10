@@ -245,6 +245,13 @@ object SyncHub {
         if (board.sweep(System.currentTimeMillis()).isNotEmpty() || board.holdsEngine()) onBoardChanged()
     }
 
+    /** 清空已结束的互传记录（主线程）；进行中的保留 */
+    fun clearEndedTransfers(): Int {
+        val n = board.clearEnded()
+        if (n > 0) onBoardChanged()
+        return n
+    }
+
     /** 列表变化时回调（主线程）；页面关时撤掉 */
     fun observeTransfers(l: () -> Unit) {
         transferObservers += l
@@ -434,6 +441,7 @@ object SyncHub {
                 // 系统同名去重后名字可能变了：显示实际的
                 val shown = ReceiveStore.displayName(app, uri) ?: name
                 main.post {
+                    if (board.setOpen(id, uri.toString(), mime)) onBoardChanged()
                     if (!ReceiveStore.notifyReceived(app, id, shown, from, uri, mime)) {
                         transferNotice(app, app.getString(R.string.transfer_received_toast, shown, ReceiveStore.locationLabel(app)))
                     }
@@ -856,7 +864,7 @@ object SyncHub {
     }
 
     /**
-     * 按「同步剪贴板」开关对齐分享菜单里的「发送到（清风）」入口（后台线程调用）。
+     * 按「设备互联」与「文件互传」开关（二者都开）对齐分享菜单里的「发送到（清风）」入口（后台线程调用）。
      * 没有设置文件就是从没开过：不载核心、直接关；读不出设置时保持原状，免得误关。
      */
     fun alignShareEntry(context: Context) {
@@ -867,7 +875,7 @@ object SyncHub {
         } else {
             try {
                 val core = CoreAccess.obtainCore(app) ?: return
-                SyncModel.parseForm(get(app, core, dirs).getSettings()).clip.enabled
+                SyncModel.parseForm(get(app, core, dirs).getSettings()).clip.let { it.enabled && it.files }
             } catch (e: Throwable) {
                 Log.w(TAG, "align share entry failed", e)
                 return

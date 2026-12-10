@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -154,9 +155,20 @@ private fun PickBody(model: ShareModel, onClose: () -> Unit) {
     if (ui.peers.isEmpty()) {
         Text(ui.emptyHint.ifEmpty { stringResource(R.string.share_searching) })
     } else {
+        if (ui.emptyHint.isNotEmpty()) Text(ui.emptyHint)
         Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
             ui.peers.forEach { p ->
-                BasicComponent(title = p.name, onClick = { model.onPeerClick(p) })
+                val state = PeerState.of(p.files, p.compat)
+                if (state == PeerState.State.OK) {
+                    BasicComponent(title = p.name, onClick = { model.onPeerClick(p) })
+                } else {
+                    // 不可用：置灰、不可点，旁注原因
+                    BasicComponent(
+                        title = p.name,
+                        summary = PeerState.noteRes(state)?.let { stringResource(it) },
+                        modifier = Modifier.alpha(0.4f),
+                    )
+                }
             }
         }
     }

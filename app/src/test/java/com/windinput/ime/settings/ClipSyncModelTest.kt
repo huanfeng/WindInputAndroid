@@ -85,21 +85,99 @@ class ClipSyncModelTest {
     @Test
     fun advancedDialogClampsAndSkipsUnchanged() {
         val saved = SyncModel.Clip(enabled = true)
-        assertEquals(30, ClipSyncModel.advancedClip(saved, "30")?.imageMaxMb)
-        assertNull("手机封顶 50，等于已保存值", ClipSyncModel.advancedClip(saved, "500"))
-        assertEquals(1, ClipSyncModel.advancedClip(saved, "0")?.imageMaxMb)
-        assertEquals(12, ClipSyncModel.advancedClip(saved, " 12 ")?.imageMaxMb)
-        assertNull("没变不写", ClipSyncModel.advancedClip(saved, "50"))
-        assertNull("不是数字只关框", ClipSyncModel.advancedClip(saved, ""))
+        val full = SyncModel.ClipNotify.FULL
+        assertEquals(30, ClipSyncModel.advancedClip(saved, "30", full)?.imageMaxMb)
+        assertNull("手机封顶 50，等于已保存值", ClipSyncModel.advancedClip(saved, "500", full))
+        assertEquals(1, ClipSyncModel.advancedClip(saved, "0", full)?.imageMaxMb)
+        assertEquals(12, ClipSyncModel.advancedClip(saved, " 12 ", full)?.imageMaxMb)
+        assertNull("没变不写", ClipSyncModel.advancedClip(saved, "50", full))
+        assertNull("不是数字且提示没变只关框", ClipSyncModel.advancedClip(saved, "", full))
         assertFalse(ClipSyncModel.IMAGE_MAX_HINT.contains("帧"))
         assertTrue(ClipSyncModel.IMAGE_MAX_HINT.contains("大图"))
+    }
+
+    @Test
+    fun advancedDialogNotifyCombinations() {
+        val saved = SyncModel.Clip(enabled = true, autoWrite = true)
+        val brief = SyncModel.ClipNotify.BRIEF
+        val onlyNotify = ClipSyncModel.advancedClip(saved, "50", brief)!!
+        assertEquals(brief, onlyNotify.notify)
+        assertEquals(50, onlyNotify.imageMaxMb)
+        val both = ClipSyncModel.advancedClip(saved, "20", SyncModel.ClipNotify.OFF)!!
+        assertEquals(SyncModel.ClipNotify.OFF to 20, both.notify to both.imageMaxMb)
+        assertTrue("其余字段原样", both.enabled && both.autoWrite)
+        assertEquals("上限不是数字：提示改了仍保存，上限不动", 50, ClipSyncModel.advancedClip(saved, "x", brief)?.imageMaxMb)
+        assertNull("两项都没变", ClipSyncModel.advancedClip(saved.copy(notify = brief), "50", brief))
+    }
+
+    @Test
+    fun textAndFilesDefaultOnAndOnlyWrittenWhenOff() {
+        val old = SyncModel.parseForm("""{"settings":{"clip":{"enabled":true}}}""").clip
+        assertTrue(old.text && old.files)
+        assertTrue(SyncModel.parseForm("""{"settings":{}}""").clip.let { it.text && it.files })
+        val on = JSONObject(SyncModel.Form(clip = SyncModel.Clip(enabled = true)).toSettingsJson()).getJSONObject("clip")
+        assertFalse(on.has("text"))
+        assertFalse(on.has("files"))
+        val off = SyncModel.Clip(enabled = true, text = false, files = false)
+        val j = JSONObject(SyncModel.Form(clip = off).toSettingsJson()).getJSONObject("clip")
+        assertFalse(j.getBoolean("text"))
+        assertFalse(j.getBoolean("files"))
+        val back = SyncModel.parseForm(SyncModel.Form(clip = off).let { """{"settings":${it.toSettingsJson()}}""" }).clip
+        assertFalse(back.text)
+        assertFalse(back.files)
+    }
+
+    @Test
+    fun optionStepsKeepOtherFieldsWhenTogglingSubSwitch() {
+        val saved = webdav.copy(clip = SyncModel.Clip(enabled = true, autoWrite = true, imageMaxMb = 8))
+        val step = ClipSyncModel.optionSteps(saved, saved.clip.copy(files = false)).single() as Step.SetSettings
+        val c = JSONObject(step.json).getJSONObject("clip")
+        assertFalse(c.getBoolean("files"))
+        assertFalse(c.has("text"))
+        assertTrue(c.getBoolean("enabled") && c.getBoolean("auto_write"))
+        assertEquals(8, c.getInt("image_max_mb"))
+    }
+
+    @Test
+    fun subSwitchesSkipWhenBusyOrUnchanged() {
+        val c = SyncModel.Clip(enabled = true)
+        assertNull("忙不写", ClipSyncModel.textToggle(c, busy = true, on = false))
+        assertNull("没变不写", ClipSyncModel.textToggle(c, busy = false, on = true))
+        assertEquals(false, ClipSyncModel.textToggle(c, busy = false, on = false)?.text)
+        assertNull("忙不写", ClipSyncModel.filesToggle(c, busy = true, on = false))
+        assertNull("没变不写", ClipSyncModel.filesToggle(c, busy = false, on = true))
+        val f = ClipSyncModel.filesToggle(c, busy = false, on = false)!!
+        assertEquals(false, f.files)
+        assertTrue("另一项不动", f.text && f.enabled)
+    }
+
+    @Test
+    fun textsNoLongerCallSubFeatureByMasterName() {
+        assertEquals("设备互联", ClipSyncModel.HUB_TITLE)
+        assertEquals("同步剪贴板", ClipSyncModel.TEXT_TITLE)
+        assertFalse("同步剪贴板" in ClipSyncModel.SHARED_KEY_NOTE)
+        assertTrue("设备互联" in ClipSyncModel.SHARED_KEY_NOTE)
+        assertFalse("同步剪贴板" in ClipSyncModel.JOINED_TEXT)
+        assertFalse("高级选项" in ClipSyncModel.IMAGES_INFO)
+        assertTrue("更多选项" in ClipSyncModel.IMAGES_INFO)
+        assertTrue("设备互联" in ClipSyncModel.INTRO_CONFIRM)
+    }
+
+    /** 副标题一行内（约 20 字）；长话进 ⓘ */
+    @Test
+    fun summariesAreShort() {
+        val summaries = listOf(
+            ClipSyncModel.HUB_DESC, ClipSyncModel.TEXT_DESC, ClipSyncModel.FILES_DESC, ClipSyncModel.AUTO_WRITE_DESC,
+            ClipSyncModel.IMAGES_DESC, ClipSyncModel.ADVANCED_DESC, ClipSyncModel.PAIR_DESC, ClipSyncModel.JOIN_LOCKED_SHORT,
+        )
+        for (t in summaries) assertTrue("$t", t.length <= 20)
     }
 
     @Test
     fun statusLineIsOneShortLine() {
         assertEquals("已启用 · 仅局域网", ClipSyncModel.statusLine(true))
         assertFalse(ClipSyncModel.statusLine(true).contains('\n'))
-        assertTrue(ClipSyncModel.INTRO.contains("自动写入") && ClipSyncModel.INTRO.contains("接收提示"))
+        assertTrue(ClipSyncModel.INTRO.contains("自动写入") && ClipSyncModel.INTRO.contains("剪贴板面板"))
     }
 
     @Test
@@ -141,13 +219,26 @@ class ClipSyncModelTest {
         val p = ClipSyncModel.parsePeers(
             """{"peers":[{"dev":"desk"}],"pairing":[{"dev":"pc2"}],"window":{"state":"open","attempts_left":2,"expires_in":281}}""",
         )
-        assertEquals(listOf("desk"), p.peers)
+        assertEquals(listOf(ClipSyncModel.Peer("desk")), p.peers)
         assertEquals(listOf("pc2"), p.pairing)
         assertEquals(WinState.OPEN, p.window!!.state)
         assertEquals(2, p.window!!.attemptsLeft)
         assertEquals("4:41", ClipSyncModel.countdown(p.window!!.expiresIn))
         assertNull(ClipSyncModel.parsePeers("""{"peers":[],"pairing":[],"window":null}""").window)
         assertEquals(WinState.CLOSED, ClipSyncModel.parsePeers("""{"window":{"state":"weird"}}""").window!!.state)
+    }
+
+    @Test
+    fun peerFlagsParseWithDefaults() {
+        val p = ClipSyncModel.parsePeers(
+            """{"peers":[{"dev":"old"},{"dev":"nf","text":true,"files":false,"compat":true},""" +
+                """{"dev":"up","text":false,"files":false,"compat":false}]}""",
+        )
+        assertEquals(ClipSyncModel.Peer("old", text = true, files = true, compat = true), p.peers[0])
+        assertEquals(PeerState.State.OK, p.peers[0].state)
+        assertEquals(PeerState.State.NO_FILES, p.peers[1].state)
+        assertFalse(p.peers[2].text)
+        assertEquals(PeerState.State.NEED_UPGRADE, p.peers[2].state)
     }
 
     @Test
@@ -200,7 +291,8 @@ class ClipSyncModelTest {
             val b = ClipSyncModel.pairButtons(s)
             assertTrue("$s 也能添加设备", b.add)
             assertEquals("$s", s != KeyState.LOCKED, b.join)
-            assertEquals("$s", s == KeyState.LOCKED, ClipSyncModel.pairDesc(s) == ClipSyncModel.JOIN_LOCKED_REASON)
+            assertEquals("$s", s == KeyState.LOCKED, ClipSyncModel.pairDesc(s) == ClipSyncModel.JOIN_LOCKED_SHORT)
+            assertEquals("$s", s == KeyState.LOCKED, ClipSyncModel.pairInfo(s) != null)
         }
         val why = ClipSyncModel.JOIN_LOCKED_REASON
         assertTrue("原因之外要给办法", "配置文本" in why && "关闭本机的文件同步" in why)
@@ -214,7 +306,7 @@ class ClipSyncModelTest {
             assertEquals("$s", if (s == KeyState.LOCKED) ClipSyncModel.SHARED_KEY_NOTE else "", ClipSyncModel.pairNote(s))
         }
         assertEquals(
-            "已通过文件同步共用同一把密钥，同一局域网内的设备开启「同步剪贴板」后会自动互通。",
+            "已通过文件同步共用同一把密钥，同一局域网内的设备开启「设备互联」后会自动互通。",
             ClipSyncModel.SHARED_KEY_NOTE,
         )
     }

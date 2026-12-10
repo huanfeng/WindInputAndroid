@@ -42,6 +42,9 @@ class TransferBoard(
         val touchedAt: Long = 0,
         /** 进入结局的时刻；没结束为 0 */
         val endedAt: Long = 0,
+        /** 收妥后转存到下载目录的文件 URI（转存成功才有）与类型 */
+        val openUri: String = "",
+        val openMime: String = "",
     ) {
         /** 等本机用户确认（只有收的方向会有） */
         val awaitingUser: Boolean get() = state == State.PENDING && !outgoing
@@ -56,6 +59,23 @@ class TransferBoard(
     fun items(): List<Item> = list.asReversed().toList()
 
     fun get(id: String): Item? = list.firstOrNull { it.id == id }
+
+    /** 转存成功后记下可打开的 URI；认不得的 id 忽略 */
+    fun setOpen(id: String, uri: String, mime: String): Boolean {
+        val old = get(id) ?: return false
+        put(old.copy(openUri = uri, openMime = mime))
+        return true
+    }
+
+    /** 有已结束的（可清空） */
+    fun hasEnded(): Boolean = list.any { !it.state.live }
+
+    /** 清空已结束的记录，进行中与待确认的保留；返回清掉几条 */
+    fun clearEnded(): Int {
+        val n = list.count { !it.state.live }
+        list.removeAll { !it.state.live }
+        return n
+    }
 
     /** 等本机确认的，按到达先后 */
     fun awaiting(): List<Item> = list.filter { it.awaitingUser }

@@ -1,13 +1,11 @@
 package com.windinput.ime.core
 
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -15,7 +13,6 @@ import android.provider.OpenableColumns
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.windinput.ime.R
 import java.io.File
@@ -152,19 +149,16 @@ object ReceiveStore {
         return FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", dest)
     }
 
-    /** 发一条「已收到」通知，点开用 ACTION_VIEW 打开；通知被关（或 13+ 没授权）返回 false，调用方改弹提示 */
+    /** 发一条「已收到」通知，点开经 [ReceiveOpenActivity] 按设置打开目录或文件；通知被关（或 13+ 没授权）返回 false，调用方改弹提示 */
     fun notifyReceived(ctx: Context, id: String, name: String, from: String, uri: Uri, mime: String): Boolean {
         val nm = NotificationManagerCompat.from(ctx)
-        if (!nm.areNotificationsEnabled()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return false
+        if (!NotifyGate.canNotify(ctx, CHANNEL)) return false
         ctx.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
             NotificationChannel(CHANNEL, ctx.getString(R.string.transfer_channel_name), NotificationManager.IMPORTANCE_DEFAULT),
         )
-        val view = Intent(Intent.ACTION_VIEW)
+        val view = Intent(ctx, ReceiveOpenActivity::class.java)
             .setDataAndType(uri, mime)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY)
         val tap = PendingIntent.getActivity(
             ctx,
             id.hashCode(),

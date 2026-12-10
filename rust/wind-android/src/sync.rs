@@ -37,6 +37,10 @@ pub struct SharePeer {
     pub key: String,
     pub name: String,
     pub online: bool,
+    /// 对方开着文件互传；关着时「发送到」发不过去
+    pub files: bool,
+    /// 版本兼容；false 表示需升级清风输入法
+    pub compat: bool,
 }
 
 /// 「发送到」的内容；图片为 PNG / JPEG / WebP / GIF / BMP 原文件。
@@ -55,6 +59,9 @@ pub enum ShareResult {
     TooLarge { max_mb: u32 },
     TooLong { max_kb: u32 },
     Disabled,
+    FilesOff,
+    PeerNoFiles,
+    PeerIncompatible,
     NotRunning,
     Empty,
     Failed,
@@ -69,6 +76,9 @@ impl From<Res> for ShareResult {
             Res::TooLarge { max_mb } => Self::TooLarge { max_mb },
             Res::TooLong { max_kb } => Self::TooLong { max_kb },
             Res::Disabled => Self::Disabled,
+            Res::FilesOff => Self::FilesOff,
+            Res::PeerNoFiles => Self::PeerNoFiles,
+            Res::PeerIncompatible => Self::PeerIncompatible,
             Res::NotRunning => Self::NotRunning,
             Res::Empty => Self::Empty,
             Res::Failed => Self::Failed,
@@ -356,6 +366,8 @@ impl MobileSyncHandle {
                 key: p.key,
                 name: p.name,
                 online: p.online,
+                files: p.files,
+                compat: p.compat,
             })
             .collect()
     }

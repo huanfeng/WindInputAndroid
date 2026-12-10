@@ -21,6 +21,13 @@
 
     <!-- 官方同步登录：查有没有支持 Custom Tab 的浏览器，没有就退回普通的打开网页 -->
     <queries>
+        <!-- 打开接收目录：判断有没有厂商文件管理器 -->
+        <package android:name="com.android.fileexplorer" />
+        <package android:name="com.mi.android.globalFileexplorer" />
+        <package android:name="com.huawei.hidisk" />
+        <package android:name="com.coloros.filemanager" />
+        <package android:name="com.android.filemanager" />
+        <package android:name="com.sec.android.app.myfiles" />
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
@@ -87,6 +94,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 点「已收到」通知的跳板：按设置打开接收目录或文件，不显示界面 -->
+        <activity
+            android:name=".core.ReceiveOpenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- 官方同步授权回跳（com.windinput.ime:/oauth/callback）：不显示界面，转交核心后回到设置页。
              自定义 scheme 没有主机时 path 不参与匹配，所以只按 scheme 过滤，路径由 Activity 自己核对 -->
@@ -182,7 +198,7 @@
         </activity-alias>
 
         <!-- 「发送文件（清风）」（互传任意文件，开发中）：收任意类型，已覆盖图片与文字，所以启用时上面那个
-             别名停用。默认禁用，开着「同步剪贴板」且开发期开关打开时由 TransferFeature 启用 -->
+             别名停用。默认禁用，开着「设备互联」与「文件互传」且开发期开关打开时由 TransferFeature 启用 -->
         <activity-alias
             android:name=".settings.ShareAnyFileAlias"
             android:targetActivity=".settings.ShareToActivity"

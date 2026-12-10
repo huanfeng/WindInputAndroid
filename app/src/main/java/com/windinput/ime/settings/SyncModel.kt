@@ -588,9 +588,14 @@ internal object SyncModel {
         if (d.isNaN()) default else d.coerceIn(-1e9, 1e9).toInt().coerceIn(1, TRANSFER_MB_MAX)
     }
 
-    /** 局域网剪贴板同步（设置里的 `clip`）；全关是缺省，不写出；提示方式与单张上限是缺省值时也不写出 */
+    /**
+     * 设备互联（设置里的 `clip`）；全关是缺省，不写出；提示方式与单张上限是缺省值时也不写出。
+     * `text`（同步剪贴板）与 `files`（文件互传）缺省为开、开着不写出，只在总开关 `enabled` 开着时才生效。
+     */
     data class Clip(
         val enabled: Boolean = false,
+        val text: Boolean = true,
+        val files: Boolean = true,
         val autoWrite: Boolean = false,
         val images: Boolean = false,
         val notify: ClipNotify = ClipNotify.FULL,
@@ -600,6 +605,8 @@ internal object SyncModel {
         val fileMaxMb: Int = TRANSFER_FILE_MAX_DEFAULT_MB,
     ) {
         fun toJson(): JSONObject = JSONObject().put("enabled", enabled).put("auto_write", autoWrite).put("images", images).also {
+            if (!text) it.put("text", false)
+            if (!files) it.put("files", false)
             if (notify != ClipNotify.FULL) it.put("notify", notify.wire)
             if (imageMaxMb != CLIP_IMAGE_DEFAULT_MB) it.put("image_max_mb", imageMaxMb)
             if (autoAcceptMb != TRANSFER_AUTO_ACCEPT_DEFAULT_MB) it.put("auto_accept_mb", autoAcceptMb)
@@ -609,6 +616,8 @@ internal object SyncModel {
         companion object {
             fun parse(o: JSONObject): Clip = Clip(
                 enabled = o.optBoolean("enabled"),
+                text = o.optBoolean("text", true),
+                files = o.optBoolean("files", true),
                 autoWrite = o.optBoolean("auto_write"),
                 images = o.optBoolean("images"),
                 notify = ClipNotify.of(o.optString("notify").ifEmpty { null }),

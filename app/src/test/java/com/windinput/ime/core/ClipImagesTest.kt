@@ -83,7 +83,7 @@ class ClipImagesTest {
 
     @Test
     fun settingsSwitchTextMatchesDesktop() {
-        assertEquals("仅同一局域网内；单张上限在「高级选项」里设", com.windinput.ime.settings.ClipSyncModel.IMAGES_DESC)
+        assertEquals("同步复制的图片", com.windinput.ime.settings.ClipSyncModel.IMAGES_DESC)
     }
 
     // ---- 取回的明文图片在 cacheDir 里的留存（至多 1 张、至多 2 分钟） ----

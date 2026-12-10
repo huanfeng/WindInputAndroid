@@ -14,6 +14,7 @@
     <string name="transfer_text_to_clipboard">已收到文本，已放入剪贴板</string>
     <string name="transfer_failed">接收失败：%1$s</string>
     <string name="transfer_publish_failed">已收到 %1$s，但没能存进下载目录，请重新发送</string>
+    <string name="transfer_open_failed">没有能打开的应用，请在文件管理器里找「清风接收」</string>
     <string name="transfer_location_downloads">下载/清风接收</string>
     <string name="transfer_location_legacy">Android/media/%1$s/清风接收</string>
 
@@ -26,7 +27,7 @@
     <string name="share_searching">正在查找同圈设备…</string>
     <string name="share_no_peer">没发现同圈设备，确认在同一 Wi-Fi</string>
     <string name="share_reason_no_lan">没连上 Wi-Fi 或有线网络，连上后再试</string>
-    <string name="share_reason_clip_disabled">同步剪贴板没开，请先在设置里打开</string>
+    <string name="share_reason_clip_disabled">设备互联没开，请先在设置里打开</string>
     <string name="share_reason_no_key">还没有同步密钥，请先在设置里配对设备</string>
     <string name="share_reason_not_running">同步没有运行，请稍后重试</string>
     <string name="share_pick_hint_text">选择要发送文字的设备</string>
@@ -50,7 +51,14 @@
     <string name="share_loading">正在读取…</string>
     <string name="share_err_no_peer">找不到这台设备，请重新选择</string>
     <string name="share_err_offline">对方不在线</string>
-    <string name="share_err_disabled">同步剪贴板已关闭</string>
+    <string name="share_err_disabled">设备互联已关闭</string>
+    <string name="share_err_files_off">文件互传已关闭，请在设置里打开</string>
+    <string name="share_err_peer_no_files">对方未开启文件互传</string>
+    <string name="share_err_peer_incompatible">对方版本不兼容，请升级清风输入法</string>
+    <string name="share_peer_no_files">未开文件互传</string>
+    <string name="share_peer_upgrade">需升级</string>
+    <string name="share_all_no_files">附近的设备都没有开启文件互传</string>
+    <string name="share_all_need_upgrade">附近的设备版本需要升级</string>
     <string name="share_err_not_running">同步没有运行，请重试</string>
     <string name="share_err_failed">发送失败，请重试</string>
     <string name="share_err_interrupted">发送中断，请重试</string>

@@ -7,15 +7,24 @@ import org.junit.Test
 
 class TransferFeatureTest {
 
+    /** 分享入口的判据：总开关与文件互传都开 */
     @Test
-    fun clipSyncOff_hidesAllShareEntries() {
-        assertEquals(DEFAULT to DEFAULT, TransferFeature.shareEntryStates(clipEnabled = false, anyFile = false))
-        assertEquals(DEFAULT to DEFAULT, TransferFeature.shareEntryStates(clipEnabled = false, anyFile = true))
+    fun shareCriterionIsEnabledAndFiles() {
+        fun active(c: com.windinput.ime.settings.SyncModel.Clip) = c.enabled && c.files
+        assertEquals(true, active(com.windinput.ime.settings.SyncModel.Clip(enabled = true, files = true)))
+        assertEquals(false, active(com.windinput.ime.settings.SyncModel.Clip(enabled = true, files = false)))
+        assertEquals(false, active(com.windinput.ime.settings.SyncModel.Clip(enabled = false, files = true)))
     }
 
     @Test
-    fun clipSyncOn_enablesExactlyOneShareEntry() {
-        assertEquals(ENABLED to DEFAULT, TransferFeature.shareEntryStates(clipEnabled = true, anyFile = false))
-        assertEquals(DEFAULT to ENABLED, TransferFeature.shareEntryStates(clipEnabled = true, anyFile = true))
+    fun filesInactive_hidesAllShareEntries() {
+        assertEquals(DEFAULT to DEFAULT, TransferFeature.shareEntryStates(filesActive = false, anyFile = false))
+        assertEquals(DEFAULT to DEFAULT, TransferFeature.shareEntryStates(filesActive = false, anyFile = true))
+    }
+
+    @Test
+    fun filesActive_enablesExactlyOneShareEntry() {
+        assertEquals(ENABLED to DEFAULT, TransferFeature.shareEntryStates(filesActive = true, anyFile = false))
+        assertEquals(DEFAULT to ENABLED, TransferFeature.shareEntryStates(filesActive = true, anyFile = true))
     }
 }

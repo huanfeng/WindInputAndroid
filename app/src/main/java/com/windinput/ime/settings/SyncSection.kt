@@ -213,7 +213,7 @@ private fun MainPage(ui: SyncUiState) {
             }
             if (residue) ClearRow(ui)
         }
-        // 剪贴板同步不需要存储
+        // 设备互联不需要存储，放在最下
         ClipSyncCard(ui)
         MessageLine(ui)
         ConfirmPrompt(ui)
@@ -222,9 +222,6 @@ private fun MainPage(ui: SyncUiState) {
 
     // ── 服务器：存储信息、已用空间、同步密钥与配置文本操作 ──
     ServerCard(ui)
-
-    // ── 同步剪贴板 ──
-    ClipSyncCard(ui)
 
     // ── 状态 ──
     SectionTitle("状态")
@@ -368,6 +365,9 @@ private fun MainPage(ui: SyncUiState) {
             NavRow(SyncFlow.RESET.title, SyncModel.RESET_READ_ONLY, icon = SettingsIcons.clear)
         }
     }
+
+    // ── 设备互联（与数据同步分开，放最下） ──
+    ClipSyncCard(ui)
 }
 
 /**
@@ -1383,7 +1383,7 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     /** 本界面状态在回跳门禁里的编号 */
     private val gateOwner = OAuthCallback.nextOwner()
 
-    /** 「同步剪贴板」卡（[ClipSyncCard]） */
+    /** 设备互联组（[ClipSyncCard]） */
     val clip = ClipUi(this, context, scope)
 
     init {
@@ -1434,8 +1434,8 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
             return
         }
         if (!busy) applyForm(SyncModel.parseForm(got.first))
-        // 同步剪贴板开关变了，分享菜单里的清风入口跟着启停
-        val clipOn = SyncModel.parseForm(got.first).clip.enabled
+        // 设备互联或文件互传开关变了，分享菜单里的清风入口跟着启停
+        val clipOn = SyncModel.parseForm(got.first).clip.let { it.enabled && it.files }
         withContext(Dispatchers.IO) { com.windinput.ime.core.TransferFeature.applyComponents(context, clipOn) }
         applyStatus(SyncModel.parseStatus(got.second), loginFresh = epoch == loginEpoch)
         loaded = true

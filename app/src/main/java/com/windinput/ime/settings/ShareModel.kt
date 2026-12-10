@@ -55,7 +55,7 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
         /** 选设备时的说明 / 发送中、失败、完成、拒绝的文案 */
         val message: String = "",
         val peers: List<SharePeer> = emptyList(),
-        /** 设备列表为空时的原因 / 等待提示 */
+        /** 设备列表为空时的原因 / 等待提示；有设备但都不可用时的说明 */
         val emptyHint: String = "",
         /** 发送过程中最终要关闭页面的延时（毫秒）；0 = 不自动关 */
         val autoCloseMs: Long = 0,
@@ -282,7 +282,8 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
             if (cleared || gen != pollGen || ui.phase != Phase.PICK) return@sharePeers
             val online = list.filter { it.online }
             if (online.isNotEmpty()) {
-                ui = ui.copy(peers = online, emptyHint = "")
+                val hint = PeerState.allUnusableHintRes(online.map { PeerState.of(it.files, it.compat) })
+                ui = ui.copy(peers = online, emptyHint = hint?.let(ctx::getString).orEmpty())
                 schedule()
             } else {
                 SyncHub.shareStatus(ctx) { reason ->
@@ -315,6 +316,7 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
 
     fun onPeerClick(peer: SharePeer) {
         if (ui.phase != Phase.PICK || SyncHub.shareBusy) return
+        if (!PeerState.usable(peer.files, peer.compat)) return
         target = peer
         pollGen++
         main.removeCallbacks(tick)
@@ -598,16 +600,14 @@ class ShareModel(app: Application) : AndroidViewModel(app) {
         if (shown) startSession()
     }
 
-    private fun resultText(r: ShareResult): String = when (r) {
-        is ShareResult.Ok -> ""
-        is ShareResult.NoPeer -> ctx.getString(R.string.share_err_no_peer)
-        is ShareResult.Offline -> ctx.getString(R.string.share_err_offline)
-        is ShareResult.TooLarge -> ctx.getString(R.string.share_reject_image_too_large, r.maxMb.toInt())
-        is ShareResult.TooLong -> ctx.getString(R.string.share_reject_text_too_long, r.maxKb.toInt())
-        is ShareResult.Disabled -> ctx.getString(R.string.share_err_disabled)
-        is ShareResult.NotRunning -> ctx.getString(R.string.share_err_not_running)
-        is ShareResult.Empty -> ctx.getString(R.string.share_reject_empty)
-        is ShareResult.Failed -> ctx.getString(R.string.share_err_failed)
+    private fun resultText(r: ShareResult): String {
+        val res = PeerState.resultRes(r)
+        return when (r) {
+            is ShareResult.Ok -> ""
+            is ShareResult.TooLarge -> ctx.getString(res, r.maxMb.toInt())
+            is ShareResult.TooLong -> ctx.getString(res, r.maxKb.toInt())
+            else -> ctx.getString(res)
+        }
     }
 
     override fun onCleared() {

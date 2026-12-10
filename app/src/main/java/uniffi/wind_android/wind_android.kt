@@ -7617,6 +7617,16 @@ data class SharePeer (
     var `name`: kotlin.String
     , 
     var `online`: kotlin.Boolean
+    , 
+    /**
+     * 对方开着文件互传；关着时「发送到」发不过去
+     */
+    var `files`: kotlin.Boolean
+    , 
+    /**
+     * 版本兼容；false 表示需升级清风输入法
+     */
+    var `compat`: kotlin.Boolean
     
 ){
     
@@ -7636,19 +7646,25 @@ public object FfiConverterTypeSharePeer: FfiConverterRustBuffer<SharePeer> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
     override fun allocationSize(value: SharePeer) = (
             FfiConverterString.allocationSize(value.`key`) +
             FfiConverterString.allocationSize(value.`name`) +
-            FfiConverterBoolean.allocationSize(value.`online`)
+            FfiConverterBoolean.allocationSize(value.`online`) +
+            FfiConverterBoolean.allocationSize(value.`files`) +
+            FfiConverterBoolean.allocationSize(value.`compat`)
     )
 
     override fun write(value: SharePeer, buf: ByteBuffer) {
             FfiConverterString.write(value.`key`, buf)
             FfiConverterString.write(value.`name`, buf)
             FfiConverterBoolean.write(value.`online`, buf)
+            FfiConverterBoolean.write(value.`files`, buf)
+            FfiConverterBoolean.write(value.`compat`, buf)
     }
 }
 
@@ -8740,6 +8756,15 @@ sealed class ShareResult {
     object Disabled : ShareResult()
     
     
+    object FilesOff : ShareResult()
+    
+    
+    object PeerNoFiles : ShareResult()
+    
+    
+    object PeerIncompatible : ShareResult()
+    
+    
     object NotRunning : ShareResult()
     
     
@@ -8775,9 +8800,12 @@ public object FfiConverterTypeShareResult : FfiConverterRustBuffer<ShareResult>{
                 FfiConverterUInt.read(buf),
                 )
             6 -> ShareResult.Disabled
-            7 -> ShareResult.NotRunning
-            8 -> ShareResult.Empty
-            9 -> ShareResult.Failed
+            7 -> ShareResult.FilesOff
+            8 -> ShareResult.PeerNoFiles
+            9 -> ShareResult.PeerIncompatible
+            10 -> ShareResult.NotRunning
+            11 -> ShareResult.Empty
+            12 -> ShareResult.Failed
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -8816,6 +8844,24 @@ public object FfiConverterTypeShareResult : FfiConverterRustBuffer<ShareResult>{
             )
         }
         is ShareResult.Disabled -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ShareResult.FilesOff -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ShareResult.PeerNoFiles -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is ShareResult.PeerIncompatible -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
@@ -8869,16 +8915,28 @@ public object FfiConverterTypeShareResult : FfiConverterRustBuffer<ShareResult>{
                 buf.putInt(6)
                 Unit
             }
-            is ShareResult.NotRunning -> {
+            is ShareResult.FilesOff -> {
                 buf.putInt(7)
                 Unit
             }
-            is ShareResult.Empty -> {
+            is ShareResult.PeerNoFiles -> {
                 buf.putInt(8)
                 Unit
             }
-            is ShareResult.Failed -> {
+            is ShareResult.PeerIncompatible -> {
                 buf.putInt(9)
+                Unit
+            }
+            is ShareResult.NotRunning -> {
+                buf.putInt(10)
+                Unit
+            }
+            is ShareResult.Empty -> {
+                buf.putInt(11)
+                Unit
+            }
+            is ShareResult.Failed -> {
+                buf.putInt(12)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
