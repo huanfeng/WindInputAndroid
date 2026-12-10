@@ -351,10 +351,13 @@ class KeyboardView(context: Context) : View(context) {
         textSize = 11 * density * labelScale
     }
 
-    /** 每次 layout 重算的键位命中区域；[row] 用于落在空白处时找同一行最近的键 */
-    private data class KeyBounds(val key: KeyDef, val rect: RectF, val row: Int)
+    /** 每次 layout 重算的键位命中区域（可见矩形）；缝里的点由 [TapHit.nearest] 归并 */
+    private data class KeyBounds(val key: KeyDef, val rect: RectF)
 
     private val keyBounds = mutableListOf<KeyBounds>()
+
+    /** [keyBounds] 的矩形，供 [TapHit.nearest] 用；与它同步重建 */
+    private var tapRects: List<TapHit.Rect> = emptyList()
 
     /**
      * 左列符号的区域：布局从第 1 行起、每行打头的等宽占位空白连成的一列（数字键盘的左列）。
@@ -577,12 +580,12 @@ class KeyboardView(context: Context) : View(context) {
                             x + keyGapPx, top + keyGapVPx,
                             x + keyWidth - keyGapPx, top + rowHeightPx * key.rowSpan - keyGapVPx,
                         ),
-                        rowIndex,
                     )
                 }
                 x += keyWidth
             }
         }
+        tapRects = keyBounds.map { TapHit.Rect(it.rect.left, it.rect.top, it.rect.right, it.rect.bottom) }
         sideRect = computeSideRect(width)
         // 键位变了（换层、改尺寸）：旧的虚拟节点作废，让无障碍服务重取
         if (a11yAttached) a11y.invalidateRoot()
@@ -1271,15 +1274,15 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     /**
-     * 命中的键。落在键缝或占位空白里时，归同一行水平距离最近的键——第 2 行缩进的
-     * 半个键位、键与键之间的 3dp 缝都不该是「点空」。
+     * 命中的键。落在键缝、占位空白或边缘留白里时，归到矩形边距离最近的键（见 [TapHit.nearest]）——
+     * 可点的范围比画出来的键大一圈，缝里点不会落空，也不会被不相干的键抢走。
      */
     private fun findBounds(x: Float, y: Float): KeyBounds? {
         keyBounds.firstOrNull { it.rect.contains(x, y) }?.let { return it }
-        val row = ((y - padTopPx) / rowHeightPx).toInt().coerceIn(0, rows.size - 1)
-        return keyBounds
-            .filter { it.row == row }
-            .minByOrNull { kotlin.math.abs(it.rect.centerX() - x) }
+        val i = TapHit.nearest(tapRects, x, y)
+        if (i < 0) return null
+        KeyDropStats.global.tally(KeyDropStats.Reason.GAP_SNAP)
+        return keyBounds[i]
     }
 
     private fun findKey(x: Float, y: Float): KeyDef? = findBounds(x, y)?.key

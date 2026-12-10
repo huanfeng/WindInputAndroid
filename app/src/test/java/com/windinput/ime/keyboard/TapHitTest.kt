@@ -59,3 +59,51 @@ class TapHitTest {
         assertTrue(TapHit.shouldCancelOnMove(rect, 120f, 250f + margin + 5f, margin, dyUp = -60f, swipeThresholdPx = swipeThreshold))
     }
 }
+
+/** 缝里的点归到「矩形边距离最近」的键（可点范围比画出来的键大一圈）。 */
+class TapHitNearestTest {
+    // 一行：窄键 A(0..40)、宽键 空格(46..246)、窄键 B(252..292)；键缝 6px，行 y 0..50
+    private val a = TapHit.Rect(0f, 0f, 40f, 50f)
+    private val space = TapHit.Rect(46f, 0f, 246f, 50f)
+    private val b = TapHit.Rect(252f, 0f, 292f, 50f)
+    private val row = listOf(a, space, b)
+
+    @Test
+    fun inside_a_key_is_that_key() {
+        assertTrue(TapHit.nearest(row, 100f, 25f) == 1)
+    }
+
+    @Test
+    fun gap_next_to_wide_key_goes_to_the_nearer_edge_not_the_nearer_center() {
+        // 缝 40..46 内偏宽键的一侧：按中心算会归窄键 A（中心 20 比空格中心 146 近得多），按边算归空格
+        assertTrue(TapHit.nearest(row, 44f, 25f) == 1)
+        assertTrue(TapHit.nearest(row, 41f, 25f) == 0)
+    }
+
+    @Test
+    fun point_far_in_the_edge_padding_goes_to_the_end_key() {
+        assertTrue(TapHit.nearest(row, -30f, 25f) == 0)
+        assertTrue(TapHit.nearest(row, 330f, 25f) == 2)
+    }
+
+    @Test
+    fun tall_key_spanning_two_rows_wins_the_gap_beside_its_lower_half() {
+        // 右侧回车键跨两行（y 0..106），同一列左边是第 2 行的普通键 c（y 56..106）
+        val c = TapHit.Rect(0f, 56f, 40f, 106f)
+        val enter = TapHit.Rect(46f, 0f, 86f, 106f)
+        assertTrue(TapHit.nearest(listOf(c, enter), 44f, 90f) == 1)
+    }
+
+    @Test
+    fun vertical_gap_between_rows_goes_to_the_nearer_row() {
+        val upper = TapHit.Rect(0f, 0f, 40f, 50f)
+        val lower = TapHit.Rect(0f, 56f, 40f, 106f)
+        assertTrue(TapHit.nearest(listOf(upper, lower), 20f, 51f) == 0)
+        assertTrue(TapHit.nearest(listOf(upper, lower), 20f, 55f) == 1)
+    }
+
+    @Test
+    fun no_keys_returns_minus_one() {
+        assertTrue(TapHit.nearest(emptyList(), 0f, 0f) == -1)
+    }
+}

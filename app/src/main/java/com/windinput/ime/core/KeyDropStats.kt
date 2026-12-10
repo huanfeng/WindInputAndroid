@@ -33,6 +33,9 @@ class KeyDropStats(
 
         /** 输入连接已失效，按键丢弃 */
         NO_INPUT_CONNECTION,
+
+        /** 不是丢键：按在键缝 / 空白里，被吸附到最近的键。只计数，用来判断缝里点击占多大比例 */
+        GAP_SNAP,
     }
 
     class Entry(val timeMs: Long, val reason: Reason, val detail: String?)
@@ -46,6 +49,11 @@ class KeyDropStats(
             if (ring.size >= capacity) ring.removeFirst()
             ring.addLast(Entry(now(), reason, detail))
         }
+    }
+
+    /** 只计数、不进最近记录（高频事件不能把真正的丢键记录挤出环形缓冲） */
+    fun tally(reason: Reason) {
+        counts.incrementAndGet(reason.ordinal)
     }
 
     fun count(reason: Reason): Long = counts.get(reason.ordinal)

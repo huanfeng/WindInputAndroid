@@ -30,4 +30,25 @@ object TapHit {
         dyUp: Float,
         swipeThresholdPx: Float,
     ): Boolean = !withinTapZone(rect, x, y, margin) && dyUp < swipeThresholdPx / 2f
+
+    /**
+     * 点 (x, y) 归哪个键：落在某键矩形内归它，否则（键缝、缩进空白、边缘留白）归**到矩形边距离
+     * 最近**的键。按边而不按中心算：宽键（空格、Shift、回车）旁边的缝不会被窄邻键抢走，
+     * 跨多行的键（换行 rowSpan=2）在每一行旁边的缝里都找得到它，也不依赖行号。
+     * 距离相等取靠前的键。无键返回 -1。
+     */
+    fun nearest(rects: List<Rect>, x: Float, y: Float): Int {
+        var best = -1
+        var bestDist = Float.MAX_VALUE
+        for ((i, r) in rects.withIndex()) {
+            val dx = maxOf(r.left - x, 0f, x - r.right)
+            val dy = maxOf(r.top - y, 0f, y - r.bottom)
+            val d = dx * dx + dy * dy
+            if (d < bestDist) {
+                bestDist = d
+                best = i
+            }
+        }
+        return best
+    }
 }
