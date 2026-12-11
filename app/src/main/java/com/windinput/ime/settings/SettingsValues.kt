@@ -105,6 +105,10 @@ class SettingsValues(
         if (item.hardware && userConfig.readAll()[HARDWARE_GATE] != true) return false
         // 电脑形态的项（鸿蒙 PC 候选窗外观）：安卓没有这种形态
         if (item.desktop) return false
+        // 振动参数只在实际档位用得上时显示（自动模式按本机能力解析）
+        if (item.key.startsWith("ui.android.haptic") && item.key != "ui.android.haptic" &&
+            !com.windinput.ime.keyboard.KeyHaptics.paramApplies(item.key, hapticMode())
+        ) return false
         val dep = item.enabledWhen ?: return true
         val depItem = all.firstOrNull { it.key == dep } ?: return true
         // 清单解析时不查环；写成环也只是收起，不会栈溢出
@@ -126,7 +130,16 @@ class SettingsValues(
     /** select 的当前值，与选项的 value 同形（字符串） */
     override fun choice(item: SettingItem): String = RawValue.choice(raw(item))
 
-    override fun summary(item: SettingItem): String? = item.summary
+    override fun summary(item: SettingItem): String? =
+        if (item.key == "ui.android.haptic_mode") {
+            val kh = com.windinput.ime.keyboard.KeyHaptics
+            "实际使用：" + kh.routeLabel(kh.routeFor(hapticMode()))
+        } else {
+            item.summary
+        }
+
+    private fun hapticMode(): String =
+        userConfig.readAll()["ui.android.haptic_mode"] as? String ?: "auto"
 
     /**
      * 写入。返回错误说明（成功为 null）。后台线程调用。

@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -360,6 +361,8 @@ private fun SettingsApp(
     actions: SettingsActions,
 ) {
     val context = LocalContext.current
+    // 振动参数的显隐要看本机振动器能力，首帧前就得查好
+    remember { com.windinput.ime.keyboard.KeyHaptics.init(context) }
     var session by remember { mutableStateOf<ImeSession?>(null) }
     var values by remember { mutableStateOf(SettingsValues(userConfig, null)) }
     // 起始路由来自 intent（输入法里直达某页）；只在首次创建时用，转屏 / 重建后按保存的走
@@ -1118,8 +1121,16 @@ internal fun ItemRow(raw: SettingItem, values: ItemValues, enabled: Boolean = tr
     val scope = rememberCoroutineScope()
     @Suppress("UNUSED_EXPRESSION") values.version // 写入后重组
     val item = raw.copy(summary = values.summary(raw))
+    val context = LocalContext.current
+    val view = LocalView.current
     fun write(v: Any) {
-        scope.launch { withContext(Dispatchers.IO) { values.set(raw, v) } }
+        scope.launch {
+            withContext(Dispatchers.IO) { values.set(raw, v) }
+            // 振动相关项：改完立刻按新设置振一下，不用再去打字试
+            if (raw.key.startsWith("ui.android.haptic")) {
+                com.windinput.ime.keyboard.KeyHaptics.preview(context, view)
+            }
+        }
     }
     when (item.type) {
         "toggle" -> ToggleLine(item.title, item.summary, values.bool(item), enabled, item.detail) { write(it) }

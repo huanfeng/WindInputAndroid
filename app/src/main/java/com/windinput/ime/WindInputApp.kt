@@ -41,6 +41,10 @@ class WindInputApp : Application() {
                 }
             }.trimEnd()
         }
+        // 按键振动：能力、系统触摸振动设置、最近按键的间隔与耗时，排查「强度不够 / 首键不振」
+        com.windinput.ime.settings.Diagnostics.registerExtraSection("按键振动") {
+            com.windinput.ime.keyboard.KeyHaptics.diagnostics()
+        }
         // 外部存储（用户层所在）取不到就直接报错，不回退私有目录：见 DataDirs 的说明
         dataDirs = DataDirs(this).also {
             // 老版本的用户数据在私有目录，必须在核心构造、键盘读配置之前搬完

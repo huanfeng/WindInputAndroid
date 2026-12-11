@@ -690,8 +690,8 @@ class WindInputImeService :
         SyncHub.keyboardShown(this)
         applyOneHand() // 设置页改了单手模式：弹键盘时按新配置摆
         KeyHaptics.init(this)
-        KeyHaptics.enabled = userConfig.getBoolean("ui.android.haptic", true)
-        KeyHaptics.strength = userConfig.getInt("ui.android.haptic_strength", KeyHaptics.DEFAULT_STRENGTH)
+        KeyHaptics.configure(userConfig)
+        KeyHaptics.warmUp()
         backspaceSwipeOn = userConfig.getBoolean("ui.android.gesture_backspace_select", true)
         longPressDelayMs = userConfig.getInt("ui.android.long_press_delay", 300)
         keyboardWindow?.keyboardView?.apply {
