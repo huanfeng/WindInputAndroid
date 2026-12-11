@@ -530,6 +530,8 @@ internal fun SchemeRemovalCard(info: InstalledSchemaInfo, onDone: () -> Unit) {
             else "将删除「$label」及它的词库文件，不能撤销。其它方案还在用的文件会保留。"
         ) + "\n若开启了方案同步，其它设备上的这个方案也会随同步删除。",
         confirmText = if (restore) "恢复" else "删除",
+        // 两种都会删掉文件
+        danger = true,
         onDismiss = { asking = false },
         onConfirm = {
             asking = false

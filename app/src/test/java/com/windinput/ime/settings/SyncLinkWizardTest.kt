@@ -111,7 +111,6 @@ class SyncLinkWizardTest {
         assertTrue(SyncKeyModel.visible(dataSyncOn = false, hubOn = true, state = KeyState.NONE))
         assertTrue(SyncKeyModel.visible(false, false, KeyState.FREE))
         assertFalse(SyncKeyModel.visible(false, false, KeyState.NONE))
-        assertEquals("查看与更换", SyncKeyModel.VIEW_BTN)
         assertEquals(SyncKeyModel.NONE_DESC, SyncKeyModel.entryDesc(KeyState.NONE))
         assertEquals(SyncKeyModel.DESC, SyncKeyModel.entryDesc(KeyState.CIRCLE))
     }

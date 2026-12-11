@@ -83,31 +83,27 @@ class ClipSyncModelTest {
     }
 
     @Test
-    fun advancedDialogClampsAndSkipsUnchanged() {
+    fun imageMaxClampsAndSkipsUnchanged() {
         val saved = SyncModel.Clip(enabled = true)
-        val full = SyncModel.ClipNotify.FULL
-        assertEquals(30, ClipSyncModel.advancedClip(saved, "30", full)?.imageMaxMb)
-        assertNull("手机封顶 50，等于已保存值", ClipSyncModel.advancedClip(saved, "500", full))
-        assertEquals(1, ClipSyncModel.advancedClip(saved, "0", full)?.imageMaxMb)
-        assertEquals(12, ClipSyncModel.advancedClip(saved, " 12 ", full)?.imageMaxMb)
-        assertNull("没变不写", ClipSyncModel.advancedClip(saved, "50", full))
-        assertNull("不是数字且提示没变只关框", ClipSyncModel.advancedClip(saved, "", full))
+        assertEquals(30, ClipSyncModel.imageMaxChange(saved, "30")?.imageMaxMb)
+        assertNull("手机封顶 50，等于已保存值", ClipSyncModel.imageMaxChange(saved, "500"))
+        assertEquals(1, ClipSyncModel.imageMaxChange(saved, "0")?.imageMaxMb)
+        assertEquals(12, ClipSyncModel.imageMaxChange(saved, " 12 ")?.imageMaxMb)
+        assertNull("没变不写", ClipSyncModel.imageMaxChange(saved, "50"))
+        assertNull("不是数字不写", ClipSyncModel.imageMaxChange(saved, ""))
+        assertNull(ClipSyncModel.imageMaxChange(saved, "x"))
+        assertTrue("其余字段原样", ClipSyncModel.imageMaxChange(saved.copy(autoWrite = true), "8")!!.autoWrite)
         assertFalse(ClipSyncModel.IMAGE_MAX_HINT.contains("帧"))
         assertTrue(ClipSyncModel.IMAGE_MAX_HINT.contains("大图"))
     }
 
     @Test
-    fun advancedDialogNotifyCombinations() {
+    fun notifyChangeOnlyWhenDifferent() {
         val saved = SyncModel.Clip(enabled = true, autoWrite = true)
-        val brief = SyncModel.ClipNotify.BRIEF
-        val onlyNotify = ClipSyncModel.advancedClip(saved, "50", brief)!!
-        assertEquals(brief, onlyNotify.notify)
-        assertEquals(50, onlyNotify.imageMaxMb)
-        val both = ClipSyncModel.advancedClip(saved, "20", SyncModel.ClipNotify.OFF)!!
-        assertEquals(SyncModel.ClipNotify.OFF to 20, both.notify to both.imageMaxMb)
-        assertTrue("其余字段原样", both.enabled && both.autoWrite)
-        assertEquals("上限不是数字：提示改了仍保存，上限不动", 50, ClipSyncModel.advancedClip(saved, "x", brief)?.imageMaxMb)
-        assertNull("两项都没变", ClipSyncModel.advancedClip(saved.copy(notify = brief), "50", brief))
+        val brief = ClipSyncModel.notifyChange(saved, SyncModel.ClipNotify.BRIEF)!!
+        assertEquals(SyncModel.ClipNotify.BRIEF, brief.notify)
+        assertTrue("其余字段原样", brief.enabled && brief.autoWrite && brief.imageMaxMb == saved.imageMaxMb)
+        assertNull(ClipSyncModel.notifyChange(saved, SyncModel.ClipNotify.FULL))
     }
 
     @Test
@@ -284,13 +280,11 @@ class ClipSyncModelTest {
         assertEquals("加入失败：x", ClipSyncModel.joinError("x").second)
     }
 
-    /** 按钮矩阵：「添加设备」所有状态都可用（含 C）；「加入设备」只在 C 灰掉，此时行说明换成原因与办法 */
+    /** 只在 C 态不能加入别的设备，此时配对行说明换成原因与办法 */
     @Test
-    fun pairButtonsMatrixPerState() {
+    fun canJoinPerState() {
         for (s in KeyState.entries) {
-            val b = ClipSyncModel.pairButtons(s)
-            assertTrue("$s 也能添加设备", b.add)
-            assertEquals("$s", s != KeyState.LOCKED, b.join)
+            assertEquals("$s", s != KeyState.LOCKED, ClipSyncModel.canJoin(s))
             assertEquals("$s", s == KeyState.LOCKED, ClipSyncModel.pairDesc(s) == ClipSyncModel.JOIN_LOCKED_SHORT)
             assertEquals("$s", s == KeyState.LOCKED, ClipSyncModel.pairInfo(s) != null)
         }
@@ -380,5 +374,41 @@ class ClipSyncModelTest {
         assertEquals("收到来自 desk 的图片，可在剪贴板面板取用", img.receivedToast("desk", full))
         assertEquals("收到来自 desk 的图片", img.receivedToast("desk", brief))
         assertNull(img.receivedToast("desk", off))
+    }
+
+    // ── 设备配对页 ──
+
+    @Test
+    fun pairActsFollowRoute() {
+        val toPair = ClipSyncModel.pairActs(null, SyncFlow.PAIR)
+        assertEquals(ClipSyncModel.PairActs(openHost = false, closeHost = false, search = true), toPair)
+        // 进添加设备：开窗、查找暂停
+        assertEquals(ClipSyncModel.PairActs(openHost = true, closeHost = false, search = false), ClipSyncModel.pairActs(SyncFlow.PAIR, SyncFlow.PAIR_HOST))
+        // 返回配对页：关窗、恢复查找
+        assertEquals(ClipSyncModel.PairActs(openHost = false, closeHost = true, search = true), ClipSyncModel.pairActs(SyncFlow.PAIR_HOST, SyncFlow.PAIR))
+        // 离开同步页或回主页面：都停
+        assertEquals(ClipSyncModel.PairActs(openHost = false, closeHost = true, search = false), ClipSyncModel.pairActs(SyncFlow.PAIR_HOST, null))
+        assertEquals(ClipSyncModel.PairActs(openHost = false, closeHost = false, search = false), ClipSyncModel.pairActs(SyncFlow.PAIR, null))
+        // 同一页重报不重开窗
+        assertFalse(ClipSyncModel.pairActs(SyncFlow.PAIR_HOST, SyncFlow.PAIR_HOST).openHost)
+        assertFalse(ClipSyncModel.pairActs(SyncFlow.GROUP, SyncFlow.KEY_VIEW).search)
+    }
+
+    @Test
+    fun nearbyViewPriority() {
+        assertEquals(ClipSyncModel.NearbyView.LOCKED, ClipSyncModel.nearbyView(KeyState.LOCKED, noLan = true, found = 3))
+        assertEquals(ClipSyncModel.NearbyView.NO_LAN, ClipSyncModel.nearbyView(KeyState.FREE, noLan = true, found = 3))
+        assertEquals(ClipSyncModel.NearbyView.EMPTY, ClipSyncModel.nearbyView(KeyState.CIRCLE, noLan = false, found = 0))
+        assertEquals(ClipSyncModel.NearbyView.LIST, ClipSyncModel.nearbyView(KeyState.NONE, noLan = false, found = 1))
+    }
+
+    @Test
+    fun pairPageTextsAreShort() {
+        for (t in listOf(ClipSyncModel.PAIR_LEAD, ClipSyncModel.ADD_DEVICE_DESC, ClipSyncModel.NEARBY_EMPTY, ClipSyncModel.TRANSFER_DESC, ClipSyncModel.FILES_NOTIFY_OFF_DESC)) {
+            assertTrue(t, t.length <= 20)
+        }
+        assertTrue(ClipSyncModel.PAIR_LEAD_INFO.length <= 100)
+        assertEquals("添加设备", SyncFlow.PAIR_HOST.title)
+        assertTrue("对方页里的入口名", "添加设备" in ClipSyncModel.NEARBY_EMPTY)
     }
 }

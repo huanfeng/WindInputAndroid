@@ -321,8 +321,16 @@ class SyncModelTest {
     // ── 子页路由 ──
 
     @Test
-    fun flowRoutesAreOneLevel() {
-        assertEquals(SyncFlow.LINK_IMPORT.title to null, SyncFlow.openFrom(null, SyncFlow.LINK_IMPORT))
+    fun flowRoutes() {
+        assertEquals(SyncFlow.LINK_IMPORT.title to null, SyncFlow.openFrom(SyncFlow.LINK_IMPORT))
+        // 二级子页挂在上级下面，返回回到上级；当前页取最深一层
+        assertEquals(SyncFlow.PAIR.title to SyncFlow.PAIR_HOST.title, SyncFlow.openFrom(SyncFlow.PAIR_HOST))
+        assertEquals(SyncFlow.PAIR_HOST, SyncFlow.current(SyncFlow.PAIR.title, SyncFlow.PAIR_HOST.title))
+        assertEquals(SyncFlow.PAIR, SyncFlow.current(SyncFlow.PAIR.title, null))
+        assertEquals(SyncFlow.PAIR.title to null, SyncFlow.up(SyncFlow.PAIR.title, SyncFlow.PAIR_HOST.title))
+        assertEquals(null to null, SyncFlow.up(SyncFlow.PAIR.title, null))
+        // 上级只有一层：二级子页的上级本身是一级子页
+        for (f in SyncFlow.entries) assertNull("$f", f.parent?.parent)
         assertEquals(SyncFlow.LINK_EXPORT, SyncFlow.current(null, SyncFlow.LINK_EXPORT.title))
         assertNull(SyncFlow.current(null, null))
         assertNull(SyncFlow.current("别的页", null))
@@ -416,6 +424,14 @@ class SyncModelTest {
         Device("ipad", "iPad", "ios", lastSeen = 400, group = "ipad"),
         Device("bad", readable = false, lastSeen = 500),
     )
+
+    @Test
+    fun currentGroupAndJoinable() {
+        assertEquals("手机 · 2 台", SyncModel.currentGroupLine("phones", "手机", devs))
+        assertEquals("phones", SyncModel.currentGroupLine("phones", "", emptyList()))
+        assertEquals("没有可加入的其他组", SyncModel.joinableSummary(0))
+        assertEquals("2 个组可加入", SyncModel.joinableSummary(2))
+    }
 
     @Test
     fun identityOptionsOnlyListAndroidDevicesAndGroups() {
@@ -549,17 +565,67 @@ class SyncModelTest {
     }
 
     @Test
-    fun renameStepsValidateAndOnlySendChanges() {
+    fun deviceIdAndNameStepsOnlySendChanges() {
         val saved = webdav.copy(deviceName = "Pixel")
-        assertEquals(Plan.Invalid("设备号只能用小写字母、数字和短横线"), SyncModel.renameSteps("pixel", "Pixel", saved, "Pixel"))
-        assertEquals(Plan.Invalid("设备号不能以短横线开头或结尾"), SyncModel.renameSteps("pixel", "-p", saved, "Pixel"))
-        assertEquals(Plan.Run(emptyList()), SyncModel.renameSteps("pixel", "pixel", saved, " Pixel "))
-        val steps = runSteps(SyncModel.renameSteps("pixel", "pixel-2", saved, "新名"))
-        assertEquals("rename_device", cmd(steps[0]).op)
-        assertEquals("pixel-2", args(steps[0]).getString("id"))
-        assertEquals("新名", JSONObject((steps[1] as Step.SetSettings).json).getString("device_name"))
-        assertEquals("设备号已改，显示名称未保存（x）", SyncModel.renameFailure(1, "x"))
-        assertEquals("x", SyncModel.renameFailure(0, "x"))
+        assertEquals(Plan.Invalid("设备号只能用小写字母、数字和短横线"), SyncModel.deviceIdSteps("pixel", "Pixel"))
+        assertEquals(Plan.Invalid("设备号不能以短横线开头或结尾"), SyncModel.deviceIdSteps("pixel", "-p"))
+        assertEquals(Plan.Run(emptyList()), SyncModel.deviceIdSteps("pixel", " pixel "))
+        val id = runSteps(SyncModel.deviceIdSteps("pixel", "pixel-2")).single()
+        assertEquals("rename_device", cmd(id).op)
+        assertEquals("pixel-2", args(id).getString("id"))
+        assertEquals(Plan.Run(emptyList()), SyncModel.deviceNameSteps(saved, " Pixel "))
+        val name = runSteps(SyncModel.deviceNameSteps(saved, "新名")).single()
+        assertEquals("新名", JSONObject((name as Step.SetSettings).json).getString("device_name"))
+        assertTrue(SyncModel.deviceNameSteps(saved, "长".repeat(SyncModel.DEVICE_NAME_MAX + 1)) is Plan.Invalid)
+    }
+
+    /** 四种对话框：初值、没变直接关、不合法给原因、合法给对应命令 */
+    @Test
+    fun fieldDialogPlans() {
+        val saved = webdav.copy(deviceName = "Pixel")
+        assertEquals("Pixel", SyncModel.fieldInitial(SyncModel.EditField.NAME, "pixel", saved, "家里"))
+        assertEquals("pixel", SyncModel.fieldInitial(SyncModel.EditField.DEVICE_ID, "pixel", saved, "家里"))
+        assertEquals("", SyncModel.fieldInitial(SyncModel.EditField.GROUP_NEW, "pixel", saved, "家里"))
+        assertEquals("家里", SyncModel.fieldInitial(SyncModel.EditField.GROUP_RENAME, "pixel", saved, "家里"))
+
+        // 还没读到本机设备号时不发改号
+        assertTrue(SyncModel.fieldPlan(SyncModel.EditField.DEVICE_ID, "pixel-2", "", saved, "") is Plan.Invalid)
+        assertEquals("rename_device", cmd(runSteps(SyncModel.fieldPlan(SyncModel.EditField.DEVICE_ID, "pixel-2", "pixel", saved, "")).single()).op)
+        assertEquals(Plan.Run(emptyList()), SyncModel.fieldPlan(SyncModel.EditField.NAME, "Pixel", "pixel", saved, ""))
+
+        // 新建组：组名可空
+        val leave = runSteps(SyncModel.fieldPlan(SyncModel.EditField.GROUP_NEW, " ", "pixel", saved, "家里")).single()
+        assertEquals("leave_group", cmd(leave).op)
+        assertEquals("{}", cmd(leave).args)
+        assertEquals("办公室", args(runSteps(SyncModel.fieldPlan(SyncModel.EditField.GROUP_NEW, "办公室", "pixel", saved, "")).single()).getString("name"))
+
+        // 重命名：不能为空，与现名相同不发
+        assertEquals(Plan.Invalid("组名不能为空"), SyncModel.fieldPlan(SyncModel.EditField.GROUP_RENAME, "  ", "pixel", saved, "家里"))
+        assertEquals(Plan.Run(emptyList()), SyncModel.fieldPlan(SyncModel.EditField.GROUP_RENAME, " 家里 ", "pixel", saved, "家里"))
+        assertEquals("set_group_name", cmd(runSteps(SyncModel.fieldPlan(SyncModel.EditField.GROUP_RENAME, "公司", "pixel", saved, "家里")).single()).op)
+    }
+
+    /** 对话框里的说明一行写得下 */
+    @Test
+    fun fieldHintsAreShort() {
+        for (f in SyncModel.EditField.entries) assertTrue("$f", f.hint.length <= 28)
+    }
+
+    @Test
+    fun resetReadyNeedsWordKeyAndIdle() {
+        assertFalse(SyncModel.resetReady("", "", false))
+        assertTrue(SyncModel.resetReady(" 重置远端 ", "", false))
+        assertFalse("忙时不可点", SyncModel.resetReady("重置远端", "", true))
+        assertFalse("指定的密钥不合法", SyncModel.resetReady("重置远端", "abc", false))
+        assertTrue(SyncModel.resetReady("重置远端", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRST", false))
+    }
+
+    @Test
+    fun usageValuePlacement() {
+        assertTrue(SyncModel.usageValueInline("12.5 MB"))
+        assertTrue(SyncModel.usageValueInline(SyncModel.UNREFERENCED_UNKNOWN))
+        assertFalse(SyncModel.usageValueInline("学习数据 1.0 KB · 打字统计 2.0 KB"))
+        assertEquals("将清除 2 台设备留在存储里的数据，无法恢复。", SyncModel.purgeConfirmText(2))
     }
 
     @Test
@@ -744,6 +810,44 @@ class SyncModelTest {
         assertEquals("已移除的设备（x）", SyncModel.deviceUsageLabel("x", roster))
         // 名册没取到：只显示设备号
         assertEquals("x", SyncModel.deviceUsageLabel("x", emptyList()))
+    }
+
+    @Test
+    fun devicesSummaryCountsGroupsAndPurge() {
+        val d = SyncModel.Device(id = "a", group = "g1")
+        assertEquals("读取中…", SyncModel.devicesSummary(emptyList(), "", 0))
+        assertEquals("读取失败", SyncModel.devicesSummary(emptyList(), "超时", 0))
+        assertEquals("共 1 台", SyncModel.devicesSummary(listOf(d), "超时", 0))
+        val two = listOf(d, d.copy(id = "b"), d.copy(id = "c", group = "g2"))
+        assertEquals("共 3 台 · 2 组", SyncModel.devicesSummary(two, "", 0))
+        assertEquals("共 3 台 · 2 组 · 有数据待清理", SyncModel.devicesSummary(two, "", 1))
+        for (t in listOf(SyncModel.devicesSummary(two, "", 12), SyncModel.RECONFIGURE_DESC, SyncModel.ACCOUNT_CENTER_DESC, SyncModel.RELOGIN_DESC)) {
+            assertTrue(t, t.length <= 20)
+        }
+    }
+
+    @Test
+    fun accountCenterOnlyForOfficialHttps() {
+        val official = Form(kind = BackendKind.OFFICIAL)
+        val st = SyncModel.Status(official = SyncModel.Official(manageUrl = "https://x.example/m"))
+        assertEquals("https://x.example/m", SyncModel.accountCenterUrl(official, st))
+        assertNull("非官方不出", SyncModel.accountCenterUrl(webdav, st))
+        assertNull("只开 https", SyncModel.accountCenterUrl(official, SyncModel.Status(official = SyncModel.Official(manageUrl = "http://x.example/m"))))
+        assertNull("还没取到账号状态", SyncModel.accountCenterUrl(official, SyncModel.Status()))
+    }
+
+    @Test
+    fun usageDetailOnlyAfterCounted() {
+        assertFalse(SyncModel.usageHasDetail(SyncModel.Status()))
+        assertTrue(SyncModel.usageHasDetail(SyncModel.parseStatus(usageJson)))
+    }
+
+    @Test
+    fun purgeNestsUnderDevices() {
+        assertEquals(SyncFlow.DEVICES.title to SyncFlow.PURGE.title, SyncFlow.openFrom(SyncFlow.PURGE))
+        assertEquals(SyncFlow.DEVICES.title to null, SyncFlow.up(SyncFlow.DEVICES.title, SyncFlow.PURGE.title))
+        assertEquals(SyncFlow.GROUP.title to SyncFlow.GROUP_JOIN.title, SyncFlow.openFrom(SyncFlow.GROUP_JOIN))
+        assertEquals(SyncFlow.GROUP_JOIN, SyncFlow.current(SyncFlow.GROUP.title, SyncFlow.GROUP_JOIN.title))
     }
 
     @Test
@@ -1296,5 +1400,70 @@ class SyncModelTest {
         for (p in listOf("windows", "macos", "linux", "")) assertFalse(p, SyncModel.isSameClass(p))
         assertEquals("HarmonyOS", SyncModel.platformText("harmonyos"))
         assertEquals("HarmonyOS 电脑", SyncModel.platformText("harmonyos_pc"))
+    }
+
+    // ── 向导页顶与按钮 ──
+
+    @Test
+    fun wizHeadNumbersAndTitles() {
+        val first = SyncModel.wizHead(WizStep.STORAGE, false, false, false, reconfigure = false)
+        assertEquals("第 1/5 步 · 连接存储", first.heading)
+        assertEquals(SyncModel.WIZ_INFO_FIRST, first.info)
+        assertEquals(SyncModel.WIZ_INFO_RECONFIGURE, SyncModel.wizHead(WizStep.STORAGE, false, false, false, reconfigure = true).info)
+        assertEquals("第 2/5 步 · 登录清风账号", SyncModel.wizHead(WizStep.LOGIN, false, false, false, false).heading)
+        // 内容步与密钥步的顺序随远端有无库变化
+        assertEquals("第 3/5 步 · 同步内容", SyncModel.wizHead(WizStep.CONTENT, true, false, false, false).heading)
+        assertEquals("第 3/5 步 · 加入同步库", SyncModel.wizHead(WizStep.KEY, false, false, true, false).heading)
+        assertEquals("第 4/5 步 · 生成同步密钥", SyncModel.wizHead(WizStep.KEY, true, false, false, false).heading)
+        assertEquals("第 4/5 步 · 创建同步库", SyncModel.wizHead(WizStep.KEY, true, true, false, false).heading)
+        val done = SyncModel.wizHead(WizStep.DONE, false, false, false, false)
+        assertEquals("设置完成", done.heading)
+        assertNull(done.lead)
+    }
+
+    /** 页顶说明一行写得下，长的进 ⓘ */
+    @Test
+    fun wizLeadsAreShort() {
+        for (step in WizStep.entries) for (remoteInit in listOf(false, true)) {
+            val lead = SyncModel.wizHead(step, false, false, remoteInit, false).lead ?: continue
+            assertTrue("$step $lead", lead.length <= 20)
+        }
+        for (t in listOf(SyncModel.ID_MINE_DESC, SyncModel.ID_RESTORE_DESC, SyncModel.ID_JOIN_DESC, SyncModel.ID_NEW_GROUP_DESC, SyncModel.idNewDeviceDesc("pixel"))) {
+            assertTrue(t, t.length <= 24)
+        }
+    }
+
+    @Test
+    fun wizPrimaryPerStep() {
+        assertNull("登录步自动往下走", SyncModel.wizPrimaryText(WizStep.LOGIN, false, false, false, false))
+        assertEquals("下一步", SyncModel.wizPrimaryText(WizStep.STORAGE, false, false, false, false))
+        assertEquals("确定", SyncModel.wizPrimaryText(WizStep.IDENTITY, false, false, false, false))
+        assertEquals("完成", SyncModel.wizPrimaryText(WizStep.DONE, false, false, false, false))
+        assertEquals("生成同步密钥", SyncModel.wizPrimaryText(WizStep.KEY, false, false, false, false))
+        assertEquals("用这把密钥建库", SyncModel.wizPrimaryText(WizStep.KEY, false, false, true, false))
+        assertEquals("创建同步库", SyncModel.wizPrimaryText(WizStep.KEY, false, false, false, true))
+        assertEquals("下一步", SyncModel.wizPrimaryText(WizStep.KEY, false, true, false, false))
+        assertEquals("下一步", SyncModel.wizPrimaryText(WizStep.KEY, true, false, false, false))
+    }
+
+    @Test
+    fun wizPrimaryEnabledRules() {
+        fun en(step: WizStep, busy: Boolean = false, testOk: Boolean = false, remoteInit: Boolean = false, newKey: Boolean = false, ack: Boolean = false, id: Boolean = false) =
+            SyncModel.wizPrimaryEnabled(step, busy, testOk, remoteInit, newKey, ack, id)
+        assertTrue(en(WizStep.STORAGE))
+        assertFalse("忙时都不可点", en(WizStep.STORAGE, busy = true))
+        assertFalse(en(WizStep.TEST))
+        assertTrue(en(WizStep.TEST, testOk = true))
+        assertFalse(en(WizStep.LOGIN))
+        assertTrue("还没生成：主按钮就是生成", en(WizStep.KEY))
+        assertFalse("生成后没勾已保存", en(WizStep.KEY, newKey = true))
+        assertTrue(en(WizStep.KEY, newKey = true, ack = true))
+        assertTrue(en(WizStep.KEY, remoteInit = true))
+        assertFalse(en(WizStep.IDENTITY))
+        assertTrue(en(WizStep.IDENTITY, id = true))
+        assertTrue(SyncModel.wizShowBack(WizStep.TEST, false))
+        assertFalse("显示新密钥时只能往前", SyncModel.wizShowBack(WizStep.KEY, true))
+        assertFalse(SyncModel.wizShowBack(WizStep.STORAGE, false))
+        assertFalse(SyncModel.wizShowBack(WizStep.DONE, false))
     }
 }

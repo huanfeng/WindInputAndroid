@@ -11,6 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,6 +44,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -86,6 +94,149 @@ internal fun TitleTextAction(text: String, onClick: () -> Unit) {
     )
 }
 
+/** 子页底部固定按钮栏的挂点：设置页每屏一个，子页用 [FlowPage] 挂上按钮，离开时自动摘掉 */
+internal class PageBar {
+    var content by mutableStateOf<(@Composable () -> Unit)?>(null)
+}
+
+/** 当前屏的 [PageBar]；不在设置页的屏里（如底部弹层）为空，按钮随内容排 */
+internal val LocalPageBar = staticCompositionLocalOf<PageBar?> { null }
+
+/** 子页按钮栏上的一个按钮 */
+internal data class PageAction(
+    val text: String,
+    val enabled: Boolean = true,
+    /** 危险操作（清除、重置）：用警示色 */
+    val danger: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/**
+ * 子页骨架：页顶一行短说明（长说明进 ⓘ）、内容、底部固定按钮栏。
+ *
+ * 按钮栏贴在屏幕底部（软键盘弹起时让到键盘上方），内容多时在它上方滚动；只有一个主按钮（主题色，
+ * 危险操作用警示色），可再带一个次按钮（如「上一步」）。不放「取消」：返回即取消。
+ * 没有按钮的子页只用页顶说明这一部分。
+ */
+@Composable
+internal fun FlowPage(
+    intro: String? = null,
+    info: String? = null,
+    infoTitle: String = "说明",
+    /** 说明上方一行加重的标题（向导的「第 N/5 步 · 步骤名」） */
+    heading: String? = null,
+    primary: PageAction? = null,
+    secondary: PageAction? = null,
+    /** 按钮栏正上方的一行（进度、错误）：长表单滚动时也看得见 */
+    note: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    if (heading != null) PageHeading(heading)
+    if (intro != null) PageIntro(intro, infoTitle, info)
+    content()
+    if (primary == null && secondary == null) {
+        note?.invoke()
+        return
+    }
+    val bar = LocalPageBar.current
+    if (bar == null) {
+        PageButtons(primary, secondary, note)
+        return
+    }
+    val p by rememberUpdatedState(primary)
+    val s by rememberUpdatedState(secondary)
+    val n by rememberUpdatedState(note)
+    DisposableEffect(bar) {
+        bar.content = { PageButtons(p, s, n) }
+        onDispose { bar.content = null }
+    }
+}
+
+@Composable
+private fun PageHeading(text: String) {
+    Text(
+        text = text,
+        modifier = Modifier.padding(start = 16.dp),
+        style = MiuixTheme.textStyles.headline1,
+        fontWeight = FontWeight.Medium,
+    )
+}
+
+/** 子页页顶的说明：小字一行，与卡片内文对齐；有长说明时 ⓘ 跟在后面 */
+@Composable
+private fun PageIntro(text: String, infoTitle: String, info: String?) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = text,
+            modifier = Modifier.weight(1f, fill = false),
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        if (info != null) InfoButton(infoTitle, info)
+    }
+}
+
+/** 按钮栏：次按钮在左、主按钮在右，等宽；底色同页面，内容从它下面滚过 */
+@Composable
+private fun PageButtons(primary: PageAction?, secondary: PageAction?, note: (@Composable () -> Unit)?) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MiuixTheme.colorScheme.surface)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+            .padding(top = 4.dp),
+    ) {
+        note?.invoke()
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            secondary?.let { PageButton(it, main = false) }
+            primary?.let { PageButton(it, main = true) }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.PageButton(a: PageAction, main: Boolean) {
+    val colors = when {
+        !main -> ButtonDefaults.textButtonColors()
+        a.danger -> ButtonDefaults.textButtonColors(
+            color = MiuixTheme.colorScheme.error,
+            textColor = MiuixTheme.colorScheme.onError,
+        )
+        else -> ButtonDefaults.textButtonColorsPrimary()
+    }
+    TextButton(text = a.text, onClick = a.onClick, enabled = a.enabled, colors = colors, modifier = Modifier.weight(1f))
+}
+
+/** 列表对话框：标题 + 一列可点的行，点一项即关（安卓「长按菜单 / 操作列表」的样子） */
+@Composable
+internal fun ActionListDialog(title: String, items: List<Pair<String, () -> Unit>>, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Card(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
+            Column(Modifier.padding(vertical = 12.dp)) {
+                Text(
+                    title,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                )
+                for ((label, run) in items) {
+                    BasicComponent(
+                        title = label,
+                        onClick = {
+                            onDismiss()
+                            run()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** 对话框底部按钮行：靠右，按钮之间留空（miuix 按钮自带底色，贴在一起像一整块） */
 @Composable
 internal fun DialogButtons(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
@@ -96,7 +247,7 @@ internal fun DialogButtons(modifier: Modifier = Modifier, content: @Composable R
     )
 }
 
-/** 确认对话框：标题、一段说明、取消 / [confirmText] */
+/** 确认对话框：标题、一段说明、取消 / [confirmText]；[danger]（删除、清空、重置、离开）时确认键用警示色，否则主题色 */
 @Composable
 internal fun ConfirmDialog(
     title: String,
@@ -104,6 +255,7 @@ internal fun ConfirmDialog(
     confirmText: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    danger: Boolean = false,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Card(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
@@ -114,7 +266,15 @@ internal fun ConfirmDialog(
                 Spacer(Modifier.height(16.dp))
                 DialogButtons {
                     TextButton(text = "取消", onClick = onDismiss)
-                    TextButton(text = confirmText, onClick = onConfirm)
+                    TextButton(
+                        text = confirmText,
+                        onClick = onConfirm,
+                        colors = if (danger) {
+                            ButtonDefaults.textButtonColors(color = MiuixTheme.colorScheme.error, textColor = MiuixTheme.colorScheme.onError)
+                        } else {
+                            ButtonDefaults.textButtonColorsPrimary()
+                        },
+                    )
                 }
             }
         }

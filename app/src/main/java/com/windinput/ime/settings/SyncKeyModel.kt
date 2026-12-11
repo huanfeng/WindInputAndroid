@@ -10,18 +10,26 @@ import org.json.JSONObject
 internal object SyncKeyModel {
     const val TITLE = "同步密钥"
     const val DESC = "加密同步与互联的全部内容"
-    const val VIEW_BTN = "查看与更换"
-    const val CHANGE_TITLE = "更换密钥"
+    const val CHANGE_TITLE = "更换"
     const val CHANGE_BTN = "更换"
-    const val PAGE_HINT = "加密同步与互联的全部内容；密钥相同即为同一个圈。"
-    const val SAVE_WARN = "它能解开全部同步数据。请离线保存，不要发给他人；丢失后已同步的数据将无法解开。"
+    const val PAGE_HINT = "加密同步与互联的全部内容"
     const val INFO = "密钥相同的设备属于同一个圈；数据同步与设备互联共用这把密钥。" +
-        "它能解开你的同步数据，请离线保存，不要发给他人。"
+        "它能解开你的同步数据，请离线保存，不要发给他人；丢失后已同步的数据将无法解开。"
+    const val OWN_TITLE = "本机密钥"
+    const val COPY_ROW = "复制密钥"
+    const val CIRCLE_ROW = "互通圈"
+    const val SAVE_NOTE = "请离线保存，丢失后已同步的数据无法解开"
+    const val LOADING = "正在读取…"
+    const val USE_OTHER = "使用其他密钥…"
+    const val USE_EXISTING = "使用已有密钥…"
+    const val GENERATE_ROW = "生成密钥"
+    const val GENERATE_DESC = "本机随机生成，不碰存储"
+    const val RESET_ROW = "重置远端"
+    const val RESET_ROW_DESC = "本机已在用同步库，换密钥要清空远端"
     const val NONE_DESC = "还没有密钥"
     const val COPY_TOAST = "密钥能解开你的同步数据，勿发给他人"
     const val GENERATE = "生成"
     const val SPECIFY = "指定密钥…"
-    const val DIALOG_TITLE = "指定同步密钥"
     const val DIALOG_HINT = "粘贴 52 字符的同步密钥，空格与连字符会自动忽略。密钥相同的设备会进入同一个圈。"
     const val LEAVE_CIRCLE_TITLE = "离开当前互联圈"
     const val LEAVE_CIRCLE_TEXT = "设置后本机会离开当前互通圈，与原来圈里的设备不再互通。"
@@ -68,12 +76,22 @@ internal object SyncKeyModel {
     /** 「服务器」卡里条目的说明：没有密钥时说没有，其余用统一描述 */
     fun entryDesc(state: KeyState): String = if (state == KeyState.NONE) NONE_DESC else DESC
 
-    /** 密钥行的说明：没有密钥时说没有，有时给圈号 */
-    fun summaryLine(state: KeyState, circle: String): String =
-        if (state == KeyState.NONE) NONE_DESC else ClipSyncModel.circleLabel(circle)
+    /** 「更换」卡里的行 */
+    enum class ChangeRow { GENERATE, SPECIFY, RESET }
+
+    /** 没密钥：生成或用已有的；有密钥：用其他的；已锁定：只能重置远端 */
+    fun changeRows(state: KeyState): List<ChangeRow> = when (state) {
+        KeyState.NONE -> listOf(ChangeRow.GENERATE, ChangeRow.SPECIFY)
+        KeyState.FREE, KeyState.CIRCLE -> listOf(ChangeRow.SPECIFY)
+        KeyState.LOCKED -> listOf(ChangeRow.RESET)
+    }
 
     /** 密钥遮罩（沿用「查看…」页的样式） */
     fun mask(key: String): String = SyncModel.maskKey(key)
+
+    /** 显示用的完整密钥：去掉原有分隔，每 4 位一组、空格隔开（窄屏可在组间换行）；复制仍用原串 */
+    fun grouped(key: String): String =
+        key.filter { it.isLetterOrDigit() }.chunked(4).joinToString(" ")
 
     /** 预检结果：[Ok] 带整理后的 52 字符大写串 */
     sealed interface Check {

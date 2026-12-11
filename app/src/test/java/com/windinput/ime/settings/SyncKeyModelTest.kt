@@ -116,8 +116,27 @@ class SyncKeyModelTest {
     fun summariesAreShort() {
         assertTrue(SyncKeyModel.DESC.length <= 20)
         assertTrue(SyncKeyModel.NONE_DESC.length <= 20)
-        assertEquals("互通圈 ab12cd", SyncKeyModel.summaryLine(KeyState.FREE, "ab12cd"))
-        assertEquals(SyncKeyModel.NONE_DESC, SyncKeyModel.summaryLine(KeyState.NONE, ""))
+        assertTrue(SyncKeyModel.SAVE_NOTE.length <= 20)
+        assertTrue(SyncKeyModel.RESET_ROW_DESC.length <= 20)
         assertNull(SyncModel.keyFromReply("{}"))
+    }
+
+    /** 没密钥：生成或用已有的；有密钥：用其他的；已锁定只能重置远端 */
+    @Test
+    fun changeRowsPerState() {
+        assertEquals(listOf(SyncKeyModel.ChangeRow.GENERATE, SyncKeyModel.ChangeRow.SPECIFY), SyncKeyModel.changeRows(KeyState.NONE))
+        assertEquals(listOf(SyncKeyModel.ChangeRow.SPECIFY), SyncKeyModel.changeRows(KeyState.FREE))
+        assertEquals(listOf(SyncKeyModel.ChangeRow.SPECIFY), SyncKeyModel.changeRows(KeyState.CIRCLE))
+        assertEquals(listOf(SyncKeyModel.ChangeRow.RESET), SyncKeyModel.changeRows(KeyState.LOCKED))
+    }
+
+    /** 显示时 4 位一组、空格隔开，原有连字符不论有无都一样 */
+    @Test
+    fun groupedKeyInFours() {
+        assertEquals("ABCD EFGH IJ", SyncKeyModel.grouped("ABCD-EFGH-IJ"))
+        assertEquals("ABCD EFGH IJ", SyncKeyModel.grouped("ABCDEFGHIJ"))
+        val g = SyncKeyModel.grouped(raw)
+        assertEquals(raw.filter { it.isLetterOrDigit() }, g.replace(" ", ""))
+        assertTrue(g.split(' ').dropLast(1).all { it.length == 4 })
     }
 }

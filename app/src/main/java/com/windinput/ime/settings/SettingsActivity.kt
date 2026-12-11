@@ -659,8 +659,11 @@ private fun Screen(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val titleActions = remember { TitleActions() }
+    val pageBar = remember { PageBar() }
     Scaffold(
         modifier = modifier,
+        // 子页的固定按钮栏（[FlowPage] 挂上）：贴底，软键盘弹起时自己让到键盘上方
+        bottomBar = { pageBar.content?.invoke() },
         topBar = {
             TopAppBar(
                 title = title,
@@ -678,21 +681,23 @@ private fun Screen(
             )
         },
     ) { padding ->
+        // 有按钮栏时可滚区域止于栏上沿（栏高已含导航栏与软键盘），否则滚到底再垫导航栏高度
+        val hasBar = pageBar.content != null
         key(route) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .overScrollVertical()
                     .nestedScroll(scrollBehavior.nestedScrollConnection)
-                    .padding(top = padding.calculateTopPadding())
+                    .padding(top = padding.calculateTopPadding(), bottom = if (hasBar) padding.calculateBottomPadding() else 0.dp)
                     .verticalScroll(rememberRestoringScrollState())
                     // 「添加词条」等有输入框的页：软键盘弹起时内容让出来，按钮不被挡
-                    .imePadding()
+                    .then(if (hasBar) Modifier else Modifier.imePadding())
                     .padding(horizontal = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                CompositionLocalProvider(LocalTitleActions provides titleActions) { content() }
-                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                CompositionLocalProvider(LocalTitleActions provides titleActions, LocalPageBar provides pageBar) { content() }
+                if (hasBar) Spacer(Modifier.height(4.dp)) else Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
         }
     }

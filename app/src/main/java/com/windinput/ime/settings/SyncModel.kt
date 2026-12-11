@@ -324,7 +324,6 @@ internal object SyncModel {
     fun officialWritable(o: Official): Boolean = o.state != "read_only" && o.state != "purged" && o.state != "none"
 
     /** 向导第 1 步选官方同步时的说明（没有地址与密码要填） */
-    const val OFFICIAL_LEAD = "点「下一步」会在浏览器打开清风账号的授权页，登录后回到这里继续。"
 
     /** 登录失效（wind_sync_ipc::RELOGIN，整串比对） */
     const val RELOGIN = "登录已失效，请重新登录"
@@ -339,9 +338,22 @@ internal object SyncModel {
     fun needsLogin(saved: Form, s: Status): Boolean =
         saved.kind == BackendKind.OFFICIAL && (!s.hasSecret || s.lastError == RELOGIN)
 
-    /** 存储卡：登录失效时的一行 */
-    const val ROW_RELOGIN = "需要登录"
+    /** 存储卡：登录失效时的一行（整行进登录） */
+    const val ROW_RELOGIN = "重新登录"
     const val RELOGIN_DESC = "登录已失效或尚未登录，登录后继续同步"
+
+    /** 存储卡里进向导、开账号中心的两行 */
+    const val ROW_RECONFIGURE = "重新配置"
+    const val RECONFIGURE_DESC = "更换同步存储或账号"
+    const val ROW_ACCOUNT_CENTER = "账号中心"
+    const val ACCOUNT_CENTER_DESC = "管理清风账号与套餐"
+
+    /** 账号中心的网址：只有官方同步、且是 https 才给（行才出现），否则 null */
+    fun accountCenterUrl(saved: Form, s: Status): String? =
+        s.official?.manageUrl?.takeIf { saved.kind == BackendKind.OFFICIAL && isHttpsUrl(it) }
+
+    /** 「已用空间」整行可点进明细：统计过才有明细 */
+    fun usageHasDetail(s: Status): Boolean = s.usage != null
 
     /** 云端只读时「重置远端」不可用的说明 */
     const val RESET_READ_ONLY = "云端数据只读，暂不能重置远端"
@@ -434,6 +446,7 @@ internal object SyncModel {
 
     /** 明细页底部的说明 */
     const val USAGE_NOTE = "按加密后的大小统计。旧版本保留 7 天后自动清理。"
+    const val USAGE_INTRO = "按加密后的大小统计"
 
     /** 空间大小：1024 进制，B 取整，KB 起一位小数 */
     fun usageSize(n: Long): String {
@@ -474,6 +487,9 @@ internal object SyncModel {
         return if (d.readable && d.name.isNotBlank()) d.name else id
     }
 
+    /** 明细的值够短就放在行右侧，长的（各设备的两项）放副标题，免得把标题挤成多行 */
+    fun usageValueInline(value: String): Boolean = value.length <= 12
+
     /** 明细页的各行 (名称, 值) */
     fun usageRows(u: Usage, roster: List<Device>): List<Pair<String, String>> {
         val rows = mutableListOf(
@@ -500,10 +516,25 @@ internal object SyncModel {
 
     // ───────────────────────────── 已移除设备的数据 ─────────────────────────────
 
-    /** 设备卡末行的值；没有已移除设备的数据返回空串（行隐藏） */
+    /** 设备列表页末行的值；没有已移除设备的数据返回空串（行隐藏） */
     fun purgeSummary(devs: List<String>): String = if (devs.isEmpty()) "" else "已移除设备的数据：${devs.size} 台"
 
+    /**
+     * 「设备」卡里进设备列表那一行的摘要：共几台（多于一组时带组数），有已移除设备的数据待清理时补一句；
+     * 名册没到时说读取中或读取失败。
+     */
+    fun devicesSummary(devs: List<Device>, err: String, removedWithData: Int): String {
+        if (devs.isEmpty()) return if (err.isNotEmpty()) "读取失败" else "读取中…"
+        val groups = devs.map { it.group }.distinct().size
+        val head = if (groups > 1) "共 ${devs.size} 台 · $groups 组" else "共 ${devs.size} 台"
+        return if (removedWithData > 0) "$head · 有数据待清理" else head
+    }
+
     const val PURGE_WARN = "清除后其他设备的次数会减去它们的部分，无法恢复"
+    const val PURGE_INTRO = "这些设备已移除，数据仍留在存储里"
+    const val PURGE_LINE = "清除后无法恢复"
+
+    fun purgeConfirmText(n: Int): String = "将清除 $n 台设备留在存储里的数据，无法恢复。"
 
     /** 逐个清除：每台设备一条 `purge_device` */
     fun purgeSteps(devs: List<String>): List<Step> =
@@ -895,7 +926,8 @@ internal object SyncModel {
     fun relocatedWithoutSecret(saved: Form, new: Form, secret: String): Boolean =
         secret.isEmpty() && backendLocationChanged(saved, new)
 
-    const val SKIP_CERT_LABEL = "跳过证书验证（自签名证书的自建服务）"
+    const val SKIP_CERT_LABEL = "跳过证书验证"
+    const val SKIP_CERT_ON = "已跳过：无法确认连到的是你的服务器"
 
     /** 勾选「跳过证书验证」后的提示 */
     const val SKIP_CERT_WARN = "跳过后无法确认连到的是不是你的服务器，存储密码可能被冒充者截获；同步内容仍在本机加密。只在自建服务用自签名证书时打开。"
@@ -1106,7 +1138,6 @@ internal object SyncModel {
     /** 核心对密钥不对的报错 */
     const val WRONG_KEY = "同步密钥不对"
 
-    const val KEY_SAVED_HINT = "请保存好同步密钥，其他设备加入时要用；丢失后无法解开已同步的数据"
     const val KEY_ACK = "我已保存同步密钥"
     const val KEY_PLACEHOLDER = "粘贴同步密钥"
     const val RESET_DESC = "清空远端数据并换新同步密钥"
@@ -1129,6 +1160,14 @@ internal object SyncModel {
 
     /** 照打的文字对上了才放行重置（忽略首尾空白） */
     fun resetWordOk(typed: String): Boolean = typed.trim() == RESET_CONFIRM_WORD
+
+    /** 「重置远端」按钮可点：确认词对上、指定的密钥（可空）合法、没有命令在途 */
+    fun resetReady(typed: String, key: String, busy: Boolean): Boolean =
+        !busy && resetWordOk(typed) && SyncKeyModel.resetKeyCheck(key) is SyncKeyModel.Check.Ok
+
+    const val RESET_INTRO = "清空远端数据，以本机数据重建并换新密钥"
+    const val RESET_CONFIRM_TEXT = "远端的全部同步数据将被删除，不可撤销。"
+    const val RESET_DONE = "远端已重置，请保存新的同步密钥"
 
     /** 清除同步配置：本机回到未配置，不动词库、学习数据与远端 */
     fun clearConfigSteps(): List<Step> = listOf(Step.Command("clear_config", JSONObject().put("confirm", true).toString()))
@@ -1190,6 +1229,89 @@ internal object SyncModel {
         WizStep.TEST, WizStep.LOGIN, WizStep.KEY -> WizStep.STORAGE
         else -> null
     }
+
+    /** 向导每一步页顶：加重的「第 N/5 步 · 步骤名」、一句短说明、ⓘ 里的长说明（可空） */
+    data class WizHead(val heading: String, val lead: String?, val info: String?)
+
+    fun wizHead(step: WizStep, contentFirst: Boolean, fromLink: Boolean, remoteInit: Boolean, reconfigure: Boolean): WizHead {
+        val (title, lead, info) = when (step) {
+            WizStep.STORAGE -> Triple(
+                "连接存储",
+                "同步数据在本机加密后存到你选的存储",
+                if (reconfigure) WIZ_INFO_RECONFIGURE else WIZ_INFO_FIRST,
+            )
+            WizStep.LOGIN -> Triple("登录清风账号", "同步数据仍在本机加密后才上传", null)
+            WizStep.TEST -> Triple("测试连接", "保存存储设置并检查能否连上", WIZ_INFO_TEST)
+            WizStep.CONTENT -> Triple("同步内容", "词库、短语和设置始终同步", null)
+            WizStep.KEY -> if (remoteInit) {
+                Triple("加入同步库", "粘贴其他设备上的同步密钥", WIZ_INFO_JOIN)
+            } else {
+                Triple(if (fromLink) "创建同步库" else "生成同步密钥", "存储里还没有同步库", WIZ_INFO_CREATE)
+            }
+            WizStep.IDENTITY -> Triple("本机身份", "选择本机以什么身份加入", WIZ_INFO_IDENTITY)
+            WizStep.DONE -> Triple("设置完成", null, null)
+        }
+        val n = step.number(contentFirst)
+        return WizHead(if (n == null) title else "第 $n/5 步 · $title", lead, info)
+    }
+
+    /**
+     * 向导底部主按钮的文字；null = 没有主按钮（登录步成功后自动往下走）。
+     * 远端没有库、还没生成密钥时，主按钮就是「生成 / 建库」本身；生成后要勾「已保存」才能下一步。
+     */
+    fun wizPrimaryText(step: WizStep, remoteInit: Boolean, hasNewKey: Boolean, ownKey: Boolean, fromLink: Boolean): String? = when (step) {
+        WizStep.LOGIN -> null
+        WizStep.IDENTITY -> "确定"
+        WizStep.DONE -> "完成"
+        WizStep.KEY -> when {
+            remoteInit || hasNewKey -> "下一步"
+            fromLink -> "创建同步库"
+            ownKey -> "用这把密钥建库"
+            else -> "生成同步密钥"
+        }
+        else -> "下一步"
+    }
+
+    fun wizPrimaryEnabled(
+        step: WizStep,
+        busy: Boolean,
+        testOk: Boolean,
+        remoteInit: Boolean,
+        hasNewKey: Boolean,
+        keyAck: Boolean,
+        idLoaded: Boolean,
+    ): Boolean = !busy && when (step) {
+        WizStep.TEST -> testOk
+        WizStep.LOGIN -> false
+        WizStep.KEY -> remoteInit || !hasNewKey || keyAck
+        WizStep.IDENTITY -> idLoaded
+        else -> true
+    }
+
+    /** 「上一步」：有上一步可回、且没在显示刚生成的密钥（那时只能往前） */
+    fun wizShowBack(step: WizStep, hasNewKey: Boolean): Boolean = backStep(step) != null && !hasNewKey
+
+    const val WIZ_INFO_FIRST = "按 5 步完成配置：连接存储、测试连接、选择同步内容、设置同步密钥、确认本机身份。"
+    const val WIZ_INFO_RECONFIGURE =
+        "重新走一遍配置，用来修改存储地址、账号密码或换到另一个存储。表单已填入当前存储，密码留空则沿用；点「下一步」即保存存储设置。"
+    const val WIZ_INFO_TEST = "检查能否连上、存储里有没有同步数据。连不上时点「上一步」检查地址与密码，或稍后重试。"
+    const val WIZ_INFO_CREATE = "同步数据在本机用同步密钥加密后才上传，存储服务看不到内容。生成后本机就是第一台设备，其他设备加入时粘贴这串密钥。"
+    const val WIZ_INFO_JOIN = "存储里已有同步库。在其他设备的「同步与互联」→「同步密钥」里复制密钥。"
+    const val WIZ_INFO_IDENTITY = "存储里已有设备。确认之前本机不会同步。"
+    const val WIZ_TEST_FAILED = "连不上：点「上一步」检查地址与密码"
+    const val WIZ_LINK_KEY_NOTE = "已按配置文本填好，可修改；清空则随机生成"
+    const val OFFICIAL_SHORT = "下一步会在浏览器登录清风账号"
+    const val OWN_KEY_DESC = "不随机生成，粘贴一把已有的"
+    const val KEY_NEW_TITLE = "新的同步密钥"
+
+    /** 身份选项的副标题（向导第 4 步与确认身份共用） */
+    const val ID_MINE_DESC = "沿用原设备号与组，以组内设置为准"
+    fun idNewDeviceDesc(myId: String): String = "改用新设备号（如 $myId-2），单独成组"
+    const val ID_RESTORE_DESC = "沿用它的设备号与组，以组内设置为准"
+    const val ID_JOIN_DESC = "以组内设置为准"
+    const val ID_NEW_GROUP_DESC = "单独成组，保留本机设置"
+    const val ID_INTRO = "确认之前本机不会同步"
+    const val ID_INFO = "本机已加入同步，但还没确认身份。选择本机以什么身份加入：沿用原来的设备、加入已有组，或单独成组。"
 
     /** 完成页的一句话，按从哪一步结束区分 */
     fun doneText(from: WizStep, mode: String): String = when {
@@ -1510,20 +1632,51 @@ internal object SyncModel {
         return s to err
     }
 
-    /** 改号保存的步骤：设备号变了先 `rename_device`，显示名称变了再写设置；都没变为空 */
-    fun renameSteps(curId: String, newId: String, saved: Form, newName: String): Plan {
-        val (id, idErr) = checkDeviceId(newId)
-        if (idErr != null) return Plan.Invalid(idErr)
-        val (name, nameErr) = checkDeviceName(newName)
-        if (nameErr != null) return Plan.Invalid(nameErr)
-        val steps = mutableListOf<Step>()
-        if (id != curId) steps += Step.Command("rename_device", JSONObject().put("id", id).toString())
-        if (name != saved.deviceName.trim()) steps += Step.SetSettings(saved.copy(deviceName = name).toSettingsJson())
-        return Plan.Run(steps)
+    /** 改设备号：变了发 `rename_device`，没变为空 */
+    fun deviceIdSteps(curId: String, newId: String): Plan {
+        val (id, err) = checkDeviceId(newId)
+        if (err != null) return Plan.Invalid(err)
+        return Plan.Run(if (id == curId) emptyList() else listOf(Step.Command("rename_device", JSONObject().put("id", id).toString())))
     }
 
-    /** 改号已成功而显示名称没存上时，要让用户知道 */
-    fun renameFailure(index: Int, e: String): String = if (index > 0) "设备号已改，显示名称未保存（$e）" else e
+    /** 改显示名称：变了写设置，没变为空 */
+    fun deviceNameSteps(saved: Form, newName: String): Plan {
+        val (name, err) = checkDeviceName(newName)
+        if (err != null) return Plan.Invalid(err)
+        return Plan.Run(if (name == saved.deviceName.trim()) emptyList() else listOf(Step.SetSettings(saved.copy(deviceName = name).toSettingsJson())))
+    }
+
+    /** 同步页里点开对话框改的单个值：标题、输入框标签、对话框里的一句说明、出错时的动作名 */
+    enum class EditField(val title: String, val label: String, val hint: String, val action: String) {
+        NAME("显示名称", "留空用系统设备名", "其他设备上看到的本机名字", "修改显示名称"),
+        DEVICE_ID("设备号", "小写字母、数字、短横线", "区分同一存储里的各台设备；与另一台撞号时给本机换一个", "修改设备号"),
+        GROUP_NEW("新建独立组", "组名（可不填）", "本机退出当前组，单独成组", "新建独立组"),
+        GROUP_RENAME("重命名本组", "新的组名", "只改组的显示名，组内设备不变", "重命名本组"),
+    }
+
+    /** 对话框打开时的初值 */
+    fun fieldInitial(f: EditField, device: String, saved: Form, groupName: String): String = when (f) {
+        EditField.NAME -> saved.deviceName
+        EditField.DEVICE_ID -> device
+        EditField.GROUP_NEW -> ""
+        EditField.GROUP_RENAME -> groupName
+    }
+
+    /** 对话框「确定」要发的步骤；没变为空（直接关框），不合法给原因（显示在框内） */
+    fun fieldPlan(f: EditField, input: String, device: String, saved: Form, groupName: String): Plan = when (f) {
+        EditField.NAME -> deviceNameSteps(saved, input)
+        EditField.DEVICE_ID -> if (device.isEmpty()) Plan.Invalid("还没读到本机设备号，请稍后再试") else deviceIdSteps(device, input)
+        EditField.GROUP_NEW -> checkGroupName(input, false).let { (n, e) ->
+            if (e != null) Plan.Invalid(e) else Plan.Run(groupChangeCommands(GroupChange.NewGroup(n)))
+        }
+        EditField.GROUP_RENAME -> checkGroupName(input, true).let { (n, e) ->
+            when {
+                e != null -> Plan.Invalid(e)
+                n == groupName.trim() -> Plan.Run(emptyList())
+                else -> Plan.Run(groupChangeCommands(GroupChange.Rename(n)))
+            }
+        }
+    }
 
     /** 校验组名：去首尾空白，超长拒绝；[required] 时不能为空 */
     fun checkGroupName(name: String, required: Boolean): Pair<String, String?> {
@@ -1559,6 +1712,16 @@ internal object SyncModel {
     /** 加入已有组前的确认文案 */
     fun joinConfirmText(theirs: Boolean): String =
         if (theirs) "本机设置将被组内设置替换（已备份）" else "组内其他设备的设置将被本机替换"
+
+    /** 同步组页顶部的当前组：组名（没有用组号）· N 台；名册没到时只写组名 */
+    fun currentGroupLine(group: String, groupName: String, devs: List<Device>): String {
+        val name = groupName.ifEmpty { group }
+        val n = groupDevices(devs, group).firstOrNull { it.id == group }?.devices?.size ?: 0
+        return if (n == 0) name else "$name · $n 台"
+    }
+
+    /** 「加入其他组」行的说明 */
+    fun joinableSummary(n: Int): String = if (n == 0) "没有可加入的其他组" else "$n 个组可加入"
 
     /** 「显示名称」行的值：名册里的显示名，还没有时退回设置里的名称 */
     fun displayName(s: Status, saved: Form): String = s.deviceName.trim().ifEmpty { saved.deviceName.trim() }.ifEmpty { "未设置" }
@@ -1790,34 +1953,45 @@ internal object SyncModel {
     const val LINK_PASS_HINT = "导入口令（至少 8 位，留空则不加密）"
     const val LINK_EXPORT_LEAD = "配置文本含存储设置与同步密钥。在其他设备的同步页点「从配置文本导入」，粘贴即可加入。"
     const val LINK_IMPORT_LEAD = "粘贴在另一台设备上复制的配置文本；存储与同步密钥会填好，之后照常一步步确认。"
+    const val LINK_IMPORT_INTRO = "粘贴另一台设备复制的配置文本"
+    const val LINK_EXPORT_INTRO = "其他设备粘贴后即可加入同步"
+    const val LINK_WARN_SHORT = "含同步密钥，只在自己的设备间使用"
+    const val LINK_COPY = "复制配置文本"
     const val LINK_TRUST_WARN = "只导入你自己导出的配置文本。导入后本机词库与设置会上传到这个存储。"
     const val LINK_REPLACE_WARN = "将替换当前存储与同步密钥；原存储里的冲突副本与其他设备的统计不会清理。"
 }
 
-/** 同步页的子页：[title] 即路由名与标题栏文字，走设置页统一的导航（进出动画、返回保留滚动位置） */
-internal enum class SyncFlow(val title: String) {
+/**
+ * 同步页的子页：[title] 即路由名与标题栏文字，走设置页统一的导航（进出动画、返回保留滚动位置）。
+ * [parent] 非空的是二级子页（路由的 detail 层），只从它的上级进入，返回回到上级。
+ */
+internal enum class SyncFlow(val title: String, val parent: SyncFlow? = null) {
     WIZARD("配置向导"),
     LINK_IMPORT("从配置文本导入"),
     LINK_EXPORT("导出配置文本"),
     IDENTITY("确认本机身份"),
-    RENAME("名称与设备号"),
-    GROUP("修改同步组"),
+    GROUP("同步组"),
+    GROUP_JOIN("加入其他组", GROUP),
     KEY_VIEW("同步密钥"),
     RESET("重置远端"),
-    PURGE("清除已移除设备的数据"),
-    USAGE("空间占用");
+    DEVICES("设备列表"),
+    PURGE("清除已移除设备的数据", DEVICES),
+    USAGE("空间占用"),
+    PAIR("设备配对"),
+    PAIR_HOST("添加设备", PAIR),
+    CLIP_OPTIONS("更多选项"),
+    TRANSFER("互传记录");
 
     companion object {
         fun of(title: String?): SyncFlow? = entries.firstOrNull { it.title == title }
 
-        /** 当前子页：三层路由时取最深一层 */
+        /** 当前子页：二级子页取 detail，否则取 sub */
         fun current(sub: String?, detail: String?): SyncFlow? = of(detail ?: sub)
 
-        /** 从当前位置打开 [f] 后的 (sub, detail)：都是一级子页 */
-        @Suppress("UNUSED_PARAMETER")
-        fun openFrom(sub: String?, f: SyncFlow): Pair<String, String?> = f.title to null
+        /** 打开 [f] 后的 (sub, detail)：二级子页挂在它的上级之下，一级子页清掉 detail */
+        fun openFrom(f: SyncFlow): Pair<String, String?> = f.parent?.let { it.title to f.title } ?: (f.title to null)
 
-        /** 关闭当前子页后的 (sub, detail)：回上一层 */
+        /** 关闭当前子页后的 (sub, detail)：二级回上级，一级回主页面 */
         fun up(sub: String?, detail: String?): Pair<String?, String?> = if (detail != null) sub to null else null to null
     }
 }

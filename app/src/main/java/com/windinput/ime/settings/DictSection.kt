@@ -231,6 +231,7 @@ private fun DictContent(
             title = "清空个人词",
             text = "「${schema.name}」的个人词全部删除，不能恢复。",
             confirmText = "清空",
+            danger = true,
             onConfirm = {
                 confirmClear = false
                 write("已清空") { it.userWordsClear(schema.id) }

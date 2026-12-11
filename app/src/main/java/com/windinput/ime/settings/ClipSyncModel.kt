@@ -34,9 +34,11 @@ internal object ClipSyncModel {
     const val RECEIVE_OPEN = "点通知打开"
     const val RECEIVE_OPEN_INFO = "选「所在目录」会用文件管理器打开接收目录，不同类型的文件打开方式不统一时更省事；" +
         "选「文件」直接用相关应用打开。没有可用的文件管理器时会自动改为打开文件。"
-    /** 通知不可用时文件互传卡的提示与入口 */
-    const val FILES_NOTIFY_OFF = "通知已关闭，收到文件时不会提醒"
-    const val FILES_NOTIFY_OPEN = "去开启"
+    /** 通知不可用时文件互传卡的一行（整行去系统通知设置） */
+    const val FILES_NOTIFY_OFF = "通知已关闭"
+    const val FILES_NOTIFY_OFF_DESC = "收到文件时不会提醒"
+    /** 文件互传卡进「互传记录」子页的一行 */
+    const val TRANSFER_DESC = "确认待接收的文件、查看进度"
     const val INTRO_CONFIRM = "打开设备互联"
     const val AUTO_WRITE = "自动写入剪贴板"
     const val AUTO_WRITE_DESC = "收到后直接写入"
@@ -44,16 +46,23 @@ internal object ClipSyncModel {
     const val IMAGES = "同步图片"
     const val IMAGES_DESC = "同步复制的图片"
     const val IMAGES_INFO = "仅同一局域网内；单张上限在「更多选项」里设。"
-    const val NOTIFY = "接收提示"
+    const val NOTIFY = "收到时提示"
     const val NOTIFY_DESC = "完整说明怎么取用，简短只说来源"
-    const val ADVANCED = "更多选项"
-    const val ADVANCED_BUTTON = "更多选项…"
-    const val ADVANCED_DESC = "接收提示、图片上限"
-    const val ADVANCED_TITLE = "同步剪贴板 · 更多选项"
+    /** 同步剪贴板卡进「更多选项」子页的一行（标题即 [SyncFlow.CLIP_OPTIONS]） */
+    const val ADVANCED_DESC = "收到时提示、图片上限"
     const val IMAGE_MAX = "单张图片上限"
     const val IMAGE_MAX_HINT = "仅同一局域网内同步；大图传输较慢；手机端最多 50 MB"
     const val PAIR = "设备配对"
     const val PAIR_DESC = "配对新设备，或加入别的互通圈"
+    /** 设备配对页顶部的说明 */
+    const val PAIR_LEAD = "配对后，设备间可同步剪贴板、互传文件"
+    const val PAIR_LEAD_INFO = "配对就是让两台设备用上同一把同步密钥。在一台设备上「添加设备」显示配对码，" +
+        "另一台在「附近的设备」里选中它并输入配对码；两台设备需在同一局域网。"
+    const val ADD_DEVICE_DESC = "在本机显示配对码"
+    const val NEARBY = "附近的设备"
+    const val NEARBY_EMPTY = "请在对方设备上打开「添加设备」"
+    /** C 态「附近的设备」一组换成的一行 */
+    const val JOIN_LOCKED_TITLE = "不能加入其他设备"
     /** C 态「加入设备」灰掉时，行说明换成这句（原因 + 办法） */
     const val JOIN_LOCKED_REASON = "本机已开启文件同步，不能加入别的设备；可在「服务器」的同步密钥里更换为同一把（需重置远端），或先关闭本机的文件同步"
     /** C 态加入行的一句话原因；完整说明见 [pairInfo] */
@@ -82,14 +91,34 @@ internal object ClipSyncModel {
     const val ALREADY_SHARED_TEXT = "已在同一个互通圈，无需配对"
     const val JOINED_TEXT = "已加入对方的互通圈，本机现在与它互联"
 
-    /** 配对两个按钮各自可不可用（不含「忙」） */
-    data class PairButtons(val add: Boolean, val join: Boolean)
-
-    /** 「添加设备」任何状态都可用（C 态发码，对方只拿到密钥）；「加入设备」只有 C 态不可用 */
-    fun pairButtons(state: KeyState): PairButtons = PairButtons(add = true, join = state != KeyState.LOCKED)
+    /** 能否加入别的设备：只有 C 态不能（「添加设备」任何状态都可用，C 态发码时对方只拿到密钥） */
+    fun canJoin(state: KeyState): Boolean = state != KeyState.LOCKED
 
     /** 配对行的说明：C 态换成「为什么不能加入、该怎么办」 */
-    fun pairDesc(state: KeyState): String = if (pairButtons(state).join) PAIR_DESC else JOIN_LOCKED_SHORT
+    fun pairDesc(state: KeyState): String = if (canJoin(state)) PAIR_DESC else JOIN_LOCKED_SHORT
+
+    /** 子页切换时配对要做的事：[openHost] 开发码窗口、[closeHost] 关它，[search] 查找附近设备是否该开着 */
+    data class PairActs(val openHost: Boolean, val closeHost: Boolean, val search: Boolean)
+
+    /**
+     * 从子页 [old] 到 [new]（不在同步页为 null）：进「添加设备」开窗、离开即关；只在「设备配对」页查找附近设备，
+     * 进「添加设备」时本机在发码，查找暂停，回来再恢复。
+     */
+    fun pairActs(old: SyncFlow?, new: SyncFlow?): PairActs = PairActs(
+        openHost = new == SyncFlow.PAIR_HOST && old != SyncFlow.PAIR_HOST,
+        closeHost = old == SyncFlow.PAIR_HOST && new != SyncFlow.PAIR_HOST,
+        search = new == SyncFlow.PAIR,
+    )
+
+    /** 「附近的设备」一组显示什么 */
+    enum class NearbyView { LOCKED, NO_LAN, EMPTY, LIST }
+
+    fun nearbyView(state: KeyState, noLan: Boolean, found: Int): NearbyView = when {
+        !canJoin(state) -> NearbyView.LOCKED
+        noLan -> NearbyView.NO_LAN
+        found == 0 -> NearbyView.EMPTY
+        else -> NearbyView.LIST
+    }
 
     /** 配对行 ⓘ：只有 C 态（为什么不能加入、同圈设备怎么互通）；其余为 null */
     fun pairInfo(state: KeyState): String? =
@@ -110,7 +139,10 @@ internal object ClipSyncModel {
         return if (shared) ALREADY_SHARED_TEXT else JOINED_TEXT
     }
 
-    const val HOST_HINT = "在另一台设备上打开「加入设备」，选择本机并输入下面的 6 位数字。码只能用一次，输错 3 次即作废。"
+    const val HOST_HINT = "在另一台设备上选中本机，输入下面的数字。仅限一次，输错 3 次作废。"
+    /** 发码窗口没开着时的底部按钮 */
+    const val HOST_RETRY = "重新生成配对码"
+    const val HOST_CLOSED = "配对窗口已关闭"
 
     /**
      * 收到剪贴板的提示（不带正文）；null = 不提示。完整：自动写入时说可直接粘贴，否则说去剪贴板面板取；
@@ -128,14 +160,15 @@ internal object ClipSyncModel {
     /** 状态行（单行；跨网段等较长的说明在卡底另起一行） */
     fun statusLine(enabled: Boolean): String = if (enabled) "已启用 · 仅局域网" else "未启用"
 
-    /**
-     * 更多选项框保存：上限输入取整夹到 1..手机封顶后与已保存的比，接收提示与已保存的比；
-     * 两项都没变为 null（只关框）；上限不是数字按没改处理（提示改了仍要保存）。
-     */
-    fun advancedClip(saved: SyncModel.Clip, input: String, notify: SyncModel.ClipNotify): SyncModel.Clip? {
-        val mb = input.trim().toIntOrNull()?.let(SyncModel::clampImageMb) ?: saved.imageMaxMb
-        return if (mb == saved.imageMaxMb && notify == saved.notify) null else saved.copy(imageMaxMb = mb, notify = notify)
+    /** 图片上限对话框确定：取整夹到 1..手机封顶；不是数字或与已保存的相同为 null（不写） */
+    fun imageMaxChange(saved: SyncModel.Clip, input: String): SyncModel.Clip? {
+        val mb = input.trim().toIntOrNull()?.let(SyncModel::clampImageMb) ?: return null
+        return if (mb == saved.imageMaxMb) null else saved.copy(imageMaxMb = mb)
     }
+
+    /** 收到时提示的下拉：选了别的才写 */
+    fun notifyChange(saved: SyncModel.Clip, notify: SyncModel.ClipNotify): SyncModel.Clip? =
+        if (notify == saved.notify) null else saved.copy(notify = notify)
 
     // ── 开关 ──
 
@@ -244,7 +277,7 @@ internal object ClipSyncModel {
 
     fun joinPlan(state: KeyState, peer: String?, code: String): JoinPlan = when {
         // 按钮在 C 态已灰掉；状态在框开着时变了也不发
-        !pairButtons(state).join -> JoinPlan.Reject(JOIN_LOCKED_REASON)
+        !canJoin(state) -> JoinPlan.Reject(JOIN_LOCKED_REASON)
         peer == null -> JoinPlan.Reject("请先在列表里选择要加入的设备")
         !codeOk(code) -> JoinPlan.Reject("请输入对方设备上显示的 6 位数字")
         // 只有 B 要确认：A 的密钥没给过别人，换掉不影响任何设备；对方若本就同圈，核心回「无需配对」

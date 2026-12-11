@@ -43,6 +43,7 @@ internal fun AssocLearningSection() {
             title = "清空联想学习",
             text = "$n 条联想学习全部删除，不能恢复。词频、个人词不受影响。",
             confirmText = "清空",
+            danger = true,
             onConfirm = {
                 confirm = false
                 scope.launch {

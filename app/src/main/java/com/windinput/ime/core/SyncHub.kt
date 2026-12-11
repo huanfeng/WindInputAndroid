@@ -364,10 +364,14 @@ object SyncHub {
     /** 接收页要不要引擎（异步查网络期间页面已关闭则不再起） */
     private var pageWanted = false
 
+    /** 开着的接收页数：互传记录弹层与设置里的子页可能交叠（一个的 onStop 晚于另一个的 onStart） */
+    private var pageHolders = 0
+
     /** 接收页打开：同分享页，键盘没显示也拉起引擎。同步剪贴板没开时不起（页面用 [shareStatus] 解释原因） */
     fun transferPageOpen(context: Context) {
         val app = context.applicationContext
         val dirs = (app as WindInputApp).dataDirs
+        pageHolders++
         pageWanted = true
         gateCtx = app
         appCtx = appCtx ?: app
@@ -385,7 +389,10 @@ object SyncHub {
         }
     }
 
+    /** 与 [transferPageOpen] 成对调用；最后一个接收页关了才放引擎 */
     fun transferPageClosed() {
+        if (pageHolders > 0) pageHolders--
+        if (pageHolders > 0) return
         pageWanted = false
         applyGate(gate.onTransferPage(false))
     }

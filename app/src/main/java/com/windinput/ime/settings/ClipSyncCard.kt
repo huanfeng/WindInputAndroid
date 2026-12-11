@@ -17,6 +17,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.windinput.ime.core.NotifyGate
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,14 +69,16 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 配对框开着时读附近设备与窗口状态的间隔 */
+/** 配对页开着时读附近设备与窗口状态的间隔 */
 private const val PAIR_POLL_MS = 1000L
 
 /**
- * 「设备互联」组（设备互联 / 同步剪贴板 / 文件互传三张卡）的界面状态：总开关（首次打开先看说明）、两个子开关、自动写入、添加设备（发码）、加入设备（输码）、
- * 换密钥确认。语义同电脑版（wind-setting `pages/sync/clip.rs`），纯逻辑在 [ClipSyncModel]。
+ * 「设备互联」组（设备互联 / 同步剪贴板 / 文件互传三张卡）的界面状态：总开关（首次打开先看说明）、两个子开关、自动写入、
+ * 设备配对页（查找附近设备、输码加入）与添加设备页（发码）、换密钥确认。语义同电脑版（wind-setting `pages/sync/clip.rs`），
+ * 纯逻辑在 [ClipSyncModel]。
  *
- * 配对框开着时持有 Wi-Fi 组播锁（[SyncHub.holdMulticast]），关框即放；配对码只在框里，关框即清，不进日志与提示。
+ * 配对相关的子页开着时持有 Wi-Fi 组播锁（[SyncHub.holdMulticast]），离开即放；配对码只在页里，离开即清，不进日志与提示。
+ * 起停跟着路由走（[onFlow]），离开同步页、设置页销毁由 [dispose] 收尾。
  */
 internal class ClipUi(private val ui: SyncUiState, private val context: Context, private val scope: CoroutineScope) {
     var introOpen by mutableStateOf(false)
@@ -72,18 +86,23 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
     var hostCode by mutableStateOf("")
     var hostLeft by mutableStateOf("")
     var hostNote by mutableStateOf("")
-    var joinOpen by mutableStateOf(false)
+    /** 发码窗口没开成或已结束的原因（添加设备页里显示） */
+    var hostErr by mutableStateOf("")
+    /** 设备配对页正在查找附近设备 */
+    var searching by mutableStateOf(false)
+    /** 进配对页时没有局域网 */
+    var noLan by mutableStateOf(false)
     /** 正开着配对窗口的设备号 */
     var pairing by mutableStateOf<List<String>>(emptyList())
-    /** 选中的设备号（列表怎么重排都认它） */
+    /** 输码框开着（对 [joinDev]） */
+    var codeOpen by mutableStateOf(false)
+    /** 点选的设备号（列表怎么重排都认它） */
     var joinDev by mutableStateOf("")
     var joinCode by mutableStateOf("")
     var joinErr by mutableStateOf("")
     var replaceOpen by mutableStateOf(false)
-    var advancedOpen by mutableStateOf(false)
-    /** 更多选项框里的单张上限（MB）与接收提示草稿，保存时才写 */
-    var imageMbDraft by mutableStateOf("")
-    var notifyDraft by mutableStateOf(SyncModel.ClipNotify.FULL)
+    /** 图片上限对话框开着 */
+    var imageEditing by mutableStateOf(false)
     /** 收到文件后「点通知打开」的方式；null = 还没读到（主线程不读配置文件，读到前这一行不显示） */
     var receiveOpen by mutableStateOf<String?>(null)
         private set
@@ -170,31 +189,18 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
         saveOption(ClipSyncModel.filesToggle(ui.saved.clip, ui.busy, on) ?: return)
     }
 
-    // ── 更多选项 ──
+    // ── 更多选项（即时生效） ──
 
-    fun openAdvanced() {
-        imageMbDraft = ui.saved.clip.imageMaxMb.toString()
-        notifyDraft = ui.saved.clip.notify
-        advancedOpen = true
+    fun setNotify(n: SyncModel.ClipNotify) {
+        if (ui.busy) return
+        saveOption(ClipSyncModel.notifyChange(ui.saved.clip, n) ?: return)
     }
 
-    fun closeAdvanced() {
-        advancedOpen = false
-    }
-
-    /** 没改（或不是数字）只关框；忙时提示稍后、框留着 */
-    fun saveAdvanced() {
-        val c = ClipSyncModel.advancedClip(ui.saved.clip, imageMbDraft, notifyDraft)
-        if (c == null) {
-            advancedOpen = false
-            return
-        }
-        if (ui.busy) {
-            ui.say("有操作正在进行，请稍后再保存", true)
-            return
-        }
-        advancedOpen = false
-        saveOption(c)
+    /** 图片上限对话框「确定」：不是数字或没变只关框 */
+    fun saveImageMax(input: String) {
+        imageEditing = false
+        if (ui.busy) return
+        saveOption(ClipSyncModel.imageMaxChange(ui.saved.clip, input) ?: return)
     }
 
     private fun saveOption(c: SyncModel.Clip) {
@@ -203,12 +209,23 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
         }
     }
 
-    // ── 轮询（只在配对框开着时） ──
+    // ── 路由 ──
+
+    /** 同步页内的子页切换（设置页经 [SyncHolder.onRoute] 报来）：配对页查找、添加设备页发码 */
+    fun onFlow(old: SyncFlow?, new: SyncFlow?) {
+        val a = ClipSyncModel.pairActs(old, new)
+        // 先开窗再停查找：组播锁不在两者之间放掉又拿
+        if (a.openHost) openHost()
+        if (a.closeHost) closeHost()
+        if (a.search) startSearch() else stopSearch()
+    }
+
+    // ── 轮询（只在配对页开着时） ──
 
     private fun ensurePoll() {
         if (poll?.isActive == true) return
         poll = scope.launch {
-            while (isActive && (hostOpen || joinOpen)) {
+            while (isActive && (hostOpen || searching)) {
                 val ep = epoch
                 ui.quietCommand("clip_peers") { r, _ -> if (r != null) onPeers(ep, ClipSyncModel.parsePeers(r)) }
                 delay(PAIR_POLL_MS)
@@ -217,35 +234,36 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
     }
 
     private fun onPeers(ep: Int, p: ClipSyncModel.Peers) {
-        pairing = p.pairing
-        trackJoinDevice()
+        if (searching) {
+            pairing = p.pairing
+            trackJoinDevice()
+        }
         if (ep == epoch) p.window?.let(::applyHostWindow)
     }
 
     private fun holdLock() = SyncHub.holdMulticast(context, "pair", true)
 
     private fun releaseLockIfIdle() {
-        if (!hostOpen && !joinOpen) SyncHub.holdMulticast(context, "pair", false)
+        if (!hostOpen && !searching) SyncHub.holdMulticast(context, "pair", false)
     }
 
     // ── 添加设备（发码端） ──
 
-    /** 只有移动数据时配对连不上：先说清楚，不开框 */
-    private fun lanOrSay(): Boolean {
-        if (SyncHub.lanAvailable(context)) return true
-        ui.say(ClipSyncModel.NO_LAN_PAIR, true)
-        return false
-    }
-
+    /** 进添加设备页、或页内「重新生成」：开配对窗口；只有移动数据时连不上，说清楚不开 */
     fun openHost() {
+        if (hostOpen) return
+        hostCode = ""
+        hostNote = ""
         if (ui.busy) {
-            ui.say("有操作正在进行，请稍后再试", true)
+            hostErr = "有操作正在进行，请稍后再试"
             return
         }
-        if (!lanOrSay()) return
-        hostCode = ""
+        if (!SyncHub.lanAvailable(context)) {
+            hostErr = ClipSyncModel.NO_LAN_PAIR
+            return
+        }
+        hostErr = ""
         hostLeft = "正在生成配对码…"
-        hostNote = ""
         hostOpen = true
         holdLock()
         // 不随页面作用域取消：等回执期间离开页面，回执到了照样能把窗口关掉
@@ -254,7 +272,7 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
             val code = v?.optString("code").orEmpty()
             if (e == null && code.isNotEmpty()) {
                 if (!hostOpen) {
-                    // 等回执期间用户已取消或离开了页面：窗口还开着，收掉
+                    // 等回执期间用户已离开了页面：窗口还开着，收掉
                     ui.detachedCommand("pair_close")
                     return@detachedCommand
                 }
@@ -263,15 +281,15 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
                 hostLeft = ClipSyncModel.countdown(v?.optLong("expires_in", 300) ?: 300)
                 hostNote = ""
                 ensurePoll()
-            } else {
+            } else if (hostOpen) {
                 hostOpen = false
                 releaseLockIfIdle()
-                ui.say(SyncModel.failureText("打开配对窗口", e ?: "没有返回配对码").first, true)
+                hostErr = SyncModel.failureText("打开配对窗口", e ?: "没有返回配对码").first
             }
         }
     }
 
-    /** 窗口状态落到发码框：还开着就更新倒计时与剩余次数，结束了就自己关 */
+    /** 窗口状态落到添加设备页：还开着就更新倒计时与剩余次数；配对成功回上一页，作废、过期留在页里说明 */
     private fun applyHostWindow(w: ClipSyncModel.Window) {
         if (!hostOpen || hostCode.isEmpty()) return
         if (w.state == WinState.OPEN) {
@@ -281,52 +299,72 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
         }
         hostOpen = false
         hostCode = ""
+        hostNote = ""
         releaseLockIfIdle()
-        ClipSyncModel.endToast(w.state)?.let { ui.say(it, error = w.state != WinState.PAIRED) }
+        val text = ClipSyncModel.endToast(w.state)
+        if (w.state == WinState.PAIRED) {
+            if (ui.flow == SyncFlow.PAIR_HOST) ui.closeFlow()
+            text?.let { ui.say(it) }
+        } else {
+            hostErr = text ?: ClipSyncModel.HOST_CLOSED
+        }
     }
 
-    /** 「取消」：关窗口，码不留 */
-    fun closeHost() {
+    /** 离开添加设备页：关窗口，码不留 */
+    private fun closeHost() {
         val wasOpen = hostCode.isNotEmpty()
         hostOpen = false
         hostCode = ""
+        hostNote = ""
+        hostErr = ""
         releaseLockIfIdle()
         if (wasOpen) ui.detachedCommand("pair_close")
     }
 
-    // ── 加入设备（输码端） ──
+    // ── 附近的设备（输码端） ──
 
-    fun openJoin() {
-        if (!lanOrSay()) return
-        joinCode = ""
-        joinErr = ""
-        bad = ClipSyncModel.Bad()
-        joinDev = ""
-        trackJoinDevice()
-        joinOpen = true
+    private fun startSearch() {
+        if (searching) return
+        pairing = emptyList()
+        // 本机不能加入别人时（C 态）页里只有一行说明，不用查找
+        if (!ClipSyncModel.canJoin(ui.status.keyState)) return
+        noLan = !SyncHub.lanAvailable(context)
+        if (noLan) return
+        searching = true
         holdLock()
         ensurePoll()
     }
 
-    fun closeJoin() {
-        joinOpen = false
-        replaceOpen = false
-        joinCode = ""
-        joinErr = ""
+    private fun stopSearch() {
+        noLan = false
+        closeCode()
         bad = ClipSyncModel.Bad()
+        if (!searching) return
+        searching = false
         releaseLockIfIdle()
     }
 
+    /** 点了附近的某台设备：弹输码框 */
     fun pick(dev: String) {
+        if (!ClipSyncModel.canJoin(ui.status.keyState)) return
         joinDev = dev
+        joinCode = ""
+        joinErr = ""
+        codeOpen = true
     }
 
-    /** 每轮列表更新后：没选过就默认第一项；错过码的设备从列表消失 = 对方窗口已关 */
+    fun closeCode() {
+        codeOpen = false
+        replaceOpen = false
+        joinCode = ""
+        joinErr = ""
+    }
+
+    /** 每轮列表更新后：错过码的设备从列表消失 = 对方窗口已关 */
     private fun trackJoinDevice() {
-        if (joinDev.isEmpty()) pairing.firstOrNull()?.let { joinDev = it }
         if (ClipSyncModel.vanished(bad, pairing)) {
             bad = ClipSyncModel.Bad()
-            if (joinOpen) joinErr = ClipSyncModel.CLOSED_TEXT
+            if (codeOpen) joinErr = ClipSyncModel.CLOSED_TEXT
         }
     }
 
@@ -364,7 +402,7 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
         ui.runSteps(listOf(ClipSyncModel.joinStep(peer, joinCode))) { r, e ->
             replaceOpen = false
             if (e == null) {
-                closeJoin()
+                closeCode()
                 ui.say(ClipSyncModel.joinedText(r?.lastOrNull()))
             } else {
                 // 错码要重输，作废的码没有用：码都清掉
@@ -376,12 +414,12 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
         }
     }
 
-    /** 离开同步页：关掉两个配对框（发码端的窗口一并关闭） */
+    /** 离开同步页或设置页销毁：停止查找、关掉发码窗口，放组播锁 */
     fun dispose() {
         introOpen = false
-        advancedOpen = false
+        imageEditing = false
         closeHost()
-        closeJoin()
+        stopSearch()
     }
 }
 
@@ -389,7 +427,7 @@ internal class ClipUi(private val ui: SyncUiState, private val context: Context,
 
 /**
  * 设备互联组：「设备互联」卡常显，「同步剪贴板」「文件互传」两张卡只在总开关开着时出现。
- * 不需要存储，未配置同步时也显示。三张卡的弹窗在 [ClipDialogs]。
+ * 不需要存储，未配置同步时也显示。配对、更多选项、互传记录都是子页（[SyncFlow]）。
  */
 @Composable
 internal fun ClipSyncCard(ui: SyncUiState) {
@@ -398,7 +436,16 @@ internal fun ClipSyncCard(ui: SyncUiState) {
         TextCard(ui)
         if (com.windinput.ime.BuildConfig.ANY_FILE) FilesCard(ui)
     }
-    ClipDialogs(ui)
+    val c = ui.clip
+    if (c.introOpen) {
+        ConfirmDialog(
+            title = ClipSyncModel.HUB_TITLE,
+            text = ClipSyncModel.INTRO,
+            confirmText = ClipSyncModel.INTRO_CONFIRM,
+            onConfirm = { c.confirmIntro() },
+            onDismiss = { c.cancelIntro() },
+        )
+    }
 }
 
 @Composable
@@ -433,12 +480,8 @@ private fun HubCard(ui: SyncUiState) {
                 },
             )
             val state = ui.status.keyState
-            val buttons = ClipSyncModel.pairButtons(state)
             WithTitleInfo(ClipSyncModel.PAIR, ClipSyncModel.pairInfo(state)) {
-                InfoRow(ClipSyncModel.PAIR, ClipSyncModel.pairDesc(state)) {
-                    MiniButton("添加设备…", enabled = !ui.busy && buttons.add) { c.openHost() }
-                    MiniButton("加入设备…", enabled = !ui.busy && buttons.join) { c.openJoin() }
-                }
+                NavRow(ClipSyncModel.PAIR, ClipSyncModel.pairDesc(state)) { ui.openSub(SyncFlow.PAIR) }
             }
         }
     }
@@ -476,9 +519,7 @@ private fun TextCard(ui: SyncUiState) {
                     summary = ClipSyncModel.IMAGES_DESC,
                 )
             }
-            InfoRow(ClipSyncModel.ADVANCED, ClipSyncModel.ADVANCED_DESC) {
-                MiniButton(ClipSyncModel.ADVANCED_BUTTON, enabled = !ui.busy) { c.openAdvanced() }
-            }
+            NavRow(SyncFlow.CLIP_OPTIONS.title, ClipSyncModel.ADVANCED_DESC) { ui.openSub(SyncFlow.CLIP_OPTIONS) }
         }
     }
 }
@@ -491,7 +532,7 @@ private fun FilesCard(ui: SyncUiState) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // 回到前台时重读通知状态（用户可能刚在系统设置里改过）
     var tick by remember { mutableIntStateOf(0) }
-    ResumeEffect(ctx) { tick++ }
+    LifecycleEvents(ctx) { if (it == Lifecycle.Event.ON_RESUME) tick++ }
     val notifyOk = remember(tick, clip.files) { NotifyGate.canNotify(ctx, "transfer") }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     SectionTitle(ClipSyncModel.FILES_TITLE)
@@ -511,35 +552,26 @@ private fun FilesCard(ui: SyncUiState) {
                 summary = ClipSyncModel.FILES_DESC,
             )
         }
-        // 接收页：通知权限被拒时在这里确认
         if (clip.files) {
+            // 通知被关时整行去系统通知设置
             if (!notifyOk) {
-                BasicComponent(
-                    title = ClipSyncModel.FILES_NOTIFY_OFF,
-                    endActions = {
-                        MiniButton(ClipSyncModel.FILES_NOTIFY_OPEN) { openNotificationSettings(ctx) }
-                    },
-                )
+                NavRow(ClipSyncModel.FILES_NOTIFY_OFF, ClipSyncModel.FILES_NOTIFY_OFF_DESC, highlight = true) {
+                    openNotificationSettings(ctx)
+                }
             }
             c.receiveOpen?.let { openMode ->
                 WithTitleInfo(ClipSyncModel.RECEIVE_OPEN, ClipSyncModel.RECEIVE_OPEN_INFO) {
                     top.yukonga.miuix.kmp.preference.WindowDropdownPreference(
-                        items = com.windinput.ime.core.ReceiveOpen.LABELS,
-                        selectedIndex = if (openMode == com.windinput.ime.core.ReceiveOpen.MODE_FILE) 1 else 0,
+                        items = ReceiveOpen.LABELS,
+                        selectedIndex = if (openMode == ReceiveOpen.MODE_FILE) 1 else 0,
                         title = ClipSyncModel.RECEIVE_OPEN,
                         onSelectedIndexChange = { i ->
-                            c.chooseReceiveOpen(if (i == 1) com.windinput.ime.core.ReceiveOpen.MODE_FILE else com.windinput.ime.core.ReceiveOpen.MODE_DIR)
+                            c.chooseReceiveOpen(if (i == 1) ReceiveOpen.MODE_FILE else ReceiveOpen.MODE_DIR)
                         },
                     )
                 }
             }
-            BasicComponent(
-                title = androidx.compose.ui.res.stringResource(com.windinput.ime.R.string.transfer_page_entry),
-                summary = androidx.compose.ui.res.stringResource(com.windinput.ime.R.string.transfer_page_entry_summary),
-                onClick = {
-                    runCatching { ctx.startActivity(android.content.Intent(ctx, TransferActivity::class.java)) }
-                },
-            )
+            NavRow(SyncFlow.TRANSFER.title, ClipSyncModel.TRANSFER_DESC) { ui.openSub(SyncFlow.TRANSFER) }
         }
     }
 }
@@ -552,40 +584,123 @@ private fun openNotificationSettings(ctx: Context) {
     runCatching { ctx.startActivity(i) }
 }
 
-/** 宿主 Activity 每次回到前台时调用 [onResume] */
+/** 宿主 Activity 的生命周期事件交给 [onEvent]（加观察者时会补发到当前状态为止的事件） */
 @Composable
-private fun ResumeEffect(ctx: Context, onResume: () -> Unit) {
+internal fun LifecycleEvents(ctx: Context, onEvent: (Lifecycle.Event) -> Unit) {
     var c = ctx
     while (c is ContextWrapper && c !is LifecycleOwner) c = c.baseContext
     val owner = c as? LifecycleOwner ?: return
-    val latest by rememberUpdatedState(onResume)
+    val latest by rememberUpdatedState(onEvent)
     DisposableEffect(owner) {
-        val ob = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) latest() }
+        val ob = LifecycleEventObserver { _, e -> latest(e) }
         owner.lifecycle.addObserver(ob)
         onDispose { owner.lifecycle.removeObserver(ob) }
     }
 }
 
+// ───────────────────────────── 子页 ─────────────────────────────
+
+/** 「更多选项」子页：收到时提示（下拉）、单张图片上限（点开输入），都即时生效 */
 @Composable
-private fun ClipDialogs(ui: SyncUiState) {
+internal fun ClipOptionsFlow(ui: SyncUiState) {
     val c = ui.clip
-    if (c.introOpen) {
-        ConfirmDialog(
-            title = ClipSyncModel.HUB_TITLE,
-            text = ClipSyncModel.INTRO,
-            confirmText = ClipSyncModel.INTRO_CONFIRM,
-            onConfirm = { c.confirmIntro() },
-            onDismiss = { c.cancelIntro() },
+    val clip = ui.saved.clip
+    val notifies = SyncModel.ClipNotify.entries
+    Card(modifier = Modifier.fillMaxWidth()) {
+        top.yukonga.miuix.kmp.preference.WindowDropdownPreference(
+            items = notifies.map { it.label },
+            selectedIndex = notifies.indexOf(clip.notify),
+            title = ClipSyncModel.NOTIFY,
+            summary = ClipSyncModel.NOTIFY_DESC,
+            enabled = !ui.busy,
+            onSelectedIndexChange = { i -> c.setNotify(notifies[i]) },
         )
+        WithTitleInfo(ClipSyncModel.IMAGE_MAX, ClipSyncModel.IMAGE_MAX_HINT) {
+            ValueRow(ClipSyncModel.IMAGE_MAX, "${clip.imageMaxMb} MB", enabled = !ui.busy) { c.imageEditing = true }
+        }
     }
-    if (c.advancedOpen) AdvancedDialog(ui, c)
-    if (c.hostOpen) HostDialog(c)
-    if (c.joinOpen) JoinDialog(ui, c)
+    MessageLine(ui)
+    if (c.imageEditing) ImageMaxDialog(ui, c)
+}
+
+/** 单张图片上限：样式同同步间隔对话框，一个数字框 + 范围 */
+@Composable
+private fun ImageMaxDialog(ui: SyncUiState, c: ClipUi) {
+    var text by remember { mutableStateOf(ui.saved.clip.imageMaxMb.toString()) }
+    val dismiss = { c.imageEditing = false }
+    Dialog(onDismissRequest = dismiss) {
+        Card(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
+            Column(Modifier.padding(20.dp)) {
+                Text(ClipSyncModel.IMAGE_MAX, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                TextField(
+                    value = text,
+                    onValueChange = { v -> text = v.filter { it in '0'..'9' }.take(2) },
+                    label = "MB（1–${SyncModel.CLIP_IMAGE_MAX_MB}）",
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                Spacer(Modifier.height(16.dp))
+                DialogButtons {
+                    TextButton(text = "取消", onClick = dismiss)
+                    TextButton(text = "确定", enabled = !ui.busy, onClick = { c.saveImageMax(text) })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 「设备配对」子页（参照系统蓝牙的「配对新设备」）：「添加设备」进发码页；「附近的设备」列出正开着配对窗口的设备，
+ * 点一台输码加入。进页即查找、离开即停（[ClipUi.onFlow]）。
+ */
+@Composable
+internal fun PairFlow(ui: SyncUiState) {
+    val c = ui.clip
+    val state = ui.status.keyState
+    // 顶部一行说明，ⓘ 里讲怎么配
+    Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = ClipSyncModel.PAIR_LEAD,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        InfoButton(ClipSyncModel.PAIR, ClipSyncModel.PAIR_LEAD_INFO)
+    }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        NavRow(SyncFlow.PAIR_HOST.title, ClipSyncModel.ADD_DEVICE_DESC) { ui.openSub(SyncFlow.PAIR_HOST) }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionTitle(ClipSyncModel.NEARBY)
+        if (c.searching) CircularProgressIndicator(size = 14.dp, strokeWidth = 2.dp)
+    }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        when (ClipSyncModel.nearbyView(state, c.noLan, c.pairing.size)) {
+            ClipSyncModel.NearbyView.LOCKED -> WithTitleInfo(ClipSyncModel.JOIN_LOCKED_TITLE, ClipSyncModel.pairInfo(state)) {
+                BasicComponent(title = ClipSyncModel.JOIN_LOCKED_TITLE, summary = ClipSyncModel.JOIN_LOCKED_SHORT)
+            }
+            ClipSyncModel.NearbyView.NO_LAN -> Body { Muted(ClipSyncModel.NO_LAN_PAIR) }
+            ClipSyncModel.NearbyView.EMPTY -> Body { Muted(ClipSyncModel.NEARBY_EMPTY) }
+            ClipSyncModel.NearbyView.LIST -> for (dev in c.pairing) {
+                val t = c.title(dev)
+                BasicComponent(
+                    title = t,
+                    summary = if (t == dev) null else "设备号 $dev",
+                    enabled = !ui.busy,
+                    onClick = { c.pick(dev) },
+                )
+            }
+        }
+    }
+    MessageLine(ui)
+    if (c.codeOpen) JoinCodeDialog(ui, c)
     if (c.replaceOpen) {
         ConfirmDialog(
             title = "离开当前互通圈",
             text = ClipSyncModel.REPLACE_WARN,
             confirmText = "加入",
+            danger = true,
             onConfirm = { c.confirmReplace() },
             onDismiss = { c.replaceOpen = false },
         )
@@ -593,96 +708,101 @@ private fun ClipDialogs(ui: SyncUiState) {
 }
 
 @Composable
-private fun AdvancedDialog(ui: SyncUiState, c: ClipUi) {
-    Dialog(onDismissRequest = { c.closeAdvanced() }) {
-        Card(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
-            Column(Modifier.padding(20.dp)) {
-                Text(ClipSyncModel.ADVANCED_TITLE, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(12.dp))
-                Text(ClipSyncModel.NOTIFY, fontWeight = FontWeight.Medium)
-                Muted(ClipSyncModel.NOTIFY_DESC)
-                for (n in SyncModel.ClipNotify.entries) {
-                    Choice(n.label, null, n == c.notifyDraft) { c.notifyDraft = n }
-                }
-                Spacer(Modifier.height(12.dp))
-                TextField(
-                    value = c.imageMbDraft,
-                    onValueChange = { v -> c.imageMbDraft = v.filter { it in '0'..'9' }.take(2) },
-                    label = "${ClipSyncModel.IMAGE_MAX}（1–${SyncModel.CLIP_IMAGE_MAX_MB} MB）",
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-                Spacer(Modifier.height(8.dp))
-                Muted(ClipSyncModel.IMAGE_MAX_HINT)
-                Spacer(Modifier.height(16.dp))
-                DialogButtons {
-                    TextButton(text = "取消", onClick = { c.closeAdvanced() })
-                    TextButton(text = "保存", enabled = !ui.busy, onClick = { c.saveAdvanced() })
-                }
-            }
-        }
-    }
+private fun CodeBox(content: @Composable () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MiuixTheme.colorScheme.surfaceContainer)
+            .padding(vertical = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/** 「添加设备」子页：进页即开配对窗口、离开即关（[ClipUi.onFlow]），不另设「取消」 */
+@Composable
+internal fun PairHostFlow(ui: SyncUiState) {
+    val c = ui.clip
+    val retry = if (c.hostOpen) null else PageAction(ClipSyncModel.HOST_RETRY, enabled = !ui.busy) { c.openHost() }
+    FlowPage(primary = retry) { PairHostBody(c) }
 }
 
 @Composable
-private fun HostDialog(c: ClipUi) {
-    Dialog(onDismissRequest = { c.closeHost() }) {
-        Card(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
-            Column(Modifier.padding(20.dp)) {
-                Text("添加设备", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(12.dp))
-                Muted(ClipSyncModel.HOST_HINT)
-                Spacer(Modifier.height(4.dp))
-                Muted(ClipSyncModel.HOST_NO_CREDENTIALS)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = ClipSyncModel.spaced(c.hostCode),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(8.dp))
-                Muted(if (':' in c.hostLeft) "剩余有效时间 ${c.hostLeft}" else c.hostLeft)
-                if (c.hostNote.isNotEmpty()) ErrorLine(c.hostNote)
-                Spacer(Modifier.height(16.dp))
-                DialogButtons { TextButton(text = "取消", onClick = { c.closeHost() }) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun JoinDialog(ui: SyncUiState, c: ClipUi) {
-    Dialog(onDismissRequest = { c.closeJoin() }) {
-        Card(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
-            Column(Modifier.padding(20.dp)) {
-                Text("加入设备", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(12.dp))
-                if (c.pairing.isEmpty()) {
-                    Muted("正在查找开着「添加设备」窗口的设备…请确认两台设备在同一局域网。")
-                } else {
-                    Muted("选择要加入的设备：")
-                    for (dev in c.pairing) {
-                        val t = c.title(dev)
-                        Choice(t, if (t == dev) null else "设备号 $dev", dev == c.joinDev) { c.pick(dev) }
+private fun PairHostBody(c: ClipUi) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Body {
+            Muted(ClipSyncModel.HOST_HINT)
+            if (c.hostOpen) {
+                CodeBox {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = ClipSyncModel.spaced(c.hostCode),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 40.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 4.sp,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Muted(if (':' in c.hostLeft) "剩余 ${c.hostLeft}" else c.hostLeft)
                     }
                 }
+                ErrorLine(c.hostNote)
+            } else {
+                ErrorLine(c.hostErr.ifEmpty { ClipSyncModel.HOST_CLOSED })
+            }
+            Muted(ClipSyncModel.HOST_NO_CREDENTIALS)
+        }
+    }
+}
+
+/** 点了附近的某台设备：只输 6 位码 */
+@Composable
+private fun JoinCodeDialog(ui: SyncUiState, c: ClipUi) {
+    Dialog(onDismissRequest = { c.closeCode() }) {
+        Card(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
+            Column(Modifier.padding(20.dp)) {
+                Text("加入「${c.title(c.joinDev)}」", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                TextField(
-                    value = c.joinCode,
-                    onValueChange = { v -> c.joinCode = v.filter { it in '0'..'9' }.take(6) },
-                    label = "6 位配对码",
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.NumberPassword),
-                )
-                Spacer(Modifier.height(8.dp))
-                ErrorLine(c.joinErr)
+                Muted("输入对方显示的 6 位数字")
+                Spacer(Modifier.height(12.dp))
+                CodeBox {
+                    BasicTextField(
+                        value = c.joinCode,
+                        onValueChange = { v -> c.joinCode = v.filter { it in '0'..'9' }.take(6) },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 6.sp,
+                            textAlign = TextAlign.Center,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.NumberPassword),
+                        decorationBox = { inner ->
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                if (c.joinCode.isEmpty()) {
+                                    Text(
+                                        "000000",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 36.sp,
+                                        letterSpacing = 6.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                }
+                if (c.joinErr.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    ErrorLine(c.joinErr)
+                }
                 Spacer(Modifier.height(16.dp))
                 DialogButtons {
-                    TextButton(text = "取消", onClick = { c.closeJoin() })
-                    TextButton(text = "加入", enabled = !ui.busy, onClick = { c.requestJoin() })
+                    TextButton(text = "取消", onClick = { c.closeCode() })
+                    TextButton(text = "加入", enabled = !ui.busy && ClipSyncModel.codeOk(c.joinCode), onClick = { c.requestJoin() })
                 }
             }
         }
