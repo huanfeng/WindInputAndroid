@@ -849,6 +849,22 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_phrase_add(
     ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_phrase_group_set_enabled(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_phrase_groups(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_phrase_lib_add(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_phrase_lib_entries(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_phrase_lib_entry_set_enabled(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_phrase_lib_remove(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_phrase_lib_set_enabled(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_phrase_libs(
+    ): Int
     external fun uniffi_wind_android_checksum_method_windcore_phrase_remove(
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_phrase_set_enabled(
@@ -1099,6 +1115,22 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_windcore_phrase_add(`ptr`: Long,`code`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_wind_android_fn_method_windcore_phrase_group_set_enabled(`ptr`: Long,`id`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_windcore_phrase_groups(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_wind_android_fn_method_windcore_phrase_lib_add(`ptr`: Long,`name`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_windcore_phrase_lib_entries(`ptr`: Long,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_wind_android_fn_method_windcore_phrase_lib_entry_set_enabled(`ptr`: Long,`name`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_windcore_phrase_lib_remove(`ptr`: Long,`name`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_windcore_phrase_lib_set_enabled(`ptr`: Long,`name`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_windcore_phrase_libs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_windcore_phrase_remove(`ptr`: Long,`code`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_method_windcore_phrase_set_enabled(`ptr`: Long,`code`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -1476,6 +1508,30 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_phrase_add() != 54643) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_phrase_group_set_enabled() != 36473) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_phrase_groups() != 6835) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_phrase_lib_add() != 16652) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_phrase_lib_entries() != 34758) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_phrase_lib_entry_set_enabled() != 47217) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_phrase_lib_remove() != 644) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_phrase_lib_set_enabled() != 26929) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_phrase_libs() != 2683) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_phrase_remove() != 59778) {
@@ -4264,6 +4320,46 @@ public interface WindCoreInterface {
     fun `phraseAdd`(`code`: kotlin.String, `text`: kotlin.String)
     
     /**
+     * 整组开 / 关一个系统短语组。
+     */
+    fun `phraseGroupSetEnabled`(`id`: kotlin.String, `enabled`: kotlin.Boolean)
+    
+    /**
+     * 系统短语组（随包在前、用户层在后）。
+     */
+    fun `phraseGroups`(): List<PhraseGroupInfo>
+    
+    /**
+     * 往分库加一条。
+     */
+    fun `phraseLibAdd`(`name`: kotlin.String, `code`: kotlin.String, `text`: kotlin.String)
+    
+    /**
+     * 一个分库的全部条目（默认库的在 `phrases` 里）。
+     */
+    fun `phraseLibEntries`(`name`: kotlin.String): List<PhraseInfo>
+    
+    /**
+     * 开 / 关分库里的一条。
+     */
+    fun `phraseLibEntrySetEnabled`(`name`: kotlin.String, `code`: kotlin.String, `text`: kotlin.String, `enabled`: kotlin.Boolean)
+    
+    /**
+     * 从分库删一条。
+     */
+    fun `phraseLibRemove`(`name`: kotlin.String, `code`: kotlin.String, `text`: kotlin.String)
+    
+    /**
+     * 整库开 / 关一个分库（`name` 空串 = 默认库）。
+     */
+    fun `phraseLibSetEnabled`(`name`: kotlin.String, `enabled`: kotlin.Boolean)
+    
+    /**
+     * 用户短语分库；第一个是「默认」库（`name` 为空串）。
+     */
+    fun `phraseLibs`(): List<PhraseLibInfo>
+    
+    /**
      * 删一条用户短语（系统短语删不掉，只能关）。
      */
     fun `phraseRemove`(`code`: kotlin.String, `text`: kotlin.String)
@@ -5099,6 +5195,150 @@ open class WindCore: Disposable, AutoCloseable, WindCoreInterface
 }
     }
     
+    
+
+    
+    /**
+     * 整组开 / 关一个系统短语组。
+     */
+    @Throws(ConfigException::class)override fun `phraseGroupSetEnabled`(`id`: kotlin.String, `enabled`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ConfigException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_phrase_group_set_enabled(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterBoolean.lower(`enabled`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 系统短语组（随包在前、用户层在后）。
+     */override fun `phraseGroups`(): List<PhraseGroupInfo> {
+            return FfiConverterSequenceTypePhraseGroupInfo.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_phrase_groups(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 往分库加一条。
+     */
+    @Throws(ConfigException::class)override fun `phraseLibAdd`(`name`: kotlin.String, `code`: kotlin.String, `text`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ConfigException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_phrase_lib_add(
+        it,
+        
+        FfiConverterString.lower(`name`),
+        FfiConverterString.lower(`code`),
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 一个分库的全部条目（默认库的在 `phrases` 里）。
+     */
+    @Throws(ConfigException::class)override fun `phraseLibEntries`(`name`: kotlin.String): List<PhraseInfo> {
+            return FfiConverterSequenceTypePhraseInfo.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ConfigException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_phrase_lib_entries(
+        it,
+        
+        FfiConverterString.lower(`name`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 开 / 关分库里的一条。
+     */
+    @Throws(ConfigException::class)override fun `phraseLibEntrySetEnabled`(`name`: kotlin.String, `code`: kotlin.String, `text`: kotlin.String, `enabled`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ConfigException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_phrase_lib_entry_set_enabled(
+        it,
+        
+        FfiConverterString.lower(`name`),
+        FfiConverterString.lower(`code`),
+        FfiConverterString.lower(`text`),
+        FfiConverterBoolean.lower(`enabled`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 从分库删一条。
+     */
+    @Throws(ConfigException::class)override fun `phraseLibRemove`(`name`: kotlin.String, `code`: kotlin.String, `text`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ConfigException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_phrase_lib_remove(
+        it,
+        
+        FfiConverterString.lower(`name`),
+        FfiConverterString.lower(`code`),
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 整库开 / 关一个分库（`name` 空串 = 默认库）。
+     */
+    @Throws(ConfigException::class)override fun `phraseLibSetEnabled`(`name`: kotlin.String, `enabled`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ConfigException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_phrase_lib_set_enabled(
+        it,
+        
+        FfiConverterString.lower(`name`),
+        FfiConverterBoolean.lower(`enabled`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 用户短语分库；第一个是「默认」库（`name` 为空串）。
+     */override fun `phraseLibs`(): List<PhraseLibInfo> {
+            return FfiConverterSequenceTypePhraseLibInfo.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_phrase_libs(
+        it,
+        _status)
+}
+    }
+    )
+    }
     
 
     
@@ -6881,6 +7121,81 @@ public object FfiConverterTypeLeadingReadingInfo: FfiConverterRustBuffer<Leading
 
 
 /**
+ * 一个系统短语组：只读，可整组开关。
+ */
+data class PhraseGroupInfo (
+    var `id`: kotlin.String
+    , 
+    var `label`: kotlin.String
+    , 
+    /**
+     * 随包自带；否则是用户装的或同步来的
+     */
+    var `builtin`: kotlin.Boolean
+    , 
+    var `enabled`: kotlin.Boolean
+    , 
+    var `entries`: kotlin.UInt
+    , 
+    /**
+     * 不生效的方案 id
+     */
+    var `offSchemas`: List<kotlin.String>
+    , 
+    /**
+     * 文件读不了或解析失败
+     */
+    var `broken`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePhraseGroupInfo: FfiConverterRustBuffer<PhraseGroupInfo> {
+    override fun read(buf: ByteBuffer): PhraseGroupInfo {
+        return PhraseGroupInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PhraseGroupInfo) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterBoolean.allocationSize(value.`builtin`) +
+            FfiConverterBoolean.allocationSize(value.`enabled`) +
+            FfiConverterUInt.allocationSize(value.`entries`) +
+            FfiConverterSequenceString.allocationSize(value.`offSchemas`) +
+            FfiConverterBoolean.allocationSize(value.`broken`)
+    )
+
+    override fun write(value: PhraseGroupInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterBoolean.write(value.`builtin`, buf)
+            FfiConverterBoolean.write(value.`enabled`, buf)
+            FfiConverterUInt.write(value.`entries`, buf)
+            FfiConverterSequenceString.write(value.`offSchemas`, buf)
+            FfiConverterBoolean.write(value.`broken`, buf)
+    }
+}
+
+
+
+/**
  * 一条命令短语：系统短语只能开关，用户短语可删。
  */
 data class PhraseInfo (
@@ -6896,6 +7211,11 @@ data class PhraseInfo (
      * 候选上显示的样子（日期按此刻展开、组展开成前几项）；求值落空为空串
      */
     var `preview`: kotlin.String
+    , 
+    /**
+     * 所属系统短语组的 id；用户短语为空串
+     */
+    var `group`: kotlin.String
     
 ){
     
@@ -6917,6 +7237,7 @@ public object FfiConverterTypePhraseInfo: FfiConverterRustBuffer<PhraseInfo> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -6925,7 +7246,8 @@ public object FfiConverterTypePhraseInfo: FfiConverterRustBuffer<PhraseInfo> {
             FfiConverterString.allocationSize(value.`text`) +
             FfiConverterBoolean.allocationSize(value.`enabled`) +
             FfiConverterBoolean.allocationSize(value.`isSystem`) +
-            FfiConverterString.allocationSize(value.`preview`)
+            FfiConverterString.allocationSize(value.`preview`) +
+            FfiConverterString.allocationSize(value.`group`)
     )
 
     override fun write(value: PhraseInfo, buf: ByteBuffer) {
@@ -6934,6 +7256,69 @@ public object FfiConverterTypePhraseInfo: FfiConverterRustBuffer<PhraseInfo> {
             FfiConverterBoolean.write(value.`enabled`, buf)
             FfiConverterBoolean.write(value.`isSystem`, buf)
             FfiConverterString.write(value.`preview`, buf)
+            FfiConverterString.write(value.`group`, buf)
+    }
+}
+
+
+
+/**
+ * 一个用户短语分库；`name` 为空串的是「默认」库。
+ */
+data class PhraseLibInfo (
+    var `name`: kotlin.String
+    , 
+    var `enabled`: kotlin.Boolean
+    , 
+    var `entries`: kotlin.UInt
+    , 
+    /**
+     * 不生效的方案 id
+     */
+    var `offSchemas`: List<kotlin.String>
+    , 
+    /**
+     * 文件读不了或解析失败
+     */
+    var `broken`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePhraseLibInfo: FfiConverterRustBuffer<PhraseLibInfo> {
+    override fun read(buf: ByteBuffer): PhraseLibInfo {
+        return PhraseLibInfo(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PhraseLibInfo) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`enabled`) +
+            FfiConverterUInt.allocationSize(value.`entries`) +
+            FfiConverterSequenceString.allocationSize(value.`offSchemas`) +
+            FfiConverterBoolean.allocationSize(value.`broken`)
+    )
+
+    override fun write(value: PhraseLibInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`enabled`, buf)
+            FfiConverterUInt.write(value.`entries`, buf)
+            FfiConverterSequenceString.write(value.`offSchemas`, buf)
+            FfiConverterBoolean.write(value.`broken`, buf)
     }
 }
 
@@ -9496,6 +9881,34 @@ public object FfiConverterSequenceTypeLeadingReadingInfo: FfiConverterRustBuffer
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePhraseGroupInfo: FfiConverterRustBuffer<List<PhraseGroupInfo>> {
+    override fun read(buf: ByteBuffer): List<PhraseGroupInfo> {
+        val len = buf.getInt()
+        return List<PhraseGroupInfo>(len) {
+            FfiConverterTypePhraseGroupInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PhraseGroupInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePhraseGroupInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PhraseGroupInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePhraseGroupInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypePhraseInfo: FfiConverterRustBuffer<List<PhraseInfo>> {
     override fun read(buf: ByteBuffer): List<PhraseInfo> {
         val len = buf.getInt()
@@ -9514,6 +9927,34 @@ public object FfiConverterSequenceTypePhraseInfo: FfiConverterRustBuffer<List<Ph
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePhraseInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePhraseLibInfo: FfiConverterRustBuffer<List<PhraseLibInfo>> {
+    override fun read(buf: ByteBuffer): List<PhraseLibInfo> {
+        val len = buf.getInt()
+        return List<PhraseLibInfo>(len) {
+            FfiConverterTypePhraseLibInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PhraseLibInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePhraseLibInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PhraseLibInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePhraseLibInfo.write(it, buf)
         }
     }
 }

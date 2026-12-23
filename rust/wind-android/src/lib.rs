@@ -1157,8 +1157,111 @@ impl WindCore {
                 enabled: p.enabled,
                 is_system: p.is_system,
                 preview: p.preview,
+                group: p.group,
             })
             .collect()
+    }
+
+    /// 系统短语组（随包在前、用户层在后）。
+    pub fn phrase_groups(&self) -> Vec<PhraseGroupInfo> {
+        self.core
+            .phrase_groups()
+            .into_iter()
+            .map(|g| PhraseGroupInfo {
+                id: g.id,
+                label: g.label,
+                builtin: g.builtin,
+                enabled: g.enabled,
+                entries: g.entries,
+                off_schemas: g.off_schemas,
+                broken: g.broken,
+            })
+            .collect()
+    }
+
+    /// 整组开 / 关一个系统短语组。
+    pub fn phrase_group_set_enabled(&self, id: String, enabled: bool) -> Result<(), ConfigError> {
+        self.core
+            .phrase_group_set_enabled(&id, enabled)
+            .map_err(|reason| ConfigError::Rejected { reason })
+    }
+
+    /// 用户短语分库；第一个是「默认」库（`name` 为空串）。
+    pub fn phrase_libs(&self) -> Vec<PhraseLibInfo> {
+        self.core
+            .phrase_libs()
+            .into_iter()
+            .map(|l| PhraseLibInfo {
+                name: l.name,
+                enabled: l.enabled,
+                entries: l.entries,
+                off_schemas: l.off_schemas,
+                broken: l.broken,
+            })
+            .collect()
+    }
+
+    /// 整库开 / 关一个分库（`name` 空串 = 默认库）。
+    pub fn phrase_lib_set_enabled(&self, name: String, enabled: bool) -> Result<(), ConfigError> {
+        self.core
+            .phrase_lib_set_enabled(&name, enabled)
+            .map_err(|reason| ConfigError::Rejected { reason })
+    }
+
+    /// 一个分库的全部条目（默认库的在 `phrases` 里）。
+    pub fn phrase_lib_entries(&self, name: String) -> Result<Vec<PhraseInfo>, ConfigError> {
+        let list = self
+            .core
+            .phrase_lib_entries(&name)
+            .map_err(|reason| ConfigError::Rejected { reason })?;
+        Ok(list
+            .into_iter()
+            .map(|p| PhraseInfo {
+                code: p.code,
+                text: p.text,
+                enabled: p.enabled,
+                is_system: p.is_system,
+                preview: p.preview,
+                group: p.group,
+            })
+            .collect())
+    }
+
+    /// 往分库加一条。
+    pub fn phrase_lib_add(
+        &self,
+        name: String,
+        code: String,
+        text: String,
+    ) -> Result<(), ConfigError> {
+        self.core
+            .phrase_lib_add(&name, &code, &text)
+            .map_err(|reason| ConfigError::Rejected { reason })
+    }
+
+    /// 从分库删一条。
+    pub fn phrase_lib_remove(
+        &self,
+        name: String,
+        code: String,
+        text: String,
+    ) -> Result<(), ConfigError> {
+        self.core
+            .phrase_lib_remove(&name, &code, &text)
+            .map_err(|reason| ConfigError::Rejected { reason })
+    }
+
+    /// 开 / 关分库里的一条。
+    pub fn phrase_lib_entry_set_enabled(
+        &self,
+        name: String,
+        code: String,
+        text: String,
+        enabled: bool,
+    ) -> Result<(), ConfigError> {
+        self.core
+            .phrase_lib_entry_set_enabled(&name, &code, &text, enabled)
+            .map_err(|reason| ConfigError::Rejected { reason })
     }
 
     /// 开 / 关一条短语（出厂关着的系统短语在这里打开）。
@@ -1392,6 +1495,35 @@ pub struct PhraseInfo {
     pub is_system: bool,
     /// 候选上显示的样子（日期按此刻展开、组展开成前几项）；求值落空为空串
     pub preview: String,
+    /// 所属系统短语组的 id；用户短语为空串
+    pub group: String,
+}
+
+/// 一个系统短语组：只读，可整组开关。
+#[derive(Debug, uniffi::Record)]
+pub struct PhraseGroupInfo {
+    pub id: String,
+    pub label: String,
+    /// 随包自带；否则是用户装的或同步来的
+    pub builtin: bool,
+    pub enabled: bool,
+    pub entries: u32,
+    /// 不生效的方案 id
+    pub off_schemas: Vec<String>,
+    /// 文件读不了或解析失败
+    pub broken: bool,
+}
+
+/// 一个用户短语分库；`name` 为空串的是「默认」库。
+#[derive(Debug, uniffi::Record)]
+pub struct PhraseLibInfo {
+    pub name: String,
+    pub enabled: bool,
+    pub entries: u32,
+    /// 不生效的方案 id
+    pub off_schemas: Vec<String>,
+    /// 文件读不了或解析失败
+    pub broken: bool,
 }
 
 /// 用户词的一页与命中总数。

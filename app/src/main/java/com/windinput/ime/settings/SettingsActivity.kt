@@ -585,6 +585,8 @@ private fun SettingsApp(
                     onRemoved = { backDispatcher?.onBackPressed() ?: go(r.up()) },
                 )
                 r.detail == DETAIL_QUICK_SOURCES -> QuickSourcesSection(values)
+                r.sub == DICT_PHRASES && isPhraseSetDetail(r.detail) ->
+                    PhraseSetScreen(r.detail!!) { detailTitles[r.detail] = it }
                 moreSectionOf(r.detail) != null -> MoreScreen(manifest, page, moreSectionOf(r.detail)!!, values)
                 else -> SubScreen(manifest, page, r.sub, values, session, schemaState, versionName, ::openScheme) { id, name ->
                     detailTitles[id] = name
@@ -956,13 +958,13 @@ private fun SubScreen(
     schemaState: SchemaState?,
     versionName: String,
     onOpenScheme: (id: String, name: String) -> Unit,
-    /** 打开本组下的第三层页面（[DETAIL_QUICK_SOURCES]、「更多设置」），name 作标题 */
+    /** 打开本组下的第三层页面（[DETAIL_QUICK_SOURCES]、「更多设置」、短语组），name 作标题 */
     onOpenDetail: (id: String, name: String) -> Unit,
 ) {
     when {
         page.id == "dict" && sub == DICT_WORDS -> DictWords(session)
         page.id == "dict" && sub == DICT_ADD -> DictAdd(session)
-        page.id == "dict" && sub == DICT_PHRASES -> PhrasesSection()
+        page.id == "dict" && sub == DICT_PHRASES -> PhrasesSection(onOpenDetail)
         page.id == "dict" && sub == DICT_STATS -> DictStatsSection(session)
         page.id == SettingsActivity.PAGE_KEYBOARD && sub == SUB_NUMPAD_SYMBOLS -> NumpadSymbolsSection()
         page.id == SettingsActivity.PAGE_KEYBOARD && sub == SUB_KEYMAP_EDITOR -> KeymapEditorSection()

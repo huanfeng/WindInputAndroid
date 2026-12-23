@@ -1622,12 +1622,12 @@ tap_ime 返回
 reset_pad
 
 section "[46] 命令短语：打开出厂关闭的时间戳 tmts，打出来，再恢复默认"
-# 时间戳出厂关闭（主仓 system.phrases.toml 的 enabled = false），设置页「词库 → 命令短语」能打开。
+# 时间戳出厂关闭（主仓 data/phrases/datetime.phrases.toml 的 enabled = false），设置页「词库 → 命令短语」能打开。
 # 设置页与输入法同一进程、共用一个核心：设置里改了短语，输入法立刻生效，不必重启测试台。
 # 滑动找某段文字所在行的纵坐标（列表长，只往下翻；要从顶上找就先 scroll_top）；按字面匹配（文字里有 $）
 row_y_of() {
     local try node
-    # 系统短语七十多条、带预览每条两三行：翻到 tmts 要十几下
+    # 「日期时间」组几十条、带预览每条两三行：翻到 tmts 要好几下
     for ((try = 0; try < 25; try++)); do
         node="$(dump_xml | sed 's/<node/\n<node/g' | grep -F " text=\"$1\"" | head -1)"
         if [[ "$node" =~ bounds=\"\[[0-9]+,([0-9]+)\]\[[0-9]+,([0-9]+)\]\" ]]; then
@@ -1662,9 +1662,14 @@ back_to_pad() {
     adb_q shell am start -f 0x10008000 -n "$PKG/.settings.TestPadActivity"
     sleep 1
 }
+open_datetime_group() {
+    local y
+    y="$(row_y_of '日期时间')" || die "命令短语页找不到「日期时间」组"
+    adb_q shell input tap $(( GEO_W / 2 )) "$y"; sleep 1
+    [[ "$(has_text '启用「日期时间」')" == yes ]] || die "没进到「日期时间」组"
+}
 phrases_restore_defaults() {
     open_phrases_page
-    scroll_top   # 「恢复默认」在系统短语列表之前
     local y
     y="$(row_y_of '系统短语恢复默认')" || die "找不到「系统短语恢复默认」"
     adb_q shell input tap $(( GEO_W / 2 )) "$y"; sleep 1
@@ -1672,8 +1677,9 @@ phrases_restore_defaults() {
 }
 # 先恢复默认：上一次运行若中途断掉，tmts 可能还开着，下面「点一下开关」就成了关掉它
 phrases_restore_defaults
-scroll_top
-ts_y="$(row_y_of '$ts')" || die "命令短语页找不到 tmts"
+# 系统短语按组列：点进「日期时间」组找 tmts
+open_datetime_group
+ts_y="$(row_y_of '$ts')" || die "「日期时间」组里找不到 tmts"
 # 开关在行尾、与两行字（编码 / 内容）居中对齐：内容那行的中线往上挪一点
 adb_q shell input tap $(( GEO_W - 90 )) $(( ts_y - 20 )); sleep 1
 back_to_pad
@@ -1685,6 +1691,19 @@ back_to_pad
 reset_pad
 tap_key t; tap_key m; tap_key t; tap_key s; tap_key SPACE
 check_match "恢复默认后 tmts 不再出时间戳" '^[^0-9]*$' "$(get_pad_text)"
+# 整组开关：关掉「日期时间」后 date 不再出日期，恢复默认连组开关一起开回来
+open_phrases_page
+open_datetime_group
+tap_text '启用「日期时间」'; sleep 1
+back_to_pad
+reset_pad
+tap_key d; tap_key a; tap_key t; tap_key e; tap_key SPACE
+check_match "整组关闭后 date 不出日期" '^[^0-9]*$' "$(get_pad_text)"
+phrases_restore_defaults
+back_to_pad
+reset_pad
+tap_key d; tap_key a; tap_key t; tap_key e; tap_key SPACE
+check_match "恢复默认后 date 又出日期" '[0-9]{4}' "$(get_pad_text)"
 reset_pad
 
 section "[47] 横屏：键盘铺满整宽（挖孔在侧边）、输入框不被挤出屏外、照常打字"
