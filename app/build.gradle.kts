@@ -7,9 +7,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// 互传任意文件的开发期开关（默认关）：-PanyFile=true，核心另用 ANY_FILE=1 scripts/build-rust.sh，两边一起开。
+// 互传任意文件：测试版（versionName 带 -beta.N 之类后缀）开，正式版关，与主仓桌面端同一条规则。
+// 核心侧由 scripts/build-rust.sh 读同一个 versionName 决定；要强制开关时两边一起给：
+// -PanyFile=true|false 与 ANY_FILE=1|0 scripts/build-rust.sh。
 // 关时接收页、前台服务、通知按钮与前台服务权限都不进清单，任意文件的分享入口保持禁用
-val anyFile = (findProperty("anyFile") as String?)?.trim()?.toBoolean() ?: false
+val anyFileOverride = (findProperty("anyFile") as String?)?.trim()?.toBooleanStrict()
 
 android {
     namespace = "com.windinput.ime"
@@ -31,11 +33,13 @@ android {
         versionName = "0.6.0-beta.1"
         // 仪器测试（androidTest）：自绘控件的无障碍动作等要在真实 Android 运行时里验
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("boolean", "ANY_FILE", anyFile.toString())
     }
 
+    val anyFile = anyFileOverride ?: defaultConfig.versionName!!.contains('-')
+    defaultConfig.buildConfigField("boolean", "ANY_FILE", anyFile.toString())
+
     // 互传任意文件的清单片段（前台服务权限、接收页、服务、通知按钮）只在开关开时合入：
-    // 作为 debug / release 源集的清单叠加到 main 上，默认构建里一项都没有
+    // 作为 debug / release 源集的清单叠加到 main 上，关着的构建里一项都没有
     if (anyFile) {
         sourceSets.getByName("debug").manifest.srcFile("src/anyFile/AndroidManifest.xml")
         sourceSets.getByName("release").manifest.srcFile("src/anyFile/AndroidManifest.xml")

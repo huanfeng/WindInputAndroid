@@ -197,7 +197,7 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- 「发送文件（清风）」（互传任意文件，开发中）：收任意类型，已覆盖图片与文字，所以启用时上面那个
+        <!-- 「发送文件（清风）」（互传任意文件，仅测试版启用）：收任意类型，已覆盖图片与文字，所以启用时上面那个
              别名停用。默认禁用，开着「设备互联」与「文件互传」且开发期开关打开时由 TransferFeature 启用 -->
         <activity-alias
             android:name=".settings.ShareAnyFileAlias"

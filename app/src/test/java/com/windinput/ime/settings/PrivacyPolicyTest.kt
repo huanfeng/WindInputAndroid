@@ -17,7 +17,7 @@ class PrivacyPolicyTest {
     /** 默认构建只合入 main 的清单 */
     private val permissions = permissionsOf("src/main/AndroidManifest.xml")
 
-    /** 互传任意文件的开发构建另叠加 src/anyFile 的清单 */
+    /** 带互传任意文件的构建另叠加 src/anyFile 的清单 */
     private val anyFilePermissions = permissions + permissionsOf("src/anyFile/AndroidManifest.xml")
 
     private val base = setOf(
@@ -36,7 +36,7 @@ class PrivacyPolicyTest {
         assertFalse("默认构建的政策不该提前台服务", "前台服务" in perms)
     }
 
-    /** 开发构建（-PanyFile=true）：另有前台服务两项，政策「权限用途」交代它 */
+    /** 带互传任意文件的构建（测试版）：另有前台服务两项，政策「权限用途」交代它 */
     @Test
     fun anyFileBuildAddsForegroundServiceAndPolicyLine() {
         assertEquals(

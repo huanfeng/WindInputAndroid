@@ -16,7 +16,7 @@ required-features = ["cli"]
 
 [features]
 cli = ["uniffi/cli"]
-# 互传任意文件的开发期开关（默认关）：`ANY_FILE=1 scripts/build-rust.sh`
+# 互传任意文件：scripts/build-rust.sh 按版本号决定（测试版开、正式版关）
 any-file = ["wind-mobile/any-file"]
 
 [dependencies]

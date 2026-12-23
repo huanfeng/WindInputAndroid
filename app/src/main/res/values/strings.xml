@@ -63,7 +63,7 @@
     <string name="share_err_failed">发送失败，请重试</string>
     <string name="share_err_interrupted">发送中断，请重试</string>
 
-    <!-- 互传任意文件（开发中，开关 any-file）：分享页的文件发送、接收页、待确认通知、前台服务 -->
+    <!-- 互传任意文件（开关 any-file）：分享页的文件发送、接收页、待确认通知、前台服务 -->
     <string name="share_label_any">发送文件（清风）</string>
     <string name="share_pick_hint_file">选择要发送文件的设备</string>
     <string name="share_pick_hint_files">选择要发送 %1$d 个文件的设备</string>

@@ -19,18 +19,18 @@ internal const val WEBSITE_URL = "https://windinput.com/privacy"
 /**
  * 隐私政策（纯文本）。每一条都要与代码事实一致，改功能时一起改：
  * - 联网：清单只申请了 VIBRATE、INTERNET、CHANGE_WIFI_MULTICAST_STATE 与 ACCESS_NETWORK_STATE（另有 POST_NOTIFICATIONS；
- *   互传任意文件的开发构建另有 FOREGROUND_SERVICE / FOREGROUND_SERVICE_DATA_SYNC，见 src/anyFile，政策里那行也只在该构建显示）。INTERNET 用于「检查更新」（用户点了才请求，UpdateCheck）、
+ *   带互传任意文件的构建（测试版）另有 FOREGROUND_SERVICE / FOREGROUND_SERVICE_DATA_SYNC，见 src/anyFile，政策里那行也只在该构建显示）。INTERNET 用于「检查更新」（用户点了才请求，UpdateCheck）、
  *   用户自己启用并配置的数据同步与用户打开的局域网剪贴板同步（SyncHub）；组播锁只给局域网剪贴板的设备发现，
  *   网络状态只用于判断是否连着 Wi-Fi / 以太网或开着热点
  *   （PrivacyPolicyTest 核对 AndroidManifest）；
  * - 备份范围：见 res/xml/backup_rules.xml、data_extraction_rules.xml；
  * - 诊断信息的内容：见 [Diagnostics]。
  */
-/** 前台服务那一行：只在互传任意文件的开发构建（带这两项权限）里出现 */
+/** 前台服务那一行：只在带互传任意文件的构建（测试版）（带这两项权限）里出现 */
 internal const val PRIVACY_FGS_LINE =
     "· 前台服务（设备互联）：仅在与你自己的设备互传文件、传输进行期间使用，通知栏显示进度并可取消，传完即停\n"
 
-/** `anyFile` 为互传任意文件的开发构建（[BuildConfig.ANY_FILE]） */
+/** `anyFile` 为带互传任意文件的构建（测试版）（[BuildConfig.ANY_FILE]） */
 internal fun privacyPolicy(anyFile: Boolean = com.windinput.ime.BuildConfig.ANY_FILE): List<Pair<String, String>> = listOf(
     "联网" to
         "清风输入法只在三种情况下联网：\n" +

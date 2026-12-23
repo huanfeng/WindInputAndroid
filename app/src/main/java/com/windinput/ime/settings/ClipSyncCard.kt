@@ -524,7 +524,7 @@ private fun TextCard(ui: SyncUiState) {
     }
 }
 
-/** 文件互传卡：开发期开关 any-file 关时整张不出现（调用处判断） */
+/** 文件互传卡：开关 any-file 关时整张不出现（调用处判断） */
 @Composable
 private fun FilesCard(ui: SyncUiState) {
     val c = ui.clip

@@ -9,7 +9,7 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * 互传任意文件（开发中）在清单里的形态：开关关时不露出任何入口。
+ * 互传任意文件在清单里的形态：开关关时不露出任何入口。
  *
  * 限制：这里只读源清单（main 与 src/anyFile 两份）和 gradle 接线，不跑清单合并；合并后的结果（默认 APK 无前台服务权限与
  * 三个组件、开关 APK 都有）是用 aapt2 dump 构建产物人工核对的，见 Task 12 报告。
@@ -83,10 +83,13 @@ class TransferManifestTest {
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, TransferFeature.aliasState(false))
     }
 
-    /** 默认构建开关关（gradle 属性 anyFile 没给时） */
+    /** 测试版开、正式版关：gradle 与核心构建脚本按同一个 versionName 判断，两边不一致时界面有入口、核心却不认 */
     @Test
-    fun switchDefaultsOff() {
+    fun switchFollowsVersionOnBothSides() {
         val gradle = File("build.gradle.kts").readText()
-        assertTrue(gradle.contains("""(findProperty("anyFile") as String?)?.trim()?.toBoolean() ?: false"""))
+        assertTrue(gradle.contains("""anyFileOverride ?: defaultConfig.versionName!!.contains('-')"""))
+        val script = File("../scripts/build-rust.sh").readText()
+        assertTrue(script.contains("""versionName = "[^"]+""""))
+        assertTrue(script.contains("""[[ "${'$'}version" == *-* ]] && echo 1 || echo 0"""))
     }
 }

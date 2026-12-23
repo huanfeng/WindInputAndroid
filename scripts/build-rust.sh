@@ -3,8 +3,8 @@
 #
 # 前置：rustup target add aarch64-linux-android x86_64-linux-android；cargo install cargo-ndk
 # 用法：scripts/build-rust.sh [release|debug]
-#       ANY_FILE=1 scripts/build-rust.sh …  打开互传任意文件的开发期开关（cargo feature any-file，默认关；
-#       Kotlin 侧另用 gradle 属性 -PanyFile=true，两边要一起开）
+#       互传任意文件（cargo feature any-file）按 app/build.gradle.kts 的 versionName 决定：带预发布后缀
+#       （x.y.z-beta.N）开，正式版关；ANY_FILE=1|0 强制，Kotlin 侧要同时给 -PanyFile=true|false
 #
 # 编译对象是**本仓的** rust/wind-android（UniFFI 绑定层）。输入法内核在主仓，
 # 经 wind-mobile 门面以 path 依赖引入——因此**两仓必须并列存放**：
@@ -36,9 +36,13 @@ echo "NDK: $ANDROID_NDK_HOME"
 
 cd "$rust_dir"
 
-# 开发期开关：只影响核心行为，导出的接口不变，绑定照常一致
+# 互传任意文件：只影响核心行为，导出的接口不变，绑定照常一致。规则同 app/build.gradle.kts 的 anyFile
+version="$(grep -oE 'versionName = "[^"]+"' "$root/app/build.gradle.kts" | cut -d'"' -f2)"
+[[ -n "$version" ]] || { echo "读不到 app/build.gradle.kts 的 versionName" >&2; exit 1; }
+any_file="${ANY_FILE:-$([[ "$version" == *-* ]] && echo 1 || echo 0)}"
 features=()
-[[ "${ANY_FILE:-}" == "1" ]] && features=(--features any-file)
+[[ "$any_file" == "1" ]] && features=(--features any-file)
+echo "版本 $version，互传任意文件：$([[ "$any_file" == "1" ]] && echo 开 || echo 关)"
 
 # 1. 交叉编译 .so（模拟器 x86_64 + 真机 arm64）
 ndk_args=(-t x86_64 -t arm64-v8a -o "$jni_libs" build -p wind-android "${features[@]}")

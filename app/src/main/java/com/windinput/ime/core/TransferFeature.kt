@@ -7,7 +7,7 @@ import android.util.Log
 import com.windinput.ime.BuildConfig
 
 /**
- * 互传任意文件的开发期开关（gradle 属性 `anyFile` → [BuildConfig.ANY_FILE]，默认关；核心另用 `ANY_FILE=1 scripts/build-rust.sh`）。
+ * 互传任意文件的开关（[BuildConfig.ANY_FILE]：测试版开、正式版关，规则见 build.gradle.kts；核心由 scripts/build-rust.sh 按同一规则编入）。
  *
  * 清单里收任意文件的分享入口（activity-alias）默认禁用，开关开且「设备互联」「文件互传」都开着时在这里启用；否则复位成清单默认（禁用），
  * 免得装过开发包后再装正式包时入口还开着（组件启用状态跨升级保留）。接收页、前台服务、通知按钮另由清单占位符整体禁用。
