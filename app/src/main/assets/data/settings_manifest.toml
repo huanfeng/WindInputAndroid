@@ -660,6 +660,34 @@ enabled_when = "schema.pinyin.aux_code.direct"
 page = "scheme_form"
 section = "辅助码"
 schemes = ["pinyin", "shuangpin"]
+key = "schema.pinyin.aux_code.direct_max_len"
+source = "engine"
+type = "select"
+title = "每字最多辅码位数"
+summary = "直接辅助码每个字最多敲几位"
+detail = "设为 1 时只认 1 位字形码，后面的字母一律当下一个音节，少误触；设为 2 时 1 位或 2 位都认。按引导键筛选不受此限。"
+enabled_when = "schema.pinyin.aux_code.direct"
+options = [
+  { value = "1", label = "1 位" },
+  { value = "2", label = "2 位" },
+]
+
+[[item]]
+page = "scheme_form"
+section = "辅助码"
+schemes = ["pinyin", "shuangpin"]
+key = "schema.pinyin.aux_code.any_position"
+source = "engine"
+type = "toggle"
+title = "词组任意位置匹配"
+summary = "引导键筛选时可从任一字对起"
+detail = "关闭时从词组首字起逐字对首码。开启后可从任一字对起、可跳字，一个字也可占多位，记得哪个字就敲哪个字。"
+enabled_when = "schema.pinyin.aux_code.enabled"
+
+[[item]]
+page = "scheme_form"
+section = "辅助码"
+schemes = ["pinyin", "shuangpin"]
 key = "schema.pinyin.aux_code.max_phrase_len"
 source = "engine"
 type = "int"
