@@ -121,8 +121,14 @@ class RustSession(
                             )
                         }
 
-                        override fun onToast(text: String) {
-                            sessionRef?.post(UiEvent.Toast(text))
+                        override fun onNotice(kind: uniffi.wind_android.NoticeKind, text: String) {
+                            val k = when (kind) {
+                                uniffi.wind_android.NoticeKind.STATUS -> UiEvent.Notice.Kind.STATUS
+                                uniffi.wind_android.NoticeKind.INFO -> UiEvent.Notice.Kind.INFO
+                                uniffi.wind_android.NoticeKind.SUCCESS -> UiEvent.Notice.Kind.SUCCESS
+                                uniffi.wind_android.NoticeKind.ERROR -> UiEvent.Notice.Kind.ERROR
+                            }
+                            sessionRef?.post(UiEvent.Notice(k, text))
                         }
                     },
                 )
@@ -150,7 +156,7 @@ class RustSession(
      */
     private val guard = CoreGuard { what, e, first ->
         Log.e(TAG, "核心调用 $what 出错，已兜住", e)
-        if (first) post(UiEvent.Toast("输入法核心出错，已恢复；反复出现请反馈"))
+        if (first) post(UiEvent.Notice(UiEvent.Notice.Kind.ERROR, "输入法核心出错，已恢复；反复出现请反馈"))
     }
 
     override fun focusGained() = guard.run("focusGained", Unit) { core.focusGained() }

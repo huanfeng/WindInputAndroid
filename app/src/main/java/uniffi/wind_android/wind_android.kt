@@ -660,7 +660,7 @@ internal interface UniffiCallbackInterfaceUiEventListenerMethod2 : com.sun.jna.C
     fun callback(`uniffiHandle`: Long,`status`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceUiEventListenerMethod3 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`kind`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceClipListenerMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`fromName`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`notify`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
@@ -692,14 +692,14 @@ internal interface UniffiCallbackInterfaceClipListenerMethod8 : com.sun.jna.Call
 internal interface UniffiCallbackInterfaceClipListenerMethod9 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`state`: Byte,`reason`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`size`: Long,`peer`: RustBuffer.ByValue,`outgoing`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "onCandidates", "onHideCandidates", "onStatus", "onToast")
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onCandidates", "onHideCandidates", "onStatus", "onNotice")
 internal open class UniffiVTableCallbackInterfaceUiEventListener(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
     @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
     @JvmField internal var `onCandidates`: UniffiCallbackInterfaceUiEventListenerMethod0? = null,
     @JvmField internal var `onHideCandidates`: UniffiCallbackInterfaceUiEventListenerMethod1? = null,
     @JvmField internal var `onStatus`: UniffiCallbackInterfaceUiEventListenerMethod2? = null,
-    @JvmField internal var `onToast`: UniffiCallbackInterfaceUiEventListenerMethod3? = null,
+    @JvmField internal var `onNotice`: UniffiCallbackInterfaceUiEventListenerMethod3? = null,
 ) : Structure() {
     class UniffiByValue(
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -707,8 +707,8 @@ internal open class UniffiVTableCallbackInterfaceUiEventListener(
         `onCandidates`: UniffiCallbackInterfaceUiEventListenerMethod0? = null,
         `onHideCandidates`: UniffiCallbackInterfaceUiEventListenerMethod1? = null,
         `onStatus`: UniffiCallbackInterfaceUiEventListenerMethod2? = null,
-        `onToast`: UniffiCallbackInterfaceUiEventListenerMethod3? = null,
-    ): UniffiVTableCallbackInterfaceUiEventListener(`uniffiFree`,`uniffiClone`,`onCandidates`,`onHideCandidates`,`onStatus`,`onToast`,), Structure.ByValue
+        `onNotice`: UniffiCallbackInterfaceUiEventListenerMethod3? = null,
+    ): UniffiVTableCallbackInterfaceUiEventListener(`uniffiFree`,`uniffiClone`,`onCandidates`,`onHideCandidates`,`onStatus`,`onNotice`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceUiEventListener) {
         `uniffiFree` = other.`uniffiFree`
@@ -716,7 +716,7 @@ internal open class UniffiVTableCallbackInterfaceUiEventListener(
         `onCandidates` = other.`onCandidates`
         `onHideCandidates` = other.`onHideCandidates`
         `onStatus` = other.`onStatus`
-        `onToast` = other.`onToast`
+        `onNotice` = other.`onNotice`
     }
 
 }
@@ -797,7 +797,7 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_uieventlistener_on_status(
     ): Int
-    external fun uniffi_wind_android_checksum_method_uieventlistener_on_toast(
+    external fun uniffi_wind_android_checksum_method_uieventlistener_on_notice(
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_apply_scheme_form(
     ): Int
@@ -1041,7 +1041,7 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_wind_android_fn_method_uieventlistener_on_status(`ptr`: Long,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_wind_android_fn_method_uieventlistener_on_toast(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_wind_android_fn_method_uieventlistener_on_notice(`ptr`: Long,`kind`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_clone_windcore(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
@@ -1400,7 +1400,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wind_android_checksum_method_uieventlistener_on_status() != 19801) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wind_android_checksum_method_uieventlistener_on_toast() != 36283) {
+    if (lib.uniffi_wind_android_checksum_method_uieventlistener_on_notice() != 58684) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_apply_scheme_form() != 4047) {
@@ -3714,7 +3714,7 @@ public interface UiEventListener {
     /**
      * 一次性提示（方案切换/模式切换/词库就绪/错误）
      */
-    fun `onToast`(`text`: kotlin.String)
+    fun `onNotice`(`kind`: NoticeKind, `text`: kotlin.String)
     
     companion object
 }
@@ -3873,13 +3873,14 @@ open class UiEventListenerImpl: Disposable, AutoCloseable, UiEventListener
     
     /**
      * 一次性提示（方案切换/模式切换/词库就绪/错误）
-     */override fun `onToast`(`text`: kotlin.String)
+     */override fun `onNotice`(`kind`: NoticeKind, `text`: kotlin.String)
         = 
     callWithHandle {
     uniffiRustCall() { _status ->
-    UniffiLib.uniffi_wind_android_fn_method_uieventlistener_on_toast(
+    UniffiLib.uniffi_wind_android_fn_method_uieventlistener_on_notice(
         it,
         
+        FfiConverterTypeNoticeKind.lower(`kind`),
         FfiConverterString.lower(`text`),_status)
 }
     }
@@ -3939,11 +3940,12 @@ internal object uniffiCallbackInterfaceUiEventListener {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `onToast`: UniffiCallbackInterfaceUiEventListenerMethod3 {
-        override fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+    internal object `onNotice`: UniffiCallbackInterfaceUiEventListenerMethod3 {
+        override fun callback(`uniffiHandle`: Long,`kind`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeUiEventListener.handleMap.get(uniffiHandle)
             val makeCall = { ->
-                uniffiObj.`onToast`(
+                uniffiObj.`onNotice`(
+                    FfiConverterTypeNoticeKind.lift(`kind`),
                     FfiConverterString.lift(`text`),
                 )
             }
@@ -3970,7 +3972,7 @@ internal object uniffiCallbackInterfaceUiEventListener {
         `onCandidates`,
         `onHideCandidates`,
         `onStatus`,
-        `onToast`,
+        `onNotice`,
     )
 
     // Registers the foreign callback with the Rust side.
@@ -8394,6 +8396,48 @@ public object FfiConverterTypeKeySource: FfiConverterRustBuffer<KeySource> {
     override fun allocationSize(value: KeySource) = 4UL
 
     override fun write(value: KeySource, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * 提示的类别，同核心的 [`wind_mobile::NoticeKind`]
+ */
+
+enum class NoticeKind {
+    
+    /**
+     * 当前输入状态（方案、中英、标点……），键面上已经看得到
+     */
+    STATUS,
+    INFO,
+    SUCCESS,
+    ERROR;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNoticeKind: FfiConverterRustBuffer<NoticeKind> {
+    override fun read(buf: ByteBuffer) = try {
+        NoticeKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: NoticeKind) = 4UL
+
+    override fun write(value: NoticeKind, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }

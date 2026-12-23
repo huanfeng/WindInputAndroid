@@ -387,7 +387,29 @@ pub trait UiEventListener: Send + Sync {
     /// 模式真值变化（中英/标点/全半角/简繁/方案短称）
     fn on_status(&self, status: InputStatus);
     /// 一次性提示（方案切换/模式切换/词库就绪/错误）
-    fn on_toast(&self, text: String);
+    fn on_notice(&self, kind: NoticeKind, text: String);
+}
+
+/// 提示的类别，同核心的 [`wind_mobile::NoticeKind`]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum NoticeKind {
+    /// 当前输入状态（方案、中英、标点……），键面上已经看得到
+    Status,
+    Info,
+    Success,
+    Error,
+}
+
+impl From<wind_mobile::NoticeKind> for NoticeKind {
+    fn from(k: wind_mobile::NoticeKind) -> Self {
+        use wind_mobile::NoticeKind as K;
+        match k {
+            K::Status => Self::Status,
+            K::Info => Self::Info,
+            K::Success => Self::Success,
+            K::Error => Self::Error,
+        }
+    }
 }
 
 /// 把核心的 [`MobileEventSink`] 接到 UniFFI 的外部实现回调上。
@@ -410,8 +432,8 @@ impl MobileEventSink for ListenerSink {
         self.0.on_status(status.into());
     }
 
-    fn on_toast(&self, text: String) {
-        self.0.on_toast(text);
+    fn on_notice(&self, kind: wind_mobile::NoticeKind, text: String) {
+        self.0.on_notice(kind.into(), text);
     }
 }
 

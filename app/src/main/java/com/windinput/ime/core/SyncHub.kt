@@ -21,6 +21,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.windinput.ime.BuildConfig
 import com.windinput.ime.R
+import com.windinput.ime.keyboard.NoticeKind
 import com.windinput.ime.WindInputApp
 import com.windinput.ime.settings.CoreAccess
 import com.windinput.ime.settings.SyncModel
@@ -76,8 +77,8 @@ object SyncHub {
         /** 点选的图片取回来了（同步线程）：插入当前输入框或写系统剪贴板，返回是否成功 */
         fun writeImage(png: ByteArray): Boolean
 
-        /** 一句提示（主线程），不含内容 */
-        fun onNotice(text: String)
+        /** 一句提示（主线程），不含内容；[kind] 决定键盘开着时怎么显示 */
+        fun onNotice(text: String, kind: NoticeKind)
 
         /** 「同步剪贴板」已关（主线程）：清掉同步来的条目 */
         fun onClipDisabled() {}
@@ -144,7 +145,7 @@ object SyncHub {
             override fun writeImage(png: ByteArray): Boolean = clipHost?.writeImage(png) ?: false
 
             override fun onNotice(text: String) {
-                main.post { clipHost?.onNotice(text) }
+                main.post { clipHost?.onNotice(text, NoticeKind.PROBLEM) }
             }
 
             override fun onTransferDone(
@@ -159,7 +160,7 @@ object SyncHub {
                 val app = appCtx ?: return
                 // 短文本：核心已经写进剪贴板，只提示
                 if (toClipboard) {
-                    main.post { transferNotice(app, app.getString(R.string.transfer_text_to_clipboard)) }
+                    main.post { transferNotice(app, app.getString(R.string.transfer_text_to_clipboard), NoticeKind.MESSAGE) }
                     return
                 }
                 if (!BuildConfig.ANY_FILE) {
@@ -185,7 +186,7 @@ object SyncHub {
 
             override fun onTransferFailed(fromName: String, reason: String) {
                 val app = appCtx ?: return
-                main.post { transferNotice(app, app.getString(R.string.transfer_failed, reason)) }
+                main.post { transferNotice(app, app.getString(R.string.transfer_failed, reason), NoticeKind.PROBLEM) }
             }
 
             override fun onTransferPending(id: String, fromName: String, name: String, size: ULong, expiresAtMs: ULong, risky: Boolean) {
@@ -314,7 +315,7 @@ object SyncHub {
         val app = appCtx ?: return
         if (TransferNotify.pending(app, item)) return
         val peer = item.peer.ifBlank { app.getString(R.string.transfer_peer_unknown) }
-        transferNotice(app, app.getString(R.string.transfer_pending_toast, peer, item.name, TransferPolicy.sizeText(item.size)))
+        transferNotice(app, app.getString(R.string.transfer_pending_toast, peer, item.name, TransferPolicy.sizeText(item.size)), NoticeKind.PROBLEM)
         if (keyboardUp) {
             try {
                 app.startActivity(
@@ -450,21 +451,21 @@ object SyncHub {
                 main.post {
                     if (board.setOpen(id, uri.toString(), mime)) onBoardChanged()
                     if (!ReceiveStore.notifyReceived(app, id, shown, from, uri, mime)) {
-                        transferNotice(app, app.getString(R.string.transfer_received_toast, shown, ReceiveStore.locationLabel(app)))
+                        transferNotice(app, app.getString(R.string.transfer_received_toast, shown, ReceiveStore.locationLabel(app)), NoticeKind.MESSAGE)
                     }
                 }
             },
             onFailure = { e ->
                 Log.w(TAG, "transfer $id: publish failed", e)
-                main.post { transferNotice(app, app.getString(R.string.transfer_publish_failed, name)) }
+                main.post { transferNotice(app, app.getString(R.string.transfer_publish_failed, name), NoticeKind.PROBLEM) }
             },
         )
     }
 
     /** 互传提示（主线程）：键盘在就走键盘的提示，否则弹系统 Toast */
-    private fun transferNotice(app: Context, text: String) {
+    private fun transferNotice(app: Context, text: String, kind: NoticeKind) {
         val host = clipHost
-        if (host != null) host.onNotice(text) else Toast.makeText(app, text, Toast.LENGTH_LONG).show()
+        if (host != null) host.onNotice(text, kind) else Toast.makeText(app, text, Toast.LENGTH_LONG).show()
     }
 
     // ── 剪贴板引擎启停：判定在 ClipGate，以下全在主线程 ──

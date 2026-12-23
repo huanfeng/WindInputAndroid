@@ -73,8 +73,13 @@ sealed interface UiEvent {
         val s2tShown: Boolean,
     ) : UiEvent
 
-    /** 一次性提示（方案切换/模式切换/词库就绪/错误） */
-    data class Toast(val text: String) : UiEvent
+    /** 一次性提示。[kind] 由核心给出，键盘开着时哪些要显示见 EngineNotice */
+    data class Notice(val kind: Kind, val text: String) : UiEvent {
+        enum class Kind {
+            /** 当前输入状态（方案、中英、标点……），键面和条区已经看得到 */
+            STATUS, INFO, SUCCESS, ERROR
+        }
+    }
 }
 
 /** 输入方案条目（方案选择器数据源）；[index] 即下发给引擎的选择下标 */

@@ -22,7 +22,7 @@ impl UiEventListener for Nop {
     fn on_candidates(&self, _u: CandidateUpdate) {}
     fn on_hide_candidates(&self) {}
     fn on_status(&self, _s: InputStatus) {}
-    fn on_toast(&self, _t: String) {}
+    fn on_notice(&self, _k: wind_android::NoticeKind, _t: String) {}
 }
 
 /// WindCore 注入的用户目录是进程级的，同一进程内的测试要串行。

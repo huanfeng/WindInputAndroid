@@ -55,6 +55,11 @@ import com.windinput.ime.keyboard.IconSet
 import com.windinput.ime.keyboard.KeyboardView
 import com.windinput.ime.keyboard.KeyboardWindow
 import com.windinput.ime.keyboard.LayoutRepository
+import com.windinput.ime.keyboard.EngineNotice
+import com.windinput.ime.keyboard.Notice
+import com.windinput.ime.keyboard.NoticeKind
+import com.windinput.ime.keyboard.NoticeLine
+import com.windinput.ime.keyboard.NoticeQueue
 import com.windinput.ime.keyboard.NumberSideSymbols
 import com.windinput.ime.keyboard.T9Availability
 import com.windinput.ime.keyboard.T9SideSymbols
@@ -248,7 +253,7 @@ class WindInputImeService :
         clipboardStore.imagesOn = { SyncHub.imagesEnabled() }
         clipboardStore.imageMaxMb = { SyncHub.clipSettings().imageMaxMb }
         clipboardStore.onImageCopied = { png -> SyncHub.onLocalImage(png) }
-        clipboardStore.onImageNotice = { showToast(it) }
+        clipboardStore.onImageNotice = { notice(NoticeKind.PROBLEM, it) }
         val images = ClipImageWriter(
             this,
             editor = { currentInputConnection to currentInputEditorInfo },
@@ -259,11 +264,12 @@ class WindInputImeService :
             override fun onClipReceived(id: String, from: String, text: String, notify: Boolean) {
                 if (!clipboardStore.addFromSync(text, from, id)) return
                 // 提示不带正文；粘贴建议与本机复制一样，只在键盘上显示
-                if (notify) {
-                    val c = SyncHub.clipSettings()
-                    ClipSyncModel.receivedToast(from, c.notify, c.autoWrite)?.let(::showToast)
+                val c = SyncHub.clipSettings()
+                val suggest = !directInput && clipSuggestionEnabled
+                received("text:$from", notify, ClipSyncModel.receivedToast(from, c.notify, c.autoWrite)) { n ->
+                    ClipSyncModel.receivedLine(from, c.notify, c.autoWrite, suggested = suggest && !composing, count = n)
                 }
-                if (!directInput && clipSuggestionEnabled) barView?.showClipSuggestion(text)
+                if (suggest) barView?.showClipSuggestion(text)
             }
 
             override fun writeClipboard(text: String): Boolean = try {
@@ -279,16 +285,27 @@ class WindInputImeService :
 
             override fun onImageOffered(id: String, from: String, size: Int, thumb: ByteArray, notify: Boolean) {
                 if (!clipboardStore.addImageFromSync(id, from, size, thumb)) return
-                if (notify) ClipImages.receivedToast(from, SyncHub.clipSettings().notify)?.let(::showToast)
+                val mode = SyncHub.clipSettings().notify
+                received("image:$from", notify, ClipImages.receivedToast(from, mode)) { n ->
+                    ClipImages.receivedLine(from, mode, n)
+                }
             }
 
             override fun writeImage(png: ByteArray): Boolean {
                 val note = images.write(png) ?: return false
-                android.os.Handler(android.os.Looper.getMainLooper()).post { showToast(note) }
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    // 插进输入框的看得见，只撤掉「正在取图片」；进了剪贴板的要说一声去哪粘贴
+                    if (note == ClipImages.COMMITTED && keysVisible()) {
+                        notices.dismiss(ClipImages.FETCHING, SystemClock.uptimeMillis())
+                        renderNotice()
+                    } else {
+                        notice(NoticeKind.DONE, note)
+                    }
+                }
                 return true
             }
 
-            override fun onNotice(text: String) = showToast(text)
+            override fun onNotice(text: String, kind: NoticeKind) = notice(kind, text)
 
             override fun onClipDisabled() = clipboardStore.clearSync()
         })
@@ -331,7 +348,29 @@ class WindInputImeService :
 
         val bar = BarView(this, candidateListener = this, listener = this)
         barView = bar
+        // 提示行叠在条区与面板外层：面板打开时条区会隐藏，放在条区里就看不到了
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val line = NoticeLine(this)
+        noticeLine = line
+        val stack = FrameLayout(this)
+        stack.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        stack.addView(
+            line,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                (KeyboardDimens.barPreeditDp * resources.displayMetrics.density).toInt(),
+                android.view.Gravity.TOP,
+            ),
+        )
         root.addView(
+            stack,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        renderNotice()
+        content.addView(
             bar,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -344,7 +383,7 @@ class WindInputImeService :
         val panelContainer = FrameLayout(this)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(panelContainer, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(
+        content.addView(
             row,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -729,6 +768,9 @@ class WindInputImeService :
         applyEditorScene(info)
         refreshSchemaKeys()
         maybeShowFirstRunPicker()
+        // 上次收起时没来得及说的问题
+        notices.tick(SystemClock.uptimeMillis())
+        renderNotice()
     }
 
     /** 光标动了（上屏、删除、点击挪光标）：重新判断要不要句首大写，光标前文报给核心 */
@@ -800,6 +842,8 @@ class WindInputImeService :
         // 15 秒后才真停：切应用时键盘收起又弹出，不必每次重建
         SyncHub.keyboardHidden()
         imageWriter?.clear()
+        notices.onHidden()
+        renderNotice()
         super.onFinishInputView(finishingInput)
     }
 
@@ -1105,6 +1149,11 @@ class WindInputImeService :
                 candidateTotal = page.total
                 val composingChanged = composing != event.composing
                 composing = event.composing
+                noticeLine?.setBesidePreedit(event.preedit.isNotEmpty())
+                if (composingChanged) {
+                    notices.setComposing(composing, SystemClock.uptimeMillis())
+                    renderNotice()
+                }
                 // 只露条区的模式下，开始/结束打字时跟着显示/收起输入法窗口
                 if (hardKeyboardOnly && composingChanged) updateInputViewShown()
                 keyboardWindow?.keyboardView?.let { kv ->
@@ -1143,7 +1192,7 @@ class WindInputImeService :
                 quickPanelWindow?.updateStatus(event)
                 keyboardSelectWindow?.updateStatus(event)
             }
-            is UiEvent.Toast -> showToast(event.text)
+            is UiEvent.Notice -> engineNotice(event)
         }
     }
 
@@ -1222,16 +1271,57 @@ class WindInputImeService :
         ic.setSelection(pos, pos)
     }
 
-    /**
-     * 引擎提示：用系统 Toast 而非自绘浮层。
-     *
-     * IME 进程可以弹 Toast（不需要窗口焦点），而自绘浮层要么占键盘空间、要么得申请
-     * 悬浮窗权限——为一句「已切换到五笔」不值得。
-     */
-    private fun showToast(text: String) {
-        if (text.isBlank()) return
-        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+    // ── 提示：键盘开着时写在条区顶上（[NoticeLine]），系统 Toast 会压住按键 ──
+
+    private val notices = NoticeQueue()
+    private var noticeLine: NoticeLine? = null
+    private val noticeTick = Runnable {
+        notices.tick(SystemClock.uptimeMillis())
+        renderNotice()
     }
+
+    /** 屏幕上有没有软键盘。没有（收起了、只用物理键盘）就没东西可挡，提示走系统 Toast */
+    private fun keysVisible(): Boolean = isInputViewShown && !hardKeyboardOnly && noticeLine != null
+
+    /** 一句提示（主线程）。规则见 [NoticeQueue] */
+    private fun notice(kind: NoticeKind, text: String) {
+        if (text.isBlank()) return
+        if (keysVisible()) offerNotice(Notice(kind, text)) else systemToast(text)
+    }
+
+    /** 引擎提示：键盘上看得到结果的（切方案、中英、标点）不提示，见 [EngineNotice] */
+    private fun engineNotice(event: UiEvent.Notice) {
+        if (event.text.isBlank()) return
+        if (!keysVisible()) return systemToast(event.text)
+        EngineNotice.toNotice(event)?.let(::offerNotice)
+    }
+
+    /**
+     * 收到剪贴板 / 图片。[notify] = 核心没把它并进上一条；键盘开着时并掉的也要计数。
+     * @param toast 系统 Toast 用的长文案；null = 用户关了提示
+     */
+    private fun received(group: String, notify: Boolean, toast: String?, line: (Int) -> String) {
+        if (toast == null) return
+        if (keysVisible()) {
+            offerNotice(Notice(NoticeKind.MESSAGE, line(1), group, line))
+        } else if (notify) {
+            systemToast(toast)
+        }
+    }
+
+    private fun offerNotice(n: Notice) {
+        notices.offer(n, SystemClock.uptimeMillis())
+        renderNotice()
+    }
+
+    private fun renderNotice() {
+        noticeLine?.show(notices.text, notices.warn)
+        switchHandler.removeCallbacks(noticeTick)
+        notices.wakeAt?.let { switchHandler.postDelayed(noticeTick, (it - SystemClock.uptimeMillis()).coerceAtLeast(0)) }
+    }
+
+    private fun systemToast(text: String) =
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
 
     // ── 键盘回调 ─────────────────────────────────────────────────
 
@@ -2127,7 +2217,7 @@ class WindInputImeService :
      */
     override fun onVoiceInput() {
         val (id, subtype) = findVoiceInput() ?: run {
-            showToast("没有可用的语音输入法")
+            notice(NoticeKind.FAILED, "没有可用的语音输入法")
             return
         }
         if (android.os.Build.VERSION.SDK_INT >= 28) {
@@ -2334,8 +2424,8 @@ class WindInputImeService :
 
     override fun onPickImage(id: String) {
         imageWriter?.arm()
-        showToast("正在取图片…")
-        SyncHub.fetchImage(id) { err -> if (err != null) showToast("图片获取失败：$err") }
+        notice(NoticeKind.DONE, ClipImages.FETCHING)
+        SyncHub.fetchImage(id) { err -> if (err != null) notice(NoticeKind.FAILED, "图片获取失败：$err") }
     }
 
     override fun onPasteText(text: String) {

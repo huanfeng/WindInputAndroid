@@ -12,7 +12,7 @@ impl UiEventListener for Silent {
     fn on_candidates(&self, _u: CandidateUpdate) {}
     fn on_hide_candidates(&self) {}
     fn on_status(&self, _s: InputStatus) {}
-    fn on_toast(&self, _t: String) {}
+    fn on_notice(&self, _k: wind_android::NoticeKind, _t: String) {}
 }
 
 static LOCK: Mutex<()> = Mutex::new(());

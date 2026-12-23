@@ -34,7 +34,7 @@ impl UiEventListener for Recorder {
     fn on_status(&self, status: InputStatus) {
         self.status.lock().unwrap().push(status);
     }
-    fn on_toast(&self, text: String) {
+    fn on_notice(&self, _kind: wind_android::NoticeKind, text: String) {
         self.toasts.lock().unwrap().push(text);
     }
 }

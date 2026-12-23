@@ -157,6 +157,22 @@ internal object ClipSyncModel {
         }
     }
 
+    /**
+     * 键盘内提示行用的短文案（一行约 30 字）；关闭提示的不会走到这里。
+     * @param suggested 下方正显示粘贴建议，不必再说去哪取
+     * @param count 合并的条数
+     */
+    fun receivedLine(from: String, notify: SyncModel.ClipNotify, autoWrite: Boolean, suggested: Boolean, count: Int): String {
+        val head = if (count > 1) "收到 $count 条剪贴板" else "收到剪贴板"
+        val tail = when {
+            notify != SyncModel.ClipNotify.FULL -> ""
+            autoWrite -> " · 可直接粘贴"
+            suggested && count == 1 -> ""
+            else -> " · 在剪贴板面板"
+        }
+        return "$head · ${from.ifBlank { "其他设备" }}$tail"
+    }
+
     /** 状态行（单行；跨网段等较长的说明在卡底另起一行） */
     fun statusLine(enabled: Boolean): String = if (enabled) "已启用 · 仅局域网" else "未启用"
 

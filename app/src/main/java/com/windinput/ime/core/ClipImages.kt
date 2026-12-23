@@ -68,6 +68,13 @@ object ClipImages {
         }
     }
 
+    /** 键盘内提示行用的短文案；[count] 为合并的张数。关闭提示的不会走到这里 */
+    internal fun receivedLine(from: String, notify: com.windinput.ime.settings.SyncModel.ClipNotify, count: Int): String {
+        val head = if (count > 1) "收到 $count 张图片" else "收到图片"
+        val tail = if (notify == com.windinput.ime.settings.SyncModel.ClipNotify.FULL) " · 在剪贴板面板" else ""
+        return "$head · ${from.ifBlank { "其他设备" }}$tail"
+    }
+
     /** 读本机剪贴板图片的结果：读到了、超过上限、内存不够、读不了（权限被拒、来源已失效、解码失败）。 */
     sealed interface ImageRead {
         class Ok(val png: ByteArray) : ImageRead
@@ -129,6 +136,7 @@ object ClipImages {
     fun tooLarge(mb: Int): String = "图片超过 $mb MB，未同步"
     const val READ_FAILED = "读取图片失败"
     const val OUT_OF_MEMORY = "图片过大，内存不够，未同步"
+    const val FETCHING = "正在取图片…"
     const val COMMITTED = "图片已插入"
-    const val ON_CLIPBOARD = "图片已放入剪贴板，长按输入框粘贴"
+    const val ON_CLIPBOARD = "图片已复制，长按输入框粘贴"
 }

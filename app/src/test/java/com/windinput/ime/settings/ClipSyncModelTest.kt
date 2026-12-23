@@ -376,6 +376,22 @@ class ClipSyncModelTest {
         assertNull(img.receivedToast("desk", off))
     }
 
+    /** 键盘内提示行的短文案 */
+    @Test
+    fun receivedLineIsShort() {
+        val (full, brief) = SyncModel.ClipNotify.FULL to SyncModel.ClipNotify.BRIEF
+        fun line(n: SyncModel.ClipNotify, auto: Boolean, suggested: Boolean, count: Int = 1, from: String = "desk") =
+            ClipSyncModel.receivedLine(from, n, auto, suggested, count)
+        assertEquals("收到剪贴板 · desk · 可直接粘贴", line(full, auto = true, suggested = true))
+        assertEquals("收到剪贴板 · desk", line(full, auto = false, suggested = true))
+        assertEquals("收到剪贴板 · 其他设备 · 在剪贴板面板", line(full, auto = false, suggested = false, from = ""))
+        assertEquals("收到 3 条剪贴板 · desk · 在剪贴板面板", line(full, auto = false, suggested = true, count = 3))
+        assertEquals("收到剪贴板 · desk", line(brief, auto = true, suggested = false))
+        val img = com.windinput.ime.core.ClipImages
+        assertEquals("收到图片 · desk · 在剪贴板面板", img.receivedLine("desk", full, 1))
+        assertEquals("收到 2 张图片 · desk", img.receivedLine("desk", brief, 2))
+    }
+
     // ── 设备配对页 ──
 
     @Test
