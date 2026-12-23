@@ -1,9 +1,9 @@
 # Rime dictionary - WindInput 五笔扩展词库 (extra)
 # 来源: rime-wubi86-jidian extra，由 gen_dict 按字符类型拆分
-# 生成: 2026-10-19
+# 生成: 2026-12-14
 ---
 name: wubi86_jidian_extra
-version: "2026-10-19"
+version: "2026-12-14"
 # 排序不由本文件决定，见方案 wubi86.schema.toml 的 [[dictionaries]]：
 # base_order 定库间分档，default_weight 抹平整库权重可退化为文件顺序。
 use_preset_vocabulary: false
@@ -44,13 +44,13 @@ aipf	暮光之城	1
 aist	落格	1
 aiwf	范伟	52
 aiyv	黄河文化博物馆群	1
-ajdn	葛尤	1
 ajfc	划动	46
 ajfh	划走	55
 ajgr	董明珠	60
 ajrr	苍蝇拍	46
 ajsg	苹果醋	37
 ajvu	莫娣	1
+ajwd	葛优	59
 ajym	董监高	1
 akeg	莒县	25
 akvv	莫叫姐姐	1
@@ -77,6 +77,7 @@ atug	医美	63
 auig	区间测速	20
 avna	英灵殿	1
 avuy	鹊刀门	3
+awdp	英伟达	64
 awhh	医保卡	62
 awit	花海	57
 awlm	茶轴	5
@@ -127,6 +128,7 @@ btri	降挡	47
 btyx	出生率	55
 bugf	取决于	98
 bukh	陪跑	64
+busr	陆冲板	1
 bvqk	限免	55
 bwiq	孔令辉	46
 bwkk	除噪	3
@@ -136,6 +138,7 @@ bxai	孙颖莎	52
 bxfl	孙红雷	52
 byae	隔夜菜	26
 byjg	也就是	119
+bytf	防丢	1
 casj	双节棍	46
 cbud	预判	81
 cccc	品	84
@@ -177,6 +180,7 @@ cccc	麤	1
 cccc	𡘙	1
 cccc	𤾩	1
 ccrm	双缸	37
+ccrx	双指	1
 ccsa	双模	52
 ccte	双盘	40
 ccyn	桑启	1
@@ -185,6 +189,7 @@ cdgk	驴唇不对马嘴	46
 cdrk	双D扣	1
 cdyr	驯龙高手	1
 ceon	通断	36
+cesd	验孕棒	39
 cfdx	双截龙	41
 cfsj	双截棍	57
 cftr	对我	103
@@ -210,6 +215,7 @@ cqyf	台儿庄	32
 ctdp	马自达	72
 ctrb	鸡毛掸子	40
 cwdt	双人成行	47
+cweb	验孕	32
 cwlg	验车	48
 cyfw	圣诞老人	55
 cykg	叉号	29
@@ -225,6 +231,7 @@ ddfp	套壳	56
 ddgg	大一	95
 ddgp	碎碎平安	16
 ddlg	飙车	67
+ddlg	大车	65
 ddlt	大图	66
 ddnn	奇奇怪怪	77
 ddpg	大宝	68
@@ -283,6 +290,7 @@ dsce	有可能	105
 dsfu	非机动车道	1
 dsuf	迈森兰	1
 dsyx	大概率	101
+dtjs	百香果	61
 dtrw	帮抢	3
 dttq	奈特科尔	1
 dtud	大舌头	50
@@ -313,7 +321,6 @@ edwx	肝硬化	68
 eerv	月抛	44
 efbb	肘子	62
 efdd	脖套	3
-efrx	脚指	1
 efsf	遥墙机场	3
 eggf	毁天灭地	57
 eghn	助眠	62
@@ -372,12 +379,15 @@ fffn	垃圾场	60
 ffjg	运动量	72
 ffrp	封控	58
 ffss	封禁	67
+fftb	雷霆特攻队	1
 ffub	过过瘾	45
 ffwa	垃圾袋	64
 fgck	云平台	65
 fgfc	动不动	78
 fgfq	越来越多	102
+fgfv	雨夹雪	36
 fggq	老不死	38
+fgkq	赵一呜	1
 fglt	地形图	56
 fgmm	博山	3
 fgqk	干锅	53
@@ -387,6 +397,7 @@ fgtt	坏笑	50
 fgwx	二货	58
 fgxx	土豆丝	56
 fgyg	博主	86
+fhai	超薄	62
 fhat	赵薇	69
 fhfc	赵云	81
 fhfh	走走	68
@@ -394,6 +405,7 @@ fhgf	博眼球	61
 fhlg	起车	1
 fhny	直尺	46
 fhqu	戴眼镜	66
+fhsm	真机	61
 fhtm	直射	56
 fhyu	直说	70
 fiis	起泡酒	1
@@ -411,7 +423,6 @@ fkvt	云中君	52
 fkvv	露娜	59
 fkxj	过路费	51
 flfd	雷雳	1
-flfv	雨加雪	3
 fllk	起车架	1
 flpl	雷军	80
 flqs	起车钉	1
@@ -422,6 +433,7 @@ fmdy	击碎	59
 fmfw	无骨无花，无我无他	1
 fmlg	过山车	69
 fmqs	击杀	81
+fmws	坝体	34
 fmyt	南旗	1
 fniq	声光	45
 fniy	声浪	63
@@ -455,6 +467,7 @@ frfg	地瓜干	32
 frkk	进气口	48
 frwd	二氧化硫	58
 fryn	二手房	67
+fskk	震楼器	51
 ftdg	违和感	69
 ftdg	无敌破坏王	1
 ftdq	老爽	1
@@ -474,10 +487,14 @@ fwct	无人能敌	54
 fwfp	无从考究	3
 fwgg	二合一	60
 fwkh	零跑	1
+fwyn	零刻	3
 fxgg	超级玛丽	63
+fylt	直方图	68
 fyos	示廓灯	3
+fyts	进度条	68
 gaeu	开胶	47
 gaiy	王贰浪	1
+gamw	五花肉	68
 gapy	青藤之恋	34
 gats	开箱	69
 gbgy	天降正义	37
@@ -501,6 +518,7 @@ gejo	表显	1
 gelf	静置	65
 gelm	青轴	1
 gemx	静脉曲张	52
+gere	青援	1
 gest	五月槐花香	1
 geth	静息	46
 geud	表头	52
@@ -512,6 +530,7 @@ gfyu	于谦	68
 ggad	王菲	85
 ggaf	五菱	59
 ggbn	下来了	81
+ggbn	死不了	60
 ggbp	青青子衿	36
 ggbp	青青子衿，悠悠我心	1
 ggdh	球球大作战	28
@@ -523,6 +542,7 @@ ggii	玻璃水	51
 ggir	一汽	64
 ggkk	一串	75
 ggmm	环形山	46
+ggmy	王珞丹	63
 ggot	王炸	61
 ggsf	下屯村	1
 ggsg	一本	105
@@ -540,13 +560,13 @@ ghuf	正装	69
 gidw	一汽大众	60
 gigf	现学现卖	45
 gihf	刺激战场	1
-gimy	王洛丹	1
 gipf	还完	63
 gitj	一泻千里	54
 gjee	芈月	50
 gjid	不明觉厉	61
 gjmh	静电贴	1
 gjvt	王昭君	63
+gkav	豆芛	3
 gkeu	速腾	66
 gkev	束腿	1
 gkfg	速干	61
@@ -554,6 +574,7 @@ gkhh	副卡	47
 gkkk	束口	3
 gklk	副驾	60
 gkqn	豆包	41
+gktv	豆笋	1
 gkwb	融创	1
 gkwx	带货	76
 glck	副驾驶	66
@@ -582,13 +603,16 @@ gqjy	残影	55
 gqov	天猫精灵	1
 gqwf	死侍	72
 gria	不拘小节	52
-gsdl	死要面子活爱罪	1
+gsdl	死要面子活受罪	33
 gslt	天梯图	1
 gsqq	王楚钦	22
 gsqw	武林外传	70
+gtdr	五笔码表助手	1
+gtfb	麦地	38
 gtgm	班得瑞	43
 gtgy	不得不说	96
 gtlg	平衡车	46
+gtmq	麦购	1
 gtor	不知火舞	38
 gtta	王牌特工	50
 gtvk	王自如	1
@@ -609,6 +633,7 @@ gyrr	死亡摇摆	1
 habb	皮燕子	1
 hava	虞姬	64
 hawx	虚化	74
+hbnu	点阵屏	1
 hchh	皮卡	69
 hdww	占有欲	59
 hgfh	凸起	71
@@ -625,6 +650,7 @@ hkxx	占比	99
 hokk	点烟器	37
 hpvq	上官婉儿	53
 huce	虚头巴脑	1
+hugf	上北下南	1
 hwhw	瞧瞧	65
 hxqh	紫外	56
 hyty	此话怎讲	41
@@ -632,6 +658,7 @@ iagk	水基灭火器	1
 ibut	涵道	39
 iceb	汉服	69
 idiy	瀑布流	55
+idsr	游龙板	1
 idve	洗面奶	72
 ieik	沙县小吃	1
 ieil	小鹏汽车	50
@@ -639,7 +666,8 @@ iemi	小爱同学	1
 iffm	沙坪坝	37
 ifiy	汗液	63
 ifkk	法器	54
-ifnl	满城尽待黄金甲	1
+ifnl	满城尽带黄金甲	48
+ifnr	尘土飞扬	50
 iftf	潜行	68
 ifxg	法线	55
 igdc	清码	1
@@ -665,6 +693,7 @@ iigm	沙棘	45
 iiiu	沙溢	48
 iilu	游泳圈	45
 iimm	小汤山	34
+iipg	沙宣	39
 iipp	海澜之家	50
 iirr	江小白	47
 iisd	小小梦魇	23
@@ -682,6 +711,7 @@ ilfd	涡轮增压	64
 ilff	鸿恩寺	16
 ilii	泗水	44
 iljj	沙罗曼蛇	32
+ilsr	活力板	9
 imdi	L/百公里	1
 imfb	没见过世面的样子	32
 imfp	油壶	47
@@ -692,6 +722,7 @@ imqg	没钱	91
 inii	洗发水	83
 insv	没必要	99
 ioen	淀粉肠	1
+iosm	油烟机	77
 iott	浴火重生	54
 ipfc	常去	66
 ipga	常开	45
@@ -751,6 +782,7 @@ iyra	海底捞	78
 iyud	济郑	1
 iywu	液位	33
 jabq	明世隐	46
+jajh	螨虫	65
 jbge	电子表	56
 jbgx	最毒	41
 jbmu	师出同门	42
@@ -768,6 +800,8 @@ jfng	里屋	49
 jfqh	里外	56
 jgxg	虾线	1
 jhim	虫洞	69
+jhmq	畅网	1
+jhtf	早午	1
 jiwa	晒水袋	1
 jjow	螺蛳粉	64
 jjrr	电蚊拍	58
@@ -871,14 +905,16 @@ lgum	车商	65
 lgwy	辅食	51
 lgxt	车缝	31
 lhca	四驱	70
+lhlu	黑眼圈	66
 lhrm	四缸	57
-lhry	甲抗	1
 liaf	轮滑鞋	35
 lihh	加油卡	41
 linu	墨水屏	1
 ljak	罗曼蒂克消亡史	40
 lkff	回款	66
+lkhk	圆点	59
 lkia	加满	60
+lkig	回滞	1
 lkii	加沙	42
 lkiu	回滚	62
 lkmq	回购	78
@@ -904,6 +940,7 @@ mafq	贝斯博尔	1
 mago	朵莉亚	1
 maid	曲源	1
 maxt	曲张	35
+mayl	曲库	68
 megv	岁月静好	67
 mfpg	财宝	60
 mfuj	周韵	51
@@ -918,9 +955,11 @@ mmma	山贼	62
 mmqy	山岛	1
 mmrd	凯迪拉克	66
 mmte	山航	21
+mmtt	山竹	51
 mmvb	刚刚好	79
 mmwd	凤凰传奇	60
 mnad	丹尼斯	61
+mptm	迪奥	69
 mqfd	刚需	80
 mqkk	风噪	1
 mqlg	飚车	1
@@ -974,6 +1013,7 @@ nnrr	快拆	3
 nnve	快退	35
 nnyf	已读	55
 nnyt	悄悄话	49
+nnyy	心慌方	26
 noqn	蛋炒饭	58
 npfd	司空震	1
 nrdp	飞拉达	1
@@ -984,7 +1024,9 @@ ntff	改款	56
 ntiy	尾流	43
 ntsw	尾椎	42
 nttw	改签	59
+nufb	异次元杀阵	3
 nulg	买车	86
+nwin	懒人沙发	1
 nwth	发信息	63
 nwww	收件人	63
 nxgc	尼玛	84
@@ -1032,6 +1074,7 @@ otyn	炸词	1
 oxal	烤红薯	58
 oydn	炫迈	1
 paqd	安慕希	36
+paym	宽高	45
 pbwu	宝子们	1
 pbyc	字序	12
 peja	家暴	72
@@ -1055,11 +1098,13 @@ pipg	宋小宝	45
 pjlg	审车	27
 pjpw	视景窗	1
 pmmy	宋丹丹	52
+pnfv	蜜雪	37
 pnqe	寄居蟹	45
 pnrc	蜜瓜	44
 pnwk	密保	34
 ppgg	安安静静	73
 ppit	之少	44
+ppnu	家家悦	1
 ppqq	之多	76
 ppqt	空空儿	6
 ppww	完完全全	80
@@ -1096,6 +1141,7 @@ pygk	祝融	65
 pykk	神器	66
 pytr	福特	82
 pywg	礼盒	68
+pyxx	宽高比	45
 pyyu	实话说	69
 qbqg	忽隐忽现	29
 qbyn	钉子户	53
@@ -1139,6 +1185,7 @@ qnyw	包夜	46
 qqic	鱿鱼游戏	38
 qqju	金蝉	39
 qqmw	锅包肉	51
+qqmy	铭凡	1
 qqsp	金枕	1
 qqwg	钢铁侠	87
 qqww	金价	64
@@ -1163,6 +1210,7 @@ qvww	银价	50
 qwea	钢化膜	59
 qwqs	狼人杀	68
 qwso	狄仁杰	67
+qwwk	名创优品	3
 qygg	锈迹斑斑	49
 qyqt	遛弯儿	36
 qysm	角磨机	1
@@ -1184,7 +1232,6 @@ rdtt	拓竹	1
 rdwg	拜登	72
 rdxg	排线	61
 rdys	鬼压床	48
-regj	授理	1
 rfbg	挂耳	1
 rfee	岳云鹏	64
 rfgw	朱雨玲	25
@@ -1217,6 +1264,7 @@ rhtl	牛血	1
 rhud	牛头	64
 rhys	牛魔	1
 riip	白洋淀	40
+rios	抽油烟机	59
 ripl	朱军	45
 riqn	掉渣饼	29
 rirc	挡把	29
@@ -1247,7 +1295,6 @@ rqgq	抱死	42
 rqoy	撒狗粮	3
 rqqq	拼多多	90
 rqri	换挡	76
-rqtk	换程	1
 rqyh	打金店	1
 rrbn	排气孔	36
 rrck	控制台	65
@@ -1276,6 +1323,7 @@ rtij	插混	5
 rtjn	插电	62
 rtjy	拖影	1
 rtph	皇牌空战	50
+rtqf	插针	38
 rtqg	攒钱	75
 rtsd	撬棒	22
 rttj	挺香	3
@@ -1297,7 +1345,9 @@ rwwa	迭代	90
 rxdd	指套	37
 rxuq	年终奖	83
 rydc	邀请码	60
+rydr	白鹿原	58
 rygg	播放列表	52
+rylg	摔车	3
 rysa	护杠	1
 saaq	槐荫区	25
 saaw	西蓝花	52
@@ -1312,6 +1362,7 @@ sbsw	樟子松	40
 sbwy	李信	1
 scat	树莓	52
 scim	树洞	62
+sdlp	顶边	20
 sdst	顶格	55
 sdyi	橘右京	38
 sfam	桔黄	3
@@ -1350,6 +1401,7 @@ spgy	西安事变	52
 spwx	可视化	88
 sqal	榴莲	69
 srai	樊振东	47
+srxj	柏缇	1
 ssds	梦奇	1
 ssee	可可爱爱	1
 sssg	梦醒	50
@@ -1357,19 +1409,25 @@ ssys	木床	40
 ssys	禁摩	39
 stim	桥洞	48
 stlt	格力	75
+stru	桥接	52
 suft	极盗者	1
 swgd	李佳琦	65
 sxpg	相比之下	91
 sxxx	横纵比	1
 tape	乱葬冢	3
 tatf	长毛	61
+tauq	香菇酱	1
 tawy	长焦	75
+tbku	筷子兄弟	45
+tbqt	知了猴	16
 tbwf	乘联会	1
+tcqe	私钥	68
 tddm	笼布	5
 tddn	稀奇古怪	66
 tdfg	德克士	47
 tdlt	智图	1
 tdql	短链	41
+tdqt	香奈儿	65
 tdrp	刮擦	50
 tdwt	第三人称	63
 tdwy	逢集	12
@@ -1400,6 +1458,7 @@ tgaf	篮球鞋	62
 tgeb	等不及了	48
 tgey	等不及	58
 tgjq	毛不易	72
+tgjt	生蚝	62
 tgnt	先天性	63
 tgpq	第一视角	58
 tgtf	行不行	78
@@ -1435,6 +1494,7 @@ tlyw	行车记录仪	59
 tmaw	自由落体	62
 tmbf	自由职业者	70
 tmfc	微动	66
+tmfv	微雪	1
 tmug	微辣	56
 tmum	微商	77
 tmwb	微创	64
@@ -1534,6 +1594,7 @@ ukjt	总览	54
 ukrn	闹别扭	51
 uluy	亲力亲为	64
 umgq	憋死	55
+umhk	端点	56
 umkh	疯跑	50
 umsm	新风机	1
 unfi	童心未泯	39
@@ -1557,6 +1618,7 @@ usvy	亲娘	50
 utad	美特斯邦威	44
 utdq	道克	1
 utel	U盘	3
+utmh	冰箱贴	1
 utqn	酱香饼	1
 utqt	新生儿	74
 utqt	单身狗	69
@@ -1622,7 +1684,9 @@ walk	代驾	56
 watr	借我	61
 wawf	代付	52
 wbyb	公孙离	1
+wcqe	公钥	67
 wdgd	从左到右	66
+wdnn	八大局	1
 wdwu	段位	80
 wdwx	拿破仑	83
 wfdc	付款码	3
@@ -1633,6 +1697,7 @@ wfiv	值当	39
 wfqi	舒尔	50
 wfth	人教版	61
 wfyg	合二为一	64
+wgcn	盒马	67
 wgee	登月	71
 wggt	领夹麦	1
 wgiq	任素汐	1
@@ -1655,7 +1720,7 @@ wllq	伽罗	1
 wlqi	优甲乐	43
 wlty	倒车入库	58
 wlxj	停车费	60
-wmbb	人贬子	1
+wmbb	人贩子	65
 wmew	侧脸	67
 wnjr	人民日报	74
 wnrg	追兵	53
@@ -1707,7 +1772,6 @@ wyfp	人畜无害	62
 wygu	领夹	22
 wykk	领口	65
 wyod	伪类	1
-wysg	优衣酷	3
 wytr	储物	63
 wyud	领养	63
 wywu	侧方位	5
@@ -1740,6 +1804,7 @@ xmud	犟骨头	3
 xnjl	纽曼	48
 xnjy	幻景	41
 xnps	张怡宁	49
+xnsm	纸飞机	53
 xqsg	纸杯	55
 xrqe	弧角	1
 xsws	结构体	52
@@ -1757,6 +1822,8 @@ xvqh	绿钻	1
 xvso	绿杰	3
 xvth	绿牌	52
 xwc	维C	1
+xwgk	绿化带	52
+xwny	比例尺	55
 xwwk	维保	5
 xxny	比心	67
 xxpp	结结实实	60
@@ -1828,6 +1895,7 @@ yqxx	谢尔比	1
 yqyl	底库	1
 yrai	摩托范	1
 yrdt	摩托邦	1
+ysad	摩斯	43
 ysdi	磨砂	65
 ysfc	文档云	1
 yshc	磨皮	61

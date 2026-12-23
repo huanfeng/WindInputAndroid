@@ -15,7 +15,7 @@ import java.io.IOException
  *
  * ⚠ 锚点里必须带 `lastUpdateTime`，只用 versionCode 会在开发迭代中骗人：改了 assets
  * 但没动版本号时 `installDebug` 装上去也不会重放，引擎读到的还是旧数据，现象是
- * 「明明加了 system.phrases.toml，日志还说缺失」。重装同版本多拷一次的代价只有
+ * 「明明加了词库文件，日志还说缺失」。重装同版本多拷一次的代价只有
  * 几十毫秒，远低于这种误判的排查成本。
  *
  * 词库 yaml（GPL 合规，原文分发）后续同走此通道进入 data/schemas/，

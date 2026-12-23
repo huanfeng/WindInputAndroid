@@ -9,12 +9,10 @@ description = "五笔86+拼音混合输入方案"
 [engine]
 type = "mixed"
 
-# 仅引擎固定参数（方案构成）；融合策略已上移至全局 [schema.mix]。
+# 方案构成；融合策略取内置默认，用户在方案设置里改。
 [engine.mixed]
 primary_schema = "wubi86"
 secondary_schema = "pinyin"
 
-# 用户数据从引用方案继承：
-#   shadow/userdict → 主方案 (wubi86)
-#   userfreq → 拼音方案 (pinyin)
-# 调频/造词走子方案的全局 [schema.codetable] / [schema.pinyin] 配置。
+# 用户词、临时词、词频按候选来源归属各成员方案（码表候选归 wubi86，拼音归 pinyin，英文归 english）；
+# 候选调整归本方案，拼音多字词的删除按文字屏蔽、与拼音方案共用。调频/造词取成员方案各自的设置。

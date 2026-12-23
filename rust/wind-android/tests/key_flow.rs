@@ -227,7 +227,7 @@ fn digit_selects_candidate_when_composing() {
 /// 系统短语层 + 命令直通车求值器都必须接通。
 ///
 /// 守的是**出厂数据与 store 到位**而不是短语引擎本身：短语层在协调器构造期从
-/// `data/system.phrases.toml` 同步进 redb，文件缺失或 store 未开时都只 warn 一句，
+/// `data/phrases/*.phrases.toml` 同步进 redb，文件缺失或 store 未开时都只 warn 一句，
 /// 运行期表现为「短语一条也不出」——没有这条断言就只能靠肉眼在设备上发现。
 ///
 /// 探针用 `uuid` 而不是 `date`：两者都是出厂短语，但 `date` 在五笔下的码表候选
@@ -257,7 +257,7 @@ fn system_phrase_and_cmdbar_reach_candidates() {
     assert!(
         all.iter().any(looks_like_uuid),
         "输入 uuid 应出命令短语求值结果，实得 {all:?}\
-         （无任何短语候选 = system.phrases.toml 未部署或 store 未开）",
+         （无任何短语候选 = phrases/*.phrases.toml 未部署或 store 未开）",
     );
 }
 

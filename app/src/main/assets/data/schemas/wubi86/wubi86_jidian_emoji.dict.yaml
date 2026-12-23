@@ -1,9 +1,9 @@
 # Rime dictionary - WindInput 五笔扩展词库 (emoji)
 # 来源: rime-wubi86-jidian extra，由 gen_dict 按字符类型拆分
-# 生成: 2026-10-19
+# 生成: 2026-12-14
 ---
 name: wubi86_jidian_emoji
-version: "2026-10-19"
+version: "2026-12-14"
 # 排序不由本文件决定，见方案 wubi86.schema.toml 的 [[dictionaries]]：
 # base_order 定库间分档，default_weight 抹平整库权重可退化为文件顺序。
 use_preset_vocabulary: false

@@ -4,10 +4,10 @@
 # WindInput 五笔86词库
 # 来源: rime-wubi86-jidian (https://github.com/KyleBing/rime-wubi86-jidian)
 # 处理: 按 unigram 真实词频重新排序，单字提权（×1.3），生僻字保底权重
-# 生成: wind-tools/gen_dict  版本: 2026-10-19
+# 生成: wind-tools/gen_dict  版本: 2026-12-14
 ---
 name: wubi86_jidian
-version: "2026-10-19"
+version: "2026-12-14"
 # 排序不由本文件决定，见方案 wubi86.schema.toml 的 [[dictionaries]]：
 # base_order 定库间分档，default_weight 抹平整库权重可退化为文件顺序。
 columns:
@@ -7144,7 +7144,7 @@ cfqt	对儿	721
 cfrd	对撼	120
 cfrf	对质	1067
 cfrh	对看	120
-cfrn	圣所	120
+cfrn	圣所	827
 cfrq	对换	847
 cfrr	对白	1412
 cfrr	对折	1065
@@ -11701,7 +11701,6 @@ dugk	磁带	1345
 dugm	百闻不如一见	769
 dugo	百问不烦	120
 dugq	三差两错	131
-dugs	慧美青枫	120
 dugt	礒	120
 dugu	大逆不道	1071
 duhf	眘	120
@@ -13063,7 +13062,6 @@ eiqq	助学金	1176
 eirq	胆小鬼	1030
 eitl	脑溢血	994
 eiu	尕	9000
-eiug	爱滋病	120
 eivv	胆小如鼠	809
 eiwe	膌	120
 eiwf	助学贷款	1030
@@ -13369,7 +13367,6 @@ epim	受测	120
 epip	受赏	637
 epis	爱河	781
 epit	受洗	845
-epiu	爱滋	120
 epiy	逐浪	793
 epjj	逐日	946
 epjn	受电	120
@@ -21622,7 +21619,6 @@ glll	瓃	120
 gllm	画轴	609
 gllt	画图	1498
 gllu	画圈	1112
-glmd	亚力山大	120
 glmh	画幅	1458
 glmm	画册	1307
 glmq	画风	1670
@@ -22909,7 +22905,6 @@ gtfv	不知进退	547
 gtfw	一身二任	120
 gtfy	天造地设	875
 gtga	一生一世	1037
-gtgc	严惩不怠	120
 gtgd	不管不顾	1205
 gtgf	不等于	1519
 gtgg	珄	120
@@ -23325,7 +23320,6 @@ gwgj	玳瑁	1754
 gwgj	瑜	801
 gwgj	璯	120
 gwgk	珨	120
-gwgl	瑜珈	120
 gwgm	与众不同	1494
 gwgo	不伦不类	1213
 gwgq	不依不饶	1088
@@ -38823,7 +38817,7 @@ ltfq	图元	729
 ltfw	轿夫	854
 ltga	图形	1631
 ltgc	办得到	765
-ltge	图表	1699
+ltge	图表	1609
 ltgf	略知一二	1059
 ltgf	畽	120
 ltgk	略带	1372
@@ -42225,7 +42219,6 @@ nddw	以古非今	513
 nddy	恹	170
 ndet	懮	120
 ndey	悵	120
-ndfd	飞砂走石	120
 ndfe	屒	120
 ndff	剧坛	120
 ndfg	居士	1014
@@ -48161,6 +48154,7 @@ ppdd	实实在在	1526
 ppdg	之三	1119
 ppdh	之夏	875
 ppdj	之辈	1206
+ppdm	𰻝𰻝面	120
 ppdw	之春	781
 ppdy	宽宏大度	536
 ppet	之用	1239
@@ -49478,6 +49472,7 @@ pwxt	窗缝	683
 pwxu	空谷幽兰	602
 pwxw	窽	120
 pwy	鹤	9000
+pwya	𰻝	120
 pwyd	隺	270
 pwye	穿衣	1254
 pwyf	窣	512
@@ -52863,7 +52858,7 @@ qqoj	鑥	120
 qqot	鑁	120
 qqov	多数	1745
 qqow	金粉	905
-qqoy	多米	1192
+qqoy	多糖	1077
 qqpb	金字	832
 qqpd	多寡	1132
 qqpe	多家	1478
@@ -72337,7 +72332,6 @@ uqov	次数	1725
 uqow	瓷粉	131
 uqpb	关键字	1492
 uqpd	交割	1415
-uqpd	阄割	120
 uqpe	音乐家	1445
 uqpf	立锥之地	644
 uqpl	将军	1687
@@ -73055,7 +73049,6 @@ uueq	闭门觅句	120
 uuer	头疼脑热	895
 uuey	拳拳服膺	120
 uufb	立地	807
-uuff	疯疯颠颠	131
 uufh	冸	120
 uufk	閗	120
 uufn	立场	1677
@@ -73433,7 +73426,6 @@ uwvo	闪灵	1165
 uwvo	鴗	150
 uww	痤	9000
 uwwf	痤	749
-uwwf	阀值	180
 uwwf		150
 uwwf		120
 uwwg	痊愈	1403
@@ -79662,7 +79654,6 @@ wuwr	人前人后	755
 wuww	僧人	1215
 wuxe	偝	120
 wuxi	余音绕梁	888
-wuxp	倦缩	120
 wuxt	俤	120
 wuxu	欲盖弥彰	972
 wuxx	余音缭绕	368
@@ -80479,8 +80470,8 @@ wxye	华裔	1292
 wxyg	货主	1345
 wxyg	华语	975
 wxyh	货店	120
-wxyl	化为	1858
-wxyl	华为	1445
+wxyl	华为	1858
+wxyl	化为	1445
 wxyo	倾谈	576
 wxyp	华亭	707
 wxyr	倾诉	1357
@@ -86351,7 +86342,6 @@ ynti	綮	567
 yntj	记得	1902
 yntj	刻	1719
 yntj	赢得	1554
-yntj	赢利	180
 yntj	晵	120
 yntk	启程	1125
 yntk	啓	441
@@ -86992,7 +86982,6 @@ yrld	康拜因	339
 yrlg	摩托车	1400
 yrlo	廡	150
 yrlo	譕	120
-yrlp	诛连	120
 yrlr	摩托罗拉	1324
 yrlt	摩擦力	1356
 yrlx	诉累	120
@@ -87826,7 +87815,6 @@ yvtd	良知	1303
 yvte	刻录盘	485
 yvtf	康德	1427
 yvtg	良策	875
-yvth	记录片	120
 yvtj	康复	1573
 yvtk	良种	891
 yvtw	请君入瓮	678
@@ -88034,7 +88022,6 @@ yws	庥	9000
 ywsa	高低杠	703
 ywsc	座桶	120
 ywsd	座椅	1506
-ywsf	座标	120
 ywsg	腐朽	1320
 ywsh	谁想	1077
 ywsi	庥	590
