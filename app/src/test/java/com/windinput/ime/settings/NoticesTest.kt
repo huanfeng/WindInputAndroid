@@ -33,6 +33,7 @@ class NoticesTest {
             "schemas/wubi86/HeiTiZiGen.ttf" to "HeiTiZiGen.ttf",
             "schemas/pinyin" to "rime-frost",
             "schemas/english" to "rime-frost",
+            "schemas/english/en_freq.txt" to "google-10000-english",
             "opencc" to "OpenCC",
             "emoji" to "rime-emoji",
             "pinyin_map.txt" to "pinyin-data",

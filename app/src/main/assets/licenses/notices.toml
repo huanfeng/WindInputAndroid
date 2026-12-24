@@ -55,6 +55,13 @@ url = "https://github.com/gaboolic/rime-frost"
 
 [[notice]]
 group = "词库与数据"
+name = "英文词频名次表（google-10000-english）"
+usage = "英文候选按常用程度排序；原样保留行序，删去约 70 个成人 / 粗俗词。上游允许教育、个人与研究用途，不建议未经 LDC 授权的商业使用"
+license = "未声明"
+url = "https://github.com/first20hours/google-10000-english"
+
+[[notice]]
+group = "词库与数据"
 name = "笔画码表（rime-stroke）"
 usage = "辅助码的笔画字形码（全拼）与「笔画」方案词库；按常用字集裁剪，码未改，权重取白霜单字字频"
 license = "LGPL-3.0"
