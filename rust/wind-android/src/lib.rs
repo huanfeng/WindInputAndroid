@@ -625,6 +625,13 @@ impl WindCore {
         self.core.set_preceding_text(text);
     }
 
+    /// 光标被挪动或正文被改过之后报（onUpdateSelection，没有组合区时）：光标前后各几十个字，
+    /// `selection` = 有选区。核心自己分辨这是不是自己上屏的回声；用户挪了光标就收掉旧联想，
+    /// 开着光标联想时按新位置出联想（候选经界面回调推来）。返回是否出了联想。
+    pub fn cursor_moved(&self, before: String, after: String, selection: bool) -> bool {
+        self.core.cursor_moved(before, after, selection)
+    }
+
     /// 暂停 / 恢复学习（无痕）。宿主每次 onStartInput 都要按当前输入框显式传一次：
     /// `IME_FLAG_NO_PERSONALIZED_LEARNING` 或密码框传 true，其余传 false——开关不落盘，
     /// 不传就会把上一个无痕框的暂停带进普通输入框。暂停期间照常出候选，只是什么都不记

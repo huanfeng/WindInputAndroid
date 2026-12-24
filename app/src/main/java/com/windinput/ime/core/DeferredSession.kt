@@ -160,6 +160,9 @@ class DeferredSession(
 
     override fun setPrecedingText(text: String) = call("setPrecedingText") { it.setPrecedingText(text) }
 
+    override fun cursorMoved(before: String, after: String, selection: Boolean) =
+        call("cursorMoved") { it.cursorMoved(before, after, selection) }
+
     override fun assocHold(hold: Boolean) = call("assocHold") { it.assocHold(hold) }
 
     /** 未就绪 / 切方案中 → 交还宿主（字母直接上屏），绝不吞键、绝不等锁 */

@@ -1936,6 +1936,8 @@ source "$ROOT/scripts/emu-cases/quick-input.sh"
 source "$ROOT/scripts/emu-cases/assoc-hold.sh"
 # 触屏键盘的 - / = 不当翻页键（[94]）
 source "$ROOT/scripts/emu-cases/touch-minus.sh"
+# 光标联想：挪光标按光标处出联想（[98]–[99]）
+source "$ROOT/scripts/emu-cases/cursor-assoc.sh"
 
 section "[14] 跑完不改变活跃方案"
 schema_after="$(get_active_schema)"

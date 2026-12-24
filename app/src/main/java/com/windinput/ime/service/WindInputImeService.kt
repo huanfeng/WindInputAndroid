@@ -782,7 +782,22 @@ class WindInputImeService :
         updateAutoCaps()
         deleteUndo.onSelectionUpdate(oldSelStart, oldSelEnd, newSelStart, newSelEnd, SystemClock.uptimeMillis())
         // 挂着内联编码时光标前是组合区里的码，不是正文；组合开始前报的那份仍然对
-        if (candidatesStart < 0) reportPrecedingText()
+        if (candidatesStart < 0) reportCursor(newSelStart != newSelEnd)
+    }
+
+    /**
+     * 光标变动后把光标前后的正文报给核心：核心分辨是不是自己上屏的回声，用户挪了光标就按新位置
+     * 出光标联想（`[mobile.association] cursor`）。有选区时光标前取选区起点之前。密码框不读。
+     */
+    private fun reportCursor(selection: Boolean) {
+        val ic = currentInputConnection
+        if (directInput || ic == null) {
+            session.setPrecedingText("")
+            return
+        }
+        val before = ic.getTextBeforeCursor(PRECEDING_CHARS, 0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(PRECEDING_CHARS, 0)?.toString().orEmpty()
+        session.cursorMoved(before, after, selection)
     }
 
     /**

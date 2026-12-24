@@ -2120,6 +2120,16 @@ summary = "联想里给出常接的标点"
 [[item]]
 page = "input"
 section = "联想输入"
+key = "mobile.association.cursor"
+source = "engine"
+type = "toggle"
+title = "光标联想"
+summary = "挪动光标改字时，按光标处给联想"
+detail = "点到正文中间某处（未选中文字、没在打字）时，按光标前后的内容出联想；光标落在词中间时不出。"
+
+[[item]]
+page = "input"
+section = "联想输入"
 key = "mobile.association.space_commits"
 source = "engine"
 type = "toggle"
