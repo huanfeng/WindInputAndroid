@@ -2388,6 +2388,17 @@ enabled_when = "mobile.correction.proximity"
 [[item]]
 page = "input"
 section = "纠错与提示"
+key = "input.correction.proximity.adaptive"
+source = "engine"
+type = "toggle"
+title = "适应我的按键习惯"
+summary = "习惯偏着按也能判准"
+detail = "记住你在每个键上通常按在哪里，据此判断有没有按偏。只在本机保存每个键的平均落点，不含输入内容；用一阵之后才明显。"
+enabled_when = "mobile.correction.proximity"
+
+[[item]]
+page = "input"
+section = "纠错与提示"
 card = "纠错规则"
 key = "input.correction.rules.gn_ng"
 source = "engine"
