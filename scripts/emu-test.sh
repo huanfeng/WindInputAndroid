@@ -1943,10 +1943,12 @@ source "$ROOT/scripts/emu-cases/cursor-assoc.sh"
 # [98] 邻键纠错（触点偏向相邻键）
 source "$ROOT/scripts/emu-cases/touch-proximity.sh"
 
+# 用户键位覆盖：上滑改字符、下滑出文本 / 全选（[95]）。放在 [14] 之前：用例文件内联进来后，
+# 它最后一个分组会一直延续到下一个 section，夹在 [14] 中间的话单跑分组时收尾与汇总会被一起滤掉
+source "$ROOT/scripts/emu-cases/keymap-gestures.sh"
+
 section "[14] 跑完不改变活跃方案"
 schema_after="$(get_active_schema)"
-# 用户键位覆盖：上滑改字符、下滑出文本 / 全选（[95]）
-source "$ROOT/scripts/emu-cases/keymap-gestures.sh"
 if [[ -z "$SCHEMA_BEFORE" ]]; then
     echo "  ${D}SKIP  首次运行，无基线可比${N}"
 else
