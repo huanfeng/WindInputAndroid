@@ -984,6 +984,7 @@ private fun SubScreen(
                 else SettingsCard(title, cardItems, values)
             }
             if (sub == "联想输入") AssocLearningSection()
+            if (sub == "纠错与提示") TouchHabitSection()
             if (page.id == SettingsActivity.PAGE_KEYBOARD && sub == KEYMAP_SECTION) KeymapStatusNote()
             if (page.id == "input" && sub == SECTION_QUICK_INPUT) {
                 QuickSourcesEntry { onOpenDetail(DETAIL_QUICK_SOURCES, DETAIL_QUICK_SOURCES) }

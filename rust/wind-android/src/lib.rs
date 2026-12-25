@@ -1355,6 +1355,18 @@ impl WindCore {
         self.core.assoc_hold(hold);
     }
 
+    /// 个性化落点（「适应我的按键习惯」）已记下的按键数；模型只留最近一段，数到上限不再涨。
+    pub fn touch_habit_count(&self) -> u64 {
+        self.core.touch_habit_count()
+    }
+
+    /// 清空个性化落点，返回清掉的按键数。词库、词频、联想不动。
+    pub fn touch_habit_clear(&self) -> Result<u64, ConfigError> {
+        self.core
+            .touch_habit_clear()
+            .map_err(|reason| ConfigError::Rejected { reason })
+    }
+
     /// 联想学习数据（联想里选过的词 + 学到的「下一词」）的条数，所有方案合计。
     pub fn assoc_history_count(&self) -> u64 {
         self.core.assoc_history_count()

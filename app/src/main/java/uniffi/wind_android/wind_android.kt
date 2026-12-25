@@ -955,6 +955,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_tooltip_sections(
     ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_touch_habit_clear(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_touch_habit_count(
+    ): Int
     external fun uniffi_wind_android_checksum_method_windcore_user_word_add(
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_user_word_remove(
@@ -1227,6 +1231,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_windcore_tooltip_sections(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_wind_android_fn_method_windcore_touch_habit_clear(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_wind_android_fn_method_windcore_touch_habit_count(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
     external fun uniffi_wind_android_fn_method_windcore_user_word_add(`ptr`: Long,`schemaId`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_method_windcore_user_word_remove(`ptr`: Long,`schemaId`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1679,6 +1687,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_tooltip_sections() != 33354) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_touch_habit_clear() != 18561) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_touch_habit_count() != 22891) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_user_word_add() != 15919) {
@@ -4667,6 +4681,16 @@ public interface WindCoreInterface {
     fun `tooltipSections`(): List<TooltipSectionStateInfo>
     
     /**
+     * 清空个性化落点，返回清掉的按键数。词库、词频、联想不动。
+     */
+    fun `touchHabitClear`(): kotlin.ULong
+    
+    /**
+     * 个性化落点（「适应我的按键习惯」）已记下的按键数；模型只留最近一段，数到上限不再涨。
+     */
+    fun `touchHabitCount`(): kotlin.ULong
+    
+    /**
      * 手动加词。拼音码可带空格声明音节切分（`ni hao`）。
      */
     fun `userWordAdd`(`schemaId`: kotlin.String, `code`: kotlin.String, `text`: kotlin.String)
@@ -6212,6 +6236,39 @@ open class WindCore: Disposable, AutoCloseable, WindCoreInterface
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_wind_android_fn_method_windcore_tooltip_sections(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 清空个性化落点，返回清掉的按键数。词库、词频、联想不动。
+     */
+    @Throws(ConfigException::class)override fun `touchHabitClear`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ConfigException) { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_touch_habit_clear(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 个性化落点（「适应我的按键习惯」）已记下的按键数；模型只留最近一段，数到上限不再涨。
+     */override fun `touchHabitCount`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_touch_habit_count(
         it,
         _status)
 }
