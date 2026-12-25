@@ -46,6 +46,9 @@ restart_pad
 # 五笔：想打 wqvb（你好），w 按到 e 键靠 w 的那条边上成了空码 eqvb，候选里要有「你好」；
 # 按在 e 键正中则仍是空码，选过纠错候选之后也一样（不把词记到打错的码上）。
 section "[98b] 码表空码纠错：w 按偏到 e 键边上，eqvb 出「你好」；按正则仍是空码"
+# 码表空码纠错默认关，这一组先打开，跑完写回
+TP_CFG_ORIG="$(read_core_cfg)"
+write_core_cfg "$(strip_section "$TP_CFG_ORIG" input.correction.proximity)"$'\n[input.correction.proximity]\ncodetable = true # emu-test\n'
 restart_pad; reset_pad; sleep 2
 tp_scan
 tp_type eqvb
@@ -61,6 +64,13 @@ reset_pad
 tp_type eqvb
 sleep 0.6
 check "选过之后按在正中：仍是空码" "无" "$(ime_bounds 你好 || echo 无)"
+reset_pad
+write_core_cfg "$TP_CFG_ORIG"
+restart_pad; reset_pad; sleep 2
+tp_scan
+tp_tap e -420; tp_type qvb
+sleep 0.6
+check "开关关着（默认）：按偏也不纠" "无" "$(ime_bounds 你好 || echo 无)"
 reset_pad
 
 # 双拼（小鹤）：想打 nihc（你好），h 按到 g 键靠 h 的那条边上成了 nigc，候选里要有「你好」；

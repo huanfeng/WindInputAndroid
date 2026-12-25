@@ -2371,7 +2371,7 @@ source = "engine"
 type = "toggle"
 title = "码表空码纠错"
 summary = "五笔等打出空码时，按旁边的键再查一遍"
-detail = "只在这串码没有任何候选、且有键按偏时给出，不会自动上屏。"
+detail = "默认关。只在这串码没有任何候选、且有键按偏时给出，不会自动上屏。"
 enabled_when = "mobile.correction.proximity"
 
 [[item]]
