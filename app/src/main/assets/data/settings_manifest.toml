@@ -2382,7 +2382,7 @@ source = "engine"
 type = "toggle"
 title = "漏键与多键纠错"
 summary = "少按或多按了一个键也能纠"
-detail = "如 zhogguo（漏了 n）、zhongguuo（u 按了两下）出「中国」。只对全拼生效。"
+detail = "如 zhogguo（漏了 n）、zhongguuo（u 按了两下）出「中国」。双拼下纠一对键按反了先后的情况。"
 enabled_when = "mobile.correction.proximity"
 
 [[item]]
