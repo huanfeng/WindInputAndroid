@@ -2377,6 +2377,17 @@ enabled_when = "mobile.correction.proximity"
 [[item]]
 page = "input"
 section = "纠错与提示"
+key = "input.correction.proximity.slips"
+source = "engine"
+type = "toggle"
+title = "漏键与多键纠错"
+summary = "少按或多按了一个键也能纠"
+detail = "如 zhogguo（漏了 n）、zhongguuo（u 按了两下）出「中国」。只对全拼生效。"
+enabled_when = "mobile.correction.proximity"
+
+[[item]]
+page = "input"
+section = "纠错与提示"
 card = "纠错规则"
 key = "input.correction.rules.gn_ng"
 source = "engine"
