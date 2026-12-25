@@ -245,7 +245,7 @@ class RustSession(
      * 前置条件见 [ImeSession.keyPressed]：直出（密码框）时不得调用。
      */
     override fun keyPressed(action: KeyAction, shifted: Boolean, source: KeySource): Boolean {
-        if (action !is KeyAction.Text) pendingTouch = null
+        if (action !is KeyAction.Text && action !is KeyAction.Keypad) pendingTouch = null
         if (action is KeyAction.Commit) {
             // 原样上屏键：只有快捷输入等文本缓冲模式下核心才收（进缓冲），其余交还宿主原样上屏
             val t0 = SystemClock.elapsedRealtimeNanos()
@@ -270,7 +270,7 @@ class RustSession(
         }
         val t0 = SystemClock.elapsedRealtimeNanos()
         val touch = pendingTouch.takeIf {
-            source == KeySource.TOUCH && action is KeyAction.Text && !shifted && action.char in 'a'..'z'
+            source == KeySource.TOUCH && !shifted && com.windinput.ime.keyboard.touchCodeChar(action) != null
         }
         pendingTouch = null
         val result = guard.run("press", null) {

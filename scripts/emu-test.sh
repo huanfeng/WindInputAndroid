@@ -504,6 +504,33 @@ CORE_CFG="$EXT/config.toml"
 WUBI_SHADOW="$EXT/data/wubi86/shadow.dict.yaml"
 
 # 核心用户层整文件读 / 写（写经 stdin 灌进 run-as，免得引号层层转义）
+# 长按中英键的竖排菜单：从中英键上方往上排，项按核心给的方案列表再加末项「切换输入法」；能用九宫格的方案多一项
+# 「· 九宫格」紧跟其后。项数、行高（方案多时往下收）都会变，所以按**文字**选：菜单弹出时键盘往
+# logcat 打一行 `WindMenu: 文字@屏幕纵坐标|…`（弹窗不进无障碍树），读它找到那一项再滑过去
+menu_log_count() { adb_ logcat -d -s WindMenu:I | grep -c 'WindMenu:'; }
+lang_menu_pick() {   # 菜单项文字（如「全拼」「全拼 · 九宫格」「五笔」）：按住中英键等菜单弹出，上滑到该项再松手
+    local lx ly ty before line
+    read -r lx ly <<< "$(key_center LANG)"
+    before="$(menu_log_count)"
+    adb_q shell input motionevent DOWN "$lx" "$ly"; sleep 0.8
+    for ((menu_try = 0; menu_try < 6; menu_try++)); do
+        (( $(menu_log_count) > before )) && break
+        sleep 0.3
+    done
+    line="$(adb_ logcat -d -s WindMenu:I | grep -o 'WindMenu: .*' | tail -1)"
+    line="${line#WindMenu: }"
+    ty="$(printf '%s\n' "$line" | tr '|' '\n' | awk -F@ -v want="$1" '$1 == want { print $2 }' | tr -d '\r')"
+    if [[ -z "$ty" ]] || (( $(menu_log_count) <= before )); then
+        # 原地松手 = 什么都不选
+        adb_q shell input motionevent UP "$lx" "$ly"; sleep 0.6
+        echo "  ${D}长按中英键菜单里没有「$1」：$line${N}"
+        return 1
+    fi
+    adb_q shell input motionevent MOVE "$lx" $(( (ly + ty) / 2 )); sleep 0.1
+    adb_q shell input motionevent MOVE "$lx" "$ty"; sleep 0.2
+    adb_q shell input motionevent UP "$lx" "$ty"; sleep 0.6
+}
+
 read_core_cfg() { adb_ shell cat "$CORE_CFG"; }
 write_core_cfg() { printf '%s\n' "$1" | "$ADB" -s "$SERIAL" shell sh -c "'cat > $CORE_CFG'"; }
 
@@ -1400,32 +1427,6 @@ adb_q shell input keyevent BACK; sleep 1
 restart_pad
 
 section "[39] 长按中英键竖排菜单：上滑选全拼打 ni，再选回五笔；不滑就松手什么都不做"
-# 菜单从中英键上方往上排，项按核心给的方案列表再加末项「切换输入法」；能用九宫格的方案多一项
-# 「· 九宫格」紧跟其后。项数、行高（方案多时往下收）都会变，所以按**文字**选：菜单弹出时键盘往
-# logcat 打一行 `WindMenu: 文字@屏幕纵坐标|…`（弹窗不进无障碍树），读它找到那一项再滑过去
-menu_log_count() { adb_ logcat -d -s WindMenu:I | grep -c 'WindMenu:'; }
-lang_menu_pick() {   # 菜单项文字（如「全拼」「全拼 · 九宫格」「五笔」）：按住中英键等菜单弹出，上滑到该项再松手
-    local lx ly ty before line
-    read -r lx ly <<< "$(key_center LANG)"
-    before="$(menu_log_count)"
-    adb_q shell input motionevent DOWN "$lx" "$ly"; sleep 0.8
-    for ((menu_try = 0; menu_try < 6; menu_try++)); do
-        (( $(menu_log_count) > before )) && break
-        sleep 0.3
-    done
-    line="$(adb_ logcat -d -s WindMenu:I | grep -o 'WindMenu: .*' | tail -1)"
-    line="${line#WindMenu: }"
-    ty="$(printf '%s\n' "$line" | tr '|' '\n' | awk -F@ -v want="$1" '$1 == want { print $2 }' | tr -d '\r')"
-    if [[ -z "$ty" ]] || (( $(menu_log_count) <= before )); then
-        # 原地松手 = 什么都不选
-        adb_q shell input motionevent UP "$lx" "$ly"; sleep 0.6
-        echo "  ${D}长按中英键菜单里没有「$1」：$line${N}"
-        return 1
-    fi
-    adb_q shell input motionevent MOVE "$lx" $(( (ly + ty) / 2 )); sleep 0.1
-    adb_q shell input motionevent MOVE "$lx" "$ty"; sleep 0.2
-    adb_q shell input motionevent UP "$lx" "$ty"; sleep 0.6
-}
 reset_pad
 lang_menu_pick 全拼
 sleep 6                # 模拟器上首次编译拼音词库近 5 秒，期间按键直接上屏字母

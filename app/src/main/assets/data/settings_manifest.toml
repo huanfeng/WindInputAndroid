@@ -2399,6 +2399,17 @@ enabled_when = "mobile.correction.proximity"
 [[item]]
 page = "input"
 section = "纠错与提示"
+key = "input.correction.proximity.keypad"
+source = "engine"
+type = "toggle"
+title = "九宫格按键纠错"
+summary = "九宫格按偏到旁边的键也纠"
+detail = "默认关。九宫格的键大、一个键上有三四个字母，本就要从多种读法里挑；打开后按偏时还会补上旁边那个键的读法。"
+enabled_when = "mobile.correction.proximity"
+
+[[item]]
+page = "input"
+section = "纠错与提示"
 card = "纠错规则"
 key = "input.correction.rules.gn_ng"
 source = "engine"

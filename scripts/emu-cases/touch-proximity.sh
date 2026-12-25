@@ -9,13 +9,15 @@
 TP_XML=""
 tp_scan() { TP_XML="$(ime_xml)"; }   # 键盘弹出后读一次键位；换层、重启键盘后要重读
 
-tp_tap() {   # key [dx_permille]：点在 key 的真实中心，横向偏 dx_permille/1000 个键距
+tp_tap() {   # key [dx_permille] [self]：点在 key 的真实中心，横向偏 dx_permille/1000 个键距
+    # 键距默认按 26 键（屏宽的十分之一）；第三个参数给 self 时按这个键自己的宽度（九宫格）
     local up="${1^^}" node l t r b pitch
     node="$(grep -oE 'text="'"$up"'"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' <<< "$TP_XML" | head -1)"
     [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]] \
         || die "键盘上找不到字母键 $up（tp_scan 读到的节点里没有）"
     l=${BASH_REMATCH[1]}; t=${BASH_REMATCH[2]}; r=${BASH_REMATCH[3]}; b=${BASH_REMATCH[4]}
     pitch=$(( GEO_W / 10 ))
+    [[ "${3:-}" == self ]] && pitch=$(( r - l ))
     adb_q shell input tap $(( (l + r) / 2 + pitch * ${2:-0} / 1000 )) $(( (t + b) / 2 ))
     sleep 0.4
 }
@@ -89,6 +91,35 @@ reset_pad
 tp_type nigc
 sleep 0.6
 check "g 按在正中：候选里没有「你好」" "无" "$(ime_bounds 你好 || echo 无)"
+reset_pad
+
+# 九宫格：想打 426（好），4 按到了 5 键靠左的边上成了 526，候选里要有「好」；按在 5 键正中则没有。
+# 开关默认关，这一组先打开，跑完写回。
+section "[98d] 九宫格触点纠错：GHI 按偏到 JKL 键边上，526 的候选里有「好」；按正则没有"
+set_core_active 'active = "pinyin" # emu-test'
+TP_CFG_ORIG="$(read_core_cfg)"
+write_core_cfg "$(strip_section "$TP_CFG_ORIG" input.correction.proximity)"$'\n[input.correction.proximity]\nkeypad = true # emu-test\n'
+adb_q shell run-as "$PKG" rm -f shared_prefs/ime_state.xml
+restart_pad; reset_pad; sleep 3
+lang_menu_pick "全拼 · 九宫格"
+sleep 6
+tp_scan
+tp_tap "5 jkl"; tp_tap "2 abc"; tp_tap "6 mno"
+sleep 0.6
+check "JKL 按在正中：候选里没有「好」" "无" "$(ime_bounds 好 || echo 无)"
+reset_pad
+tp_tap "5 jkl" -420 self; tp_tap "2 abc"; tp_tap "6 mno"
+sleep 0.6
+check_match "JKL 偏左 + ABC + MNO：候选里有「好」" '^[0-9]+ ' "$(ime_bounds 好 || echo 无)"
+tap_ime 好
+check "点「好」上屏的是「好」" "好" "$(get_pad_text)"
+reset_pad
+write_core_cfg "$TP_CFG_ORIG"
+restart_pad; reset_pad; sleep 2
+tp_scan
+tp_tap "5 jkl" -420 self; tp_tap "2 abc"; tp_tap "6 mno"
+sleep 0.6
+check "开关关着（默认）：按偏也不纠" "无" "$(ime_bounds 好 || echo 无)"
 reset_pad
 set_core_active "$WUBI_PIN"
 adb_q shell run-as "$PKG" rm -f shared_prefs/ime_state.xml

@@ -602,11 +602,11 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     /**
-     * 当前层各小写字母键的位置。尺寸取含键缝的整格：相邻两键的中心距恰为一个键宽，
-     * 核心按键尺寸归一时才不走样。
+     * 当前层打编码的键的位置：26 键的小写字母，或九宫格的数字键（`2`–`9`）。尺寸取含键缝的
+     * 整格：相邻两键的中心距恰为一个键宽，核心按键尺寸归一时才不走样。
      */
     fun letterGeometry(): List<com.windinput.ime.core.TouchKey> = keyBounds.mapNotNull { b ->
-        val c = (b.key.action as? KeyAction.Text)?.char?.takeIf { it in 'a'..'z' } ?: return@mapNotNull null
+        val c = touchCodeChar(b.key.action) ?: return@mapNotNull null
         com.windinput.ime.core.TouchKey(
             c, b.rect.centerX(), b.rect.centerY(),
             b.rect.width() + 2 * keyGapPx, b.rect.height() + 2 * keyGapVPx,
@@ -1210,7 +1210,7 @@ class KeyboardView(context: Context) : View(context) {
                 resetSingleShift(key)
             }
             key != null && !skipTap -> {
-                val letter = (key.action as? KeyAction.Text)?.char?.takeIf { it in 'a'..'z' }
+                val letter = touchCodeChar(key.action)
                 if (letter != null) listener?.onKeyTouch(com.windinput.ime.core.TouchPoint(tapX, tapY))
                 handleKey(key)
                 if (letter != null) listener?.onKeyTouch(null)
@@ -1561,3 +1561,10 @@ internal fun symbolActionFor(c: Char, chinesePunct: Boolean): KeyAction = when {
 
 /** 选候选的上滑（R7）：不画角标——空格 / 中英键上本来就没有字可写，画个「次选」反而像要上屏的字 */
 private val CANDIDATE_SWIPES = setOf("candidate_2", "candidate_3")
+
+/** 邻键纠错认的编码键：26 键的小写字母、九宫格的数字键 `2`–`9`；别的键（含九宫格分词键）为 null。 */
+internal fun touchCodeChar(action: KeyAction): Char? = when (action) {
+    is KeyAction.Text -> action.char.takeIf { it in 'a'..'z' }
+    is KeyAction.Keypad -> action.key.takeIf { it in '2'..'9' }
+    else -> null
+}
