@@ -62,3 +62,24 @@ tp_type eqvb
 sleep 0.6
 check "选过之后按在正中：仍是空码" "无" "$(ime_bounds 你好 || echo 无)"
 reset_pad
+
+# 双拼（小鹤）：想打 nihc（你好），h 按到 g 键靠 h 的那条边上成了 nigc，候选里要有「你好」；
+# 按在 g 键正中则没有。
+section "[98c] 双拼邻键纠错：h 按偏到 g 键边上，nigc 的候选里有「你好」；按正则没有"
+set_core_active 'active = "shuangpin" # emu-test'
+adb_q shell run-as "$PKG" rm -f shared_prefs/ime_state.xml
+restart_pad; reset_pad; sleep 3
+tp_scan
+tp_type ni; tp_tap g 420; tp_tap c
+sleep 0.6
+check_match "n + i + g 偏右 + c：候选里有「你好」" '^[0-9]+ ' "$(ime_bounds 你好 || echo 无)"
+tap_ime 你好
+check "点「你好」上屏的是「你好」" "你好" "$(get_pad_text)"
+reset_pad
+tp_type nigc
+sleep 0.6
+check "g 按在正中：候选里没有「你好」" "无" "$(ime_bounds 你好 || echo 无)"
+reset_pad
+set_core_active "$WUBI_PIN"
+adb_q shell run-as "$PKG" rm -f shared_prefs/ime_state.xml
+restart_pad
