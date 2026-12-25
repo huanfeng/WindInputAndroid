@@ -92,6 +92,11 @@ tp_type nigc
 sleep 0.6
 check "g 按在正中：候选里没有「你好」" "无" "$(ime_bounds 你好 || echo 无)"
 reset_pad
+# 键对按反了先后：想打 womf（我们），wo 按成了 ow（拼不出音节），候选里要有「我们」
+tp_type owmf
+sleep 0.6
+check_match "ow + mf（wo 按反了）：候选里有「我们」" '^[0-9]+ ' "$(ime_bounds 我们 || echo 无)"
+reset_pad
 
 # 九宫格：想打 426（好），4 按到了 5 键靠左的边上成了 526，候选里要有「好」；按在 5 键正中则没有。
 # 开关默认关，这一组先打开，跑完写回。
