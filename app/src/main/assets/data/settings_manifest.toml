@@ -2335,6 +2335,34 @@ title = "拼写纠错"
 summary = "打错的拼音也能出正确候选"
 detail = "如漏了 g 的 gonping 出「公平」。纠哪些错在下面的纠错规则里选。"
 
+# 邻键纠错写移动端覆盖键 mobile.correction.proximity（手机默认开，电脑版默认关，各管各的）；
+# 强度档两端共用 input.correction.proximity.strength。
+[[item]]
+page = "input"
+section = "纠错与提示"
+key = "mobile.correction.proximity"
+source = "engine"
+type = "toggle"
+title = "按键纠错"
+summary = "按偏到旁边的键也能出想打的字"
+detail = "如把 nihao 按成 nihso 仍出「你好」。按得越靠近旁边的键，越优先给出纠正后的候选；按在键正中时不纠。"
+enabled_when = "input.correction.enabled"
+
+[[item]]
+page = "input"
+section = "纠错与提示"
+key = "input.correction.proximity.strength"
+source = "engine"
+type = "select"
+title = "按键纠错强度"
+summary = "越强纠得越多，也越容易纠错"
+options = [
+  { value = "conservative", label = "保守" },
+  { value = "standard", label = "标准" },
+  { value = "aggressive", label = "积极" },
+]
+enabled_when = "mobile.correction.proximity"
+
 [[item]]
 page = "input"
 section = "纠错与提示"

@@ -226,6 +226,17 @@ interface ImeSession {
     fun keyPressed(action: KeyAction, shifted: Boolean, source: KeySource = KeySource.TOUCH): Boolean
 
     /**
+     * 报当前字母键盘各字母键的位置（邻键纠错用）。布局、尺寸变了就重报；空表 = 当前层没有字母键。
+     */
+    fun setKeyGeometry(keys: List<TouchKey>) = Unit
+
+    /**
+     * 报紧接着那一次 [keyPressed] 的触点（与 [setKeyGeometry] 同一坐标系）；传 null 作废。
+     * 只对触摸打出的小写字母有意义，别的键忽略。
+     */
+    fun noteTouch(point: TouchPoint?) = Unit
+
+    /**
      * 点选候选，[index] 是**全量里的绝对下标**（不受分页限制）。
      * [autoSpace] = false：英文组码选词后不补空格（宿主紧接着自己上屏别的东西时用）。
      * @return true = 已处理
@@ -341,3 +352,9 @@ data class CandidateMenuEntry(
 
 /** 候选提示的一段：[title] 为空 = 无标题；[inline] = 标题与首行写在同一行（`段名: 内容`） */
 data class TooltipSection(val title: String?, val inline: Boolean, val lines: List<String>)
+
+/** 字母键的位置：字符、中心坐标与尺寸（像素，键盘视图坐标系）。 */
+data class TouchKey(val ch: Char, val cx: Float, val cy: Float, val w: Float, val h: Float)
+
+/** 一次按键的触点（键盘视图坐标系）。 */
+data class TouchPoint(val x: Float, val y: Float)

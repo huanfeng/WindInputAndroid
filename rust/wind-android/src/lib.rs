@@ -289,6 +289,37 @@ pub enum PressKey {
     },
 }
 
+/// 宿主的按键转成核心的；`Char` / `Keypad` 的字符串不是恰好一个字符时 `None`。
+fn core_key(key: PressKey) -> Option<CorePressKey> {
+    let one = |s: &str| {
+        let mut it = s.chars();
+        match (it.next(), it.next()) {
+            (Some(c), None) => Some(c),
+            _ => None,
+        }
+    };
+    Some(match key {
+        PressKey::Char { ch, shifted } => CorePressKey::Char {
+            ch: one(&ch)?,
+            shifted,
+        },
+        PressKey::Space => CorePressKey::Space,
+        PressKey::Backspace => CorePressKey::Backspace,
+        PressKey::Enter => CorePressKey::Enter,
+        PressKey::Keypad { key } => CorePressKey::Keypad { key: one(&key)? },
+    })
+}
+
+/// 触屏键盘上的一个字母键（见 [`wind_mobile::TouchKey`]）：字符、中心坐标与尺寸，单位像素。
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TouchKey {
+    pub ch: String,
+    pub cx: f32,
+    pub cy: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
 /// 候选全量的一个窗口（滚动候选栏 / 展开面板的数据源）。
 ///
 /// 推送帧 [`CandidateUpdate`] 给的是**当页**候选，够画编码栏与页码，但装不下一条
@@ -549,26 +580,41 @@ impl WindCore {
     /// **前置条件**：宿主处于直出（密码框等 `directInput`）时**不得调用**——核心的
     /// `latin_input()` 含密码框强制英文，调用会让按键进编码缓冲而不是直接上屏。
     pub fn press(&self, key: PressKey, source: KeySource) -> KeyResult {
-        let key = match key {
-            PressKey::Char { ch, shifted } => {
-                let mut it = ch.chars();
+        match core_key(key) {
+            Some(key) => self.core.press(key, source.into()).into(),
+            None => KeyResult::default(),
+        }
+    }
+
+    /// 带触点的按键：同 [`Self::press`]，另把触点 `(x, y)` 交给邻键纠错。坐标系与
+    /// [`Self::set_key_geometry`] 报的键位一致。前置条件同 `press`。
+    pub fn press_at(&self, key: PressKey, source: KeySource, x: f32, y: f32) -> KeyResult {
+        match core_key(key) {
+            Some(key) => self.core.press_at(key, source.into(), x, y).into(),
+            None => KeyResult::default(),
+        }
+    }
+
+    /// 报当前字母键盘各字母键的中心与尺寸（邻键纠错用）。布局或尺寸变了就重报，
+    /// 传空表 = 清除（切到没有字母键的层时）。`ch` 取首个字符，空串或多字符的项丢弃。
+    pub fn set_key_geometry(&self, keys: Vec<TouchKey>) {
+        let keys = keys
+            .into_iter()
+            .filter_map(|k| {
+                let mut it = k.ch.chars();
                 match (it.next(), it.next()) {
-                    (Some(ch), None) => CorePressKey::Char { ch, shifted },
-                    _ => return KeyResult::default(),
+                    (Some(ch), None) => Some(wind_mobile::TouchKey {
+                        ch,
+                        cx: k.cx,
+                        cy: k.cy,
+                        w: k.w,
+                        h: k.h,
+                    }),
+                    _ => None,
                 }
-            }
-            PressKey::Space => CorePressKey::Space,
-            PressKey::Backspace => CorePressKey::Backspace,
-            PressKey::Enter => CorePressKey::Enter,
-            PressKey::Keypad { key } => {
-                let mut it = key.chars();
-                match (it.next(), it.next()) {
-                    (Some(key), None) => CorePressKey::Keypad { key },
-                    _ => return KeyResult::default(),
-                }
-            }
-        };
-        self.core.press(key, source.into()).into()
+            })
+            .collect();
+        self.core.set_key_geometry(keys);
     }
 
     /// 切换九宫格形态（换到 / 换离九宫格布局时调用）。正在组的编码先清掉，

@@ -245,6 +245,7 @@ class RustSession(
      * 前置条件见 [ImeSession.keyPressed]：直出（密码框）时不得调用。
      */
     override fun keyPressed(action: KeyAction, shifted: Boolean, source: KeySource): Boolean {
+        if (action !is KeyAction.Text) pendingTouch = null
         if (action is KeyAction.Commit) {
             // 原样上屏键：只有快捷输入等文本缓冲模式下核心才收（进缓冲），其余交还宿主原样上屏
             val t0 = SystemClock.elapsedRealtimeNanos()
@@ -268,8 +269,27 @@ class RustSession(
             KeySource.PHYSICAL -> uniffi.wind_android.KeySource.PHYSICAL
         }
         val t0 = SystemClock.elapsedRealtimeNanos()
-        val result = guard.run("press", null) { core.press(key, native) } ?: return false
+        val touch = pendingTouch.takeIf {
+            source == KeySource.TOUCH && action is KeyAction.Text && !shifted && action.char in 'a'..'z'
+        }
+        pendingTouch = null
+        val result = guard.run("press", null) {
+            if (touch != null) core.pressAt(key, native, touch.x, touch.y) else core.press(key, native)
+        } ?: return false
         return deliver(result, "press", t0)
+    }
+
+    /** 下一次 [keyPressed] 的触点；用过或被别的键顶掉即清 */
+    private var pendingTouch: TouchPoint? = null
+
+    override fun noteTouch(point: TouchPoint?) {
+        pendingTouch = point
+    }
+
+    override fun setKeyGeometry(keys: List<TouchKey>) {
+        guard.run("setKeyGeometry", Unit) {
+            core.setKeyGeometry(keys.map { uniffi.wind_android.TouchKey(it.ch.toString(), it.cx, it.cy, it.w, it.h) })
+        }
     }
 
     /**

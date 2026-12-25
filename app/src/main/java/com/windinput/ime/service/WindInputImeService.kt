@@ -1771,6 +1771,10 @@ class WindInputImeService :
      * 入口。卡片与候选长按菜单同一个组件，点外面只收卡片、不按到底下的键。
      * 切方案走 [DeferredSession] 的后台线程（首次切到拼音要现编词库），不卡主线程。
      */
+    override fun onKeyTouch(point: com.windinput.ime.core.TouchPoint?) = session.noteTouch(point)
+
+    override fun onKeyGeometry(keys: List<com.windinput.ime.core.TouchKey>) = session.setKeyGeometry(keys)
+
     override fun onKeyLongPress(action: KeyAction) {
         if (action == KeyAction.Space) {
             // 长按空格：切输入法（Gboard 的习惯）或语音（豆包、搜狗的习惯），见设置「长按空格」。

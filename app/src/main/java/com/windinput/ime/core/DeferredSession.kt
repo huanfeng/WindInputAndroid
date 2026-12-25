@@ -134,6 +134,7 @@ class DeferredSession(
                 session.setTouchQuickTrigger(touchQuickTrigger)
                 session.setTouchKeyBindings(touchKeyBindings)
                 session.setKeypad(keypad)
+                session.setKeyGeometry(keyGeometry)
                 session.candidateComments = candidateComments
                 delegate = session
                 Log.i(TAG, "核心就绪，耗时 ${cost}ms")
@@ -258,6 +259,17 @@ class DeferredSession(
     override fun setKeypad(on: Boolean) {
         keypad = on
         call("setKeypad") { it.setKeypad(on) }
+    }
+
+    private var keyGeometry: List<TouchKey> = emptyList()
+
+    override fun setKeyGeometry(keys: List<TouchKey>) {
+        keyGeometry = keys
+        call("setKeyGeometry") { it.setKeyGeometry(keys) }
+    }
+
+    override fun noteTouch(point: TouchPoint?) {
+        if (!busy) delegate?.noteTouch(point)
     }
 
     override fun keypadActive(): Boolean = if (busy) false else delegate?.keypadActive() ?: false

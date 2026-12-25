@@ -39,6 +39,15 @@ class KeyboardView(context: Context) : View(context) {
     interface Listener {
         fun onKeyAction(action: KeyAction, shifted: Boolean)
 
+        /**
+         * 紧接着那一次 [onKeyAction] 是手指点出来的，[point] 是按下时的触点（本视图坐标系）；
+         * 该次按键处理完后再以 null 调一次作废。只在单击字母键时报。
+         */
+        fun onKeyTouch(point: com.windinput.ime.core.TouchPoint?) = Unit
+
+        /** 字母键的位置变了（换层、改尺寸、横竖屏）：[keys] 是当前层全部小写字母键，没有则为空 */
+        fun onKeyGeometry(keys: List<com.windinput.ime.core.TouchKey>) = Unit
+
         /** 空格滑动移光标：delta 为有符号步数（右正左负） */
         fun onCursorMove(delta: Int)
 
@@ -586,9 +595,22 @@ class KeyboardView(context: Context) : View(context) {
             }
         }
         tapRects = keyBounds.map { TapHit.Rect(it.rect.left, it.rect.top, it.rect.right, it.rect.bottom) }
+        listener?.onKeyGeometry(letterGeometry())
         sideRect = computeSideRect(width)
         // 键位变了（换层、改尺寸）：旧的虚拟节点作废，让无障碍服务重取
         if (a11yAttached) a11y.invalidateRoot()
+    }
+
+    /**
+     * 当前层各小写字母键的位置。尺寸取含键缝的整格：相邻两键的中心距恰为一个键宽，
+     * 核心按键尺寸归一时才不走样。
+     */
+    fun letterGeometry(): List<com.windinput.ime.core.TouchKey> = keyBounds.mapNotNull { b ->
+        val c = (b.key.action as? KeyAction.Text)?.char?.takeIf { it in 'a'..'z' } ?: return@mapNotNull null
+        com.windinput.ime.core.TouchKey(
+            c, b.rect.centerX(), b.rect.centerY(),
+            b.rect.width() + 2 * keyGapPx, b.rect.height() + 2 * keyGapVPx,
+        )
     }
 
     /**
@@ -1135,6 +1157,8 @@ class KeyboardView(context: Context) : View(context) {
             return
         }
         val key = pressedKey
+        val tapX = downX
+        val tapY = downY
         val swipeOutput: KeyOutput? = when {
             swipeArmed && key?.upOut != null -> key.upOut
             swipeDownArmed -> key?.downOut
@@ -1185,7 +1209,12 @@ class KeyboardView(context: Context) : View(context) {
                 listener?.onKeyAction(symbolAction(popupChoice), shifted = false)
                 resetSingleShift(key)
             }
-            key != null && !skipTap -> handleKey(key)
+            key != null && !skipTap -> {
+                val letter = (key.action as? KeyAction.Text)?.char?.takeIf { it in 'a'..'z' }
+                if (letter != null) listener?.onKeyTouch(com.windinput.ime.core.TouchPoint(tapX, tapY))
+                handleKey(key)
+                if (letter != null) listener?.onKeyTouch(null)
+            }
         }
     }
 

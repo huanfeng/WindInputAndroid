@@ -877,6 +877,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_press(
     ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_press_at(
+    ): Int
     external fun uniffi_wind_android_checksum_method_windcore_press_literal(
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_quick_mix_members(
@@ -910,6 +912,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_wind_android_checksum_method_windcore_set_auto_space(
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_set_emoji_module(
+    ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_set_key_geometry(
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_set_keypad(
     ): Int
@@ -1145,6 +1149,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_wind_android_fn_method_windcore_press(`ptr`: Long,`key`: RustBuffer.ByValue,`source`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_wind_android_fn_method_windcore_press_at(`ptr`: Long,`key`: RustBuffer.ByValue,`source`: RustBuffer.ByValue,`x`: Float,`y`: Float,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_windcore_press_literal(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_windcore_quick_mix_members(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1178,6 +1184,8 @@ internal object UniffiLib {
     external fun uniffi_wind_android_fn_method_windcore_set_auto_space(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_method_windcore_set_emoji_module(`ptr`: Long,`id`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_wind_android_fn_method_windcore_set_key_geometry(`ptr`: Long,`keys`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_wind_android_fn_method_windcore_set_keypad(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1556,6 +1564,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wind_android_checksum_method_windcore_press() != 61301) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wind_android_checksum_method_windcore_press_at() != 40690) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wind_android_checksum_method_windcore_press_literal() != 23926) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1605,6 +1616,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_set_emoji_module() != 22141) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_set_key_geometry() != 54439) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_set_keypad() != 36752) {
@@ -2085,6 +2099,29 @@ public object FfiConverterLong: FfiConverter<Long, Long> {
 
     override fun write(value: Long, buf: ByteBuffer) {
         buf.putLong(value)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterFloat: FfiConverter<Float, Float> {
+    override fun lift(value: Float): Float {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Float {
+        return buf.getFloat()
+    }
+
+    override fun lower(value: Float): Float {
+        return value
+    }
+
+    override fun allocationSize(value: Float) = 4UL
+
+    override fun write(value: Float, buf: ByteBuffer) {
+        buf.putFloat(value)
     }
 }
 
@@ -4405,6 +4442,12 @@ public interface WindCoreInterface {
     fun `press`(`key`: PressKey, `source`: KeySource): KeyResult
     
     /**
+     * 带触点的按键：同 [`Self::press`]，另把触点 `(x, y)` 交给邻键纠错。坐标系与
+     * [`Self::set_key_geometry`] 报的键位一致。前置条件同 `press`。
+     */
+    fun `pressAt`(`key`: PressKey, `source`: KeySource, `x`: kotlin.Float, `y`: kotlin.Float): KeyResult
+    
+    /**
      * 「原样上屏」键（九宫数字页的数字、句点、左列符号等）：快捷输入等文本缓冲模式下
      * 交给引擎进缓冲；其余情况 `consumed=false`，宿主照旧原样上屏（有编码先顶首选）。
      * 前置条件同 [`Self::press`]：直出时不得调用。
@@ -4503,6 +4546,12 @@ public interface WindCoreInterface {
      * 打开 / 关闭一个 emoji 附加模块。只写盘，生效要另发 [`EngineCommand::ReloadConfig`]。
      */
     fun `setEmojiModule`(`id`: kotlin.String, `on`: kotlin.Boolean)
+    
+    /**
+     * 报当前字母键盘各字母键的中心与尺寸（邻键纠错用）。布局或尺寸变了就重报，
+     * 传空表 = 清除（切到没有字母键的层时）。`ch` 取首个字符，空串或多字符的项丢弃。
+     */
+    fun `setKeyGeometry`(`keys`: List<TouchKey>)
     
     /**
      * 切换九宫格形态（换到 / 换离九宫格布局时调用）。正在组的编码先清掉，
@@ -5472,6 +5521,27 @@ open class WindCore: Disposable, AutoCloseable, WindCoreInterface
 
     
     /**
+     * 带触点的按键：同 [`Self::press`]，另把触点 `(x, y)` 交给邻键纠错。坐标系与
+     * [`Self::set_key_geometry`] 报的键位一致。前置条件同 `press`。
+     */override fun `pressAt`(`key`: PressKey, `source`: KeySource, `x`: kotlin.Float, `y`: kotlin.Float): KeyResult {
+            return FfiConverterTypeKeyResult.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_press_at(
+        it,
+        
+        FfiConverterTypePressKey.lower(`key`),
+        FfiConverterTypeKeySource.lower(`source`),
+        FfiConverterFloat.lower(`x`),
+        FfiConverterFloat.lower(`y`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * 「原样上屏」键（九宫数字页的数字、句点、左列符号等）：快捷输入等文本缓冲模式下
      * 交给引擎进缓冲；其余情况 `consumed=false`，宿主照旧原样上屏（有编码先顶首选）。
      * 前置条件同 [`Self::press`]：直出时不得调用。
@@ -5772,6 +5842,23 @@ open class WindCore: Disposable, AutoCloseable, WindCoreInterface
         
         FfiConverterString.lower(`id`),
         FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * 报当前字母键盘各字母键的中心与尺寸（邻键纠错用）。布局或尺寸变了就重报，
+     * 传空表 = 清除（切到没有字母键的层时）。`ch` 取首个字符，空串或多字符的项丢弃。
+     */override fun `setKeyGeometry`(`keys`: List<TouchKey>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_set_key_geometry(
+        it,
+        
+        FfiConverterSequenceTypeTouchKey.lower(`keys`),_status)
 }
     }
     
@@ -8296,6 +8383,62 @@ public object FfiConverterTypeTooltipSectionStateInfo: FfiConverterRustBuffer<To
 
 
 /**
+ * 触屏键盘上的一个字母键（见 [`wind_mobile::TouchKey`]）：字符、中心坐标与尺寸，单位像素。
+ */
+data class TouchKey (
+    var `ch`: kotlin.String
+    , 
+    var `cx`: kotlin.Float
+    , 
+    var `cy`: kotlin.Float
+    , 
+    var `w`: kotlin.Float
+    , 
+    var `h`: kotlin.Float
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTouchKey: FfiConverterRustBuffer<TouchKey> {
+    override fun read(buf: ByteBuffer): TouchKey {
+        return TouchKey(
+            FfiConverterString.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TouchKey) = (
+            FfiConverterString.allocationSize(value.`ch`) +
+            FfiConverterFloat.allocationSize(value.`cx`) +
+            FfiConverterFloat.allocationSize(value.`cy`) +
+            FfiConverterFloat.allocationSize(value.`w`) +
+            FfiConverterFloat.allocationSize(value.`h`)
+    )
+
+    override fun write(value: TouchKey, buf: ByteBuffer) {
+            FfiConverterString.write(value.`ch`, buf)
+            FfiConverterFloat.write(value.`cx`, buf)
+            FfiConverterFloat.write(value.`cy`, buf)
+            FfiConverterFloat.write(value.`w`, buf)
+            FfiConverterFloat.write(value.`h`, buf)
+    }
+}
+
+
+
+/**
  * 一条用户词。`code` 是显示码：拼音带音节空格（`ni hao`），码表原样。
  */
 data class UserWordInfo (
@@ -10186,6 +10329,34 @@ public object FfiConverterSequenceTypeTooltipSectionStateInfo: FfiConverterRustB
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeTooltipSectionStateInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeTouchKey: FfiConverterRustBuffer<List<TouchKey>> {
+    override fun read(buf: ByteBuffer): List<TouchKey> {
+        val len = buf.getInt()
+        return List<TouchKey>(len) {
+            FfiConverterTypeTouchKey.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<TouchKey>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTouchKey.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<TouchKey>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTouchKey.write(it, buf)
         }
     }
 }
