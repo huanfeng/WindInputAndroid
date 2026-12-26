@@ -41,6 +41,27 @@ tp_type gao
 sleep 0.6
 check "g 按在正中：候选里没有「好」" "无" "$(ime_bounds 好 || echo 无)"
 reset_pad
+# 展开页左栏把两种读法分开列：全部 / gao / hao。点 gao 只剩没纠错的，点 hao 只剩纠出来的。
+tp_tap g 420; tp_type ao
+sleep 0.6
+tap_ime 展开候选
+sleep 1
+check_match "展开页左栏有「全部」" '^[0-9]+ ' "$(ime_bounds 全部 || echo 无)"
+check_match "展开页左栏有「hao」" '^[0-9]+ ' "$(ime_bounds hao || echo 无)"
+# 编码栏里也有一个「gao」，按文字找会点到它：左栏的 gao 夹在「全部」与「hao」之间，按位置点
+read -r al at ar ab <<< "$(ime_bounds 全部)"
+read -r hl ht hr hb <<< "$(ime_bounds hao)"
+adb_q shell input tap $(( (al + ar) / 2 )) $(( (ab + ht) / 2 ))
+sleep 1
+check "点 gao：候选里没有「好」" "无" "$(ime_bounds 好 || echo 无)"
+check_match "点 gao：候选里有「高」" '^[0-9]+ ' "$(ime_bounds 高 || echo 无)"
+tap_ime hao
+sleep 1
+check "点 hao：候选里没有「高」" "无" "$(ime_bounds 高 || echo 无)"
+tap_ime 好
+sleep 0.6
+check "只看 hao 时点「好」上屏的是「好」" "好" "$(get_pad_text)"
+reset_pad
 set_core_active "$WUBI_PIN"
 adb_q shell run-as "$PKG" rm -f shared_prefs/ime_state.xml
 restart_pad
