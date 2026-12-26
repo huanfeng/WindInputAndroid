@@ -1,4 +1,8 @@
 import java.util.Properties
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URI
+import java.security.MessageDigest
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -166,4 +170,87 @@ dependencies {
     testImplementation(libs.org.json)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+}
+
+// ── 联想小模型 assoc_nn.bin ─────────────────────────────────────────
+// 约 37 MB 的二进制，不入库：发布在公开仓 WindInputModels 的 Release，地址 / sha256 钉在主仓
+// scripts/lib/models.env（模型格式随核心代码走，以核心检出为准，两仓不各钉一份）。
+// 构建时下载到 Gradle 用户目录的缓存（clean 不丢、多个工作树共用），校验 sha256 后放进
+// build/generated/assocModel/ 作为额外的 assets 源目录，打包进 assets/data/assoc/。
+// 主仓不在旁边或 models.env 里没有这一项（老版本核心不认模型）：不带模型，核心照常出联想、只是不重排。
+@org.gradle.work.DisableCachingByDefault(because = "大文件下载，放进构建缓存只是多存一份")
+abstract class FetchAssocModel : DefaultTask() {
+    @get:Input abstract val url: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:Internal abstract val cacheDir: DirectoryProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    private fun sha256Of(f: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { input ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    @TaskAction
+    fun fetch() {
+        val want = sha256.get().lowercase()
+        val cached = cacheDir.get().dir(want).file("assoc_nn.bin").asFile
+        if (!(cached.isFile && sha256Of(cached) == want)) {
+            cached.parentFile.mkdirs()
+            val part = File(cached.path + ".part")
+            logger.lifecycle("下载联想小模型: ${url.get()}")
+            // JVM 不认 HTTPS_PROXY 环境变量（curl / PowerShell 都认）；没用 -Dhttps.proxyHost 显式指定时照它走
+            val envProxy = (System.getenv("HTTPS_PROXY") ?: System.getenv("https_proxy"))
+                ?.takeIf { System.getProperty("https.proxyHost") == null && it.isNotBlank() }
+                ?.let { URI(if ("://" in it) it else "http://$it") }
+            val conn = if (envProxy != null) {
+                URI(url.get()).toURL().openConnection(
+                    Proxy(Proxy.Type.HTTP, InetSocketAddress(envProxy.host, envProxy.port.takeIf { it > 0 } ?: 80)),
+                )
+            } else {
+                URI(url.get()).toURL().openConnection()
+            }
+            conn.getInputStream().use { input ->
+                part.outputStream().use { input.copyTo(it) }
+            }
+            val got = sha256Of(part)
+            if (got != want) {
+                part.delete()
+                throw GradleException("联想小模型 sha256 不符: 期望 $want，实得 $got（${url.get()}）")
+            }
+            part.renameTo(cached) || throw GradleException("无法写入 $cached")
+        }
+        val out = outputDir.get().dir("data/assoc").asFile
+        out.mkdirs()
+        cached.copyTo(File(out, "assoc_nn.bin"), overwrite = true)
+    }
+}
+
+val modelsEnv: Map<String, String> = rootProject.file("../WindInput/scripts/lib/models.env")
+    .takeIf { it.isFile }
+    ?.readLines()
+    ?.mapNotNull { Regex("""^\s*([A-Z0-9_]+)=(\S+)\s*$""").find(it)?.destructured }
+    ?.associate { (k, v) -> k to v }
+    .orEmpty()
+
+val assocNnUrl = modelsEnv["ASSOC_NN_URL"]
+val assocNnSha = modelsEnv["ASSOC_NN_SHA256"]
+if (assocNnUrl != null && assocNnSha != null) {
+    val assocModelDir = layout.buildDirectory.dir("generated/assocModel")
+    val fetchAssocModel = tasks.register<FetchAssocModel>("fetchAssocModel") {
+        url.set(assocNnUrl)
+        sha256.set(assocNnSha)
+        cacheDir.set(File(gradle.gradleUserHomeDir, "caches/windinput-models/assoc_nn"))
+        outputDir.set(assocModelDir)
+    }
+    android.sourceSets.getByName("main").assets.srcDir(fetchAssocModel.map { it.outputDir })
+} else {
+    logger.warn("未找到主仓 scripts/lib/models.env 的 ASSOC_NN_URL / ASSOC_NN_SHA256：APK 不带联想小模型")
 }
