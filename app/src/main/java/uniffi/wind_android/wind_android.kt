@@ -825,6 +825,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_config_snapshot(
     ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_cursor_moved(
+    ): Int
     external fun uniffi_wind_android_checksum_method_windcore_dict_export(
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_dict_import(
@@ -1091,6 +1093,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_wind_android_fn_method_windcore_config_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_wind_android_fn_method_windcore_cursor_moved(`ptr`: Long,`before`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,`selection`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_wind_android_fn_method_windcore_dict_export(`ptr`: Long,`schemaId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_windcore_dict_import(`ptr`: Long,`schemaId`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`replace`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -1472,6 +1476,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_config_snapshot() != 24732) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_cursor_moved() != 63113) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_dict_export() != 49890) {
@@ -4250,6 +4257,13 @@ public interface WindCoreInterface {
     fun `configSnapshot`(): kotlin.String
     
     /**
+     * 光标被挪动或正文被改过之后报（onUpdateSelection，没有组合区时）：光标前后各几十个字，
+     * `selection` = 有选区。核心自己分辨这是不是自己上屏的回声；用户挪了光标就收掉旧联想，
+     * 开着光标联想时按新位置出联想（候选经界面回调推来）。返回是否出了联想。
+     */
+    fun `cursorMoved`(`before`: kotlin.String, `after`: kotlin.String, `selection`: kotlin.Boolean): kotlin.Boolean
+    
+    /**
      * 导出该方案的词库数据（个人词 / 临时词 / 词频 / 候选调整）为 .wdict 文本，与电脑版
      * 「词库 → 导出」同一格式，电脑版能直接导入。宿主负责写到用户选的文件。
      */
@@ -4976,6 +4990,27 @@ open class WindCore: Disposable, AutoCloseable, WindCoreInterface
     UniffiLib.uniffi_wind_android_fn_method_windcore_config_snapshot(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 光标被挪动或正文被改过之后报（onUpdateSelection，没有组合区时）：光标前后各几十个字，
+     * `selection` = 有选区。核心自己分辨这是不是自己上屏的回声；用户挪了光标就收掉旧联想，
+     * 开着光标联想时按新位置出联想（候选经界面回调推来）。返回是否出了联想。
+     */override fun `cursorMoved`(`before`: kotlin.String, `after`: kotlin.String, `selection`: kotlin.Boolean): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_cursor_moved(
+        it,
+        
+        FfiConverterString.lower(`before`),
+        FfiConverterString.lower(`after`),
+        FfiConverterBoolean.lower(`selection`),_status)
 }
     }
     )

@@ -209,6 +209,13 @@ interface ImeSession {
     fun setPrecedingText(text: String) = Unit
 
     /**
+     * 光标变动后报光标前后的正文（没有组合区时；[selection] = 有选区）。核心自己分辨是不是
+     * 自己上屏的回声；用户挪了光标就收掉旧联想，开着光标联想时按新位置出联想，候选经 [listener] 回来。
+     * 报了它就不必再报 [setPrecedingText]。
+     */
+    fun cursorMoved(before: String, after: String, selection: Boolean) = Unit
+
+    /**
      * 按键进核心：翻译、英文自动空格、标点换位都在核心里，编辑指令经 [listener] 回来。
      *
      * ⚠ 前置条件：宿主处于直出（密码框等 `directInput`）时**不得调用**。核心的 `latin_input()`

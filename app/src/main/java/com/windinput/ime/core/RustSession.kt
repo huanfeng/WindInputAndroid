@@ -171,6 +171,10 @@ class RustSession(
     override fun setPrecedingText(text: String) =
         guard.run("setPrecedingText", Unit) { core.setPrecedingText(text) }
 
+    override fun cursorMoved(before: String, after: String, selection: Boolean) {
+        guard.run("cursorMoved", false) { core.cursorMoved(before, after, selection) }
+    }
+
     override fun separatorKey(): Char? =
         guard.run<String?>("separatorKey", null) { core.separatorKey() }?.firstOrNull()
 

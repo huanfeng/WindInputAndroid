@@ -27,6 +27,9 @@ MOBILE_ONLY = {
     "mobile.association.mode": "同上",
     "mobile.association.punct": "同上",
     "mobile.association.space_commits": "同上",
+    "mobile.association.cursor": "同上",
+    "input.association.model": "联想来源开关一类，电脑版按设计不进设置页（wind-setting 豁免名单 ⑱）；"
+    "手机端放在高级里，模型数据随包、默认开",
 }
 
 

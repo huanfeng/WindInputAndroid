@@ -2120,6 +2120,27 @@ summary = "联想里给出常接的标点"
 [[item]]
 page = "input"
 section = "联想输入"
+key = "mobile.association.cursor"
+source = "engine"
+type = "toggle"
+title = "光标联想"
+summary = "挪动光标改字时，按光标处给联想"
+detail = "点到正文中间某处（未选中文字、没在打字）时，按光标前后的内容出联想；光标落在词中间时不出。"
+
+[[item]]
+page = "input"
+section = "联想输入"
+key = "input.association.model"
+source = "engine"
+type = "toggle"
+title = "模型排序"
+summary = "按前文语境给联想重新排序"
+detail = "用离线训练的小模型看光标前的内容，把更可能接着写的词排到前面，并补进几个它看好的词。没有模型数据时不起作用。"
+advanced = true
+
+[[item]]
+page = "input"
+section = "联想输入"
 key = "mobile.association.space_commits"
 source = "engine"
 type = "toggle"
