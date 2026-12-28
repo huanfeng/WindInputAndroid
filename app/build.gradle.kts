@@ -176,8 +176,9 @@ dependencies {
 // 约 37 MB 的二进制，不入库：发布在公开仓 WindInputModels 的 Release，地址 / sha256 钉在主仓
 // scripts/lib/models.env（模型格式随核心代码走，以核心检出为准，两仓不各钉一份）。
 // 构建时下载到 Gradle 用户目录的缓存（clean 不丢、多个工作树共用），校验 sha256 后放进
-// build/generated/assocModel/ 作为额外的 assets 源目录，打包进 assets/data/assoc/。
-// 主仓不在旁边或 models.env 里没有这一项（老版本核心不认模型）：不带模型，核心照常出联想、只是不重排。
+// build/generated/ 下作为额外的 assets 源目录，打包进 assets/data/assoc/。
+// 主仓不在旁边或 models.env 里没有这一项（老版本核心不认模型）：debug 包只告警、不带模型（联想照出，
+// 只是不重排）；release 包直接失败——模型是正式功能，不能悄悄发出一个没带的包。
 @org.gradle.work.DisableCachingByDefault(because = "大文件下载，放进构建缓存只是多存一份")
 abstract class FetchAssocModel : DefaultTask() {
     @get:Input abstract val url: Property<String>
@@ -204,7 +205,7 @@ abstract class FetchAssocModel : DefaultTask() {
         val cached = cacheDir.get().dir(want).file("assoc_nn.bin").asFile
         if (!(cached.isFile && sha256Of(cached) == want)) {
             cached.parentFile.mkdirs()
-            val part = File(cached.path + ".part")
+            val part = File.createTempFile("assoc_nn", ".part", cached.parentFile)   // 两个变体可能并行下载
             logger.lifecycle("下载联想小模型: ${url.get()}")
             // JVM 不认 HTTPS_PROXY 环境变量（curl / PowerShell 都认）；没用 -Dhttps.proxyHost 显式指定时照它走
             val envProxy = (System.getenv("HTTPS_PROXY") ?: System.getenv("https_proxy"))
@@ -243,14 +244,20 @@ val modelsEnv: Map<String, String> = rootProject.file("../WindInput/scripts/lib/
 val assocNnUrl = modelsEnv["ASSOC_NN_URL"]
 val assocNnSha = modelsEnv["ASSOC_NN_SHA256"]
 if (assocNnUrl != null && assocNnSha != null) {
-    val assocModelDir = layout.buildDirectory.dir("generated/assocModel")
-    val fetchAssocModel = tasks.register<FetchAssocModel>("fetchAssocModel") {
-        url.set(assocNnUrl)
-        sha256.set(assocNnSha)
-        cacheDir.set(File(gradle.gradleUserHomeDir, "caches/windinput-models/assoc_nn"))
-        outputDir.set(assocModelDir)
+    // 必须走 addGeneratedSourceDirectory：sourceSets 的 assets.srcDir(provider) 不会带上任务依赖，
+    // 下载任务根本不跑，包里悄悄少了模型也不报错
+    androidComponents.onVariants { variant ->
+        val fetch = tasks.register<FetchAssocModel>("fetch${variant.name.replaceFirstChar { it.uppercase() }}AssocModel") {
+            url.set(assocNnUrl)
+            sha256.set(assocNnSha)
+            cacheDir.set(File(gradle.gradleUserHomeDir, "caches/windinput-models/assoc_nn"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(fetch, FetchAssocModel::outputDir)
     }
-    android.sourceSets.getByName("main").assets.srcDir(fetchAssocModel.map { it.outputDir })
 } else {
-    logger.warn("未找到主仓 scripts/lib/models.env 的 ASSOC_NN_URL / ASSOC_NN_SHA256：APK 不带联想小模型")
+    val missing = "未找到主仓 scripts/lib/models.env 的 ASSOC_NN_URL / ASSOC_NN_SHA256"
+    logger.warn("$missing：APK 不带联想小模型")
+    tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+        doFirst { throw GradleException("$missing，release 包必须带联想小模型：核心换成含 models.env 的版本") }
+    }
 }
