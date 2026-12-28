@@ -83,13 +83,12 @@ class TransferManifestTest {
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, TransferFeature.aliasState(false))
     }
 
-    /** 测试版开、正式版关：gradle 与核心构建脚本按同一个 versionName 判断，两边不一致时界面有入口、核心却不认 */
+    /** 两边默认都开（含正式版）：gradle 与核心构建脚本不一致时界面有入口、核心却不认 */
     @Test
-    fun switchFollowsVersionOnBothSides() {
+    fun switchDefaultsOnBothSides() {
         val gradle = File("build.gradle.kts").readText()
-        assertTrue(gradle.contains("""anyFileOverride ?: defaultConfig.versionName!!.contains('-')"""))
+        assertTrue(gradle.contains("""?.toBooleanStrict() ?: true"""))
         val script = File("../scripts/build-rust.sh").readText()
-        assertTrue(script.contains("""versionName = "[^"]+""""))
-        assertTrue(script.contains("""[[ "${'$'}version" == *-* ]] && echo 1 || echo 0"""))
+        assertTrue(script.contains("any_file=\"\${ANY_FILE:-1}\""))
     }
 }

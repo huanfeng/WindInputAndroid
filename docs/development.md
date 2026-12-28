@@ -134,10 +134,8 @@ scripts/emu-up.sh --cold        # 丢掉快照完整开机，要干净环境时�
 发一版：改 `app/build.gradle.kts` 的 `versionCode` / `versionName` → 提交 → `git tag v<versionName>`
 → push tag。tag 与 versionName 不一致会在「确定版本号」一步直接失败。草稿 Release 人工过目后发布。
 
-「互传任意文件」（any-file）按 `versionName` 决定：带 `-beta.N` 之类后缀的测试版开，正式版关，与主仓桌面端
-同一条规则；`build.gradle.kts` 与 `scripts/build-rust.sh` 各自读同一个 `versionName`。改过版本号后要重跑
-`build-rust.sh`，否则本地的 `.so` 还是旧规则。要强制开关，两边一起给：`ANY_FILE=1|0 scripts/build-rust.sh` 与
-`./gradlew … -PanyFile=true|false`。
+「互传任意文件」（any-file）默认开，正式版与测试版一样，与主仓桌面端一致。要关时两边一起给：
+`ANY_FILE=0 scripts/build-rust.sh` 与 `./gradlew … -PanyFile=false`。
 
 签名方案（一把密钥签所有包，任何机器构出来的互相能覆盖安装）见 `keystore/README.md`。
 CI 上 **不跑** Rust 测试——它要主仓 build_dev/data，缺数据时用例静默跳过，是假绿；见 ci.yml 头注释。

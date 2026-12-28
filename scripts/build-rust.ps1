@@ -22,13 +22,10 @@ $javaDir = Join-Path $root "app\src\main\java"
 
 $env:ANDROID_NDK_HOME = "D:\Develop\SDK\AndroidSdk\ndk\28.2.13676358"
 
-# 互传任意文件（cargo feature any-file）：规则同 build-rust.sh，按 versionName 是否带预发布后缀，
-# 环境变量 ANY_FILE=1|0 强制（Kotlin 侧要同时给 -PanyFile=true|false）
-$m = Select-String -Path (Join-Path $root "app\build.gradle.kts") -Pattern 'versionName = "([^"]+)"' | Select-Object -First 1
-if (-not $m) { throw "读不到 app/build.gradle.kts 的 versionName" }
-$version = $m.Matches[0].Groups[1].Value
-$anyFile = if ($env:ANY_FILE) { $env:ANY_FILE -eq "1" } else { $version.Contains("-") }
-Write-Host "版本 $version，互传任意文件：$(if ($anyFile) { '开' } else { '关' })"
+# 互传任意文件（cargo feature any-file）：默认开；环境变量 ANY_FILE=0 关
+# （Kotlin 侧要同时给 -PanyFile=false）
+$anyFile = if ($env:ANY_FILE) { $env:ANY_FILE -eq "1" } else { $true }
+Write-Host "互传任意文件：$(if ($anyFile) { '开' } else { '关' })"
 
 Push-Location $rustDir
 try {
