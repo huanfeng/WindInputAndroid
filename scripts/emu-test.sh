@@ -1940,7 +1940,7 @@ source "$ROOT/scripts/emu-cases/touch-minus.sh"
 # 光标联想：挪光标按光标处出联想（[98]–[99]）
 source "$ROOT/scripts/emu-cases/cursor-assoc.sh"
 
-# [98] 邻键纠错（触点偏向相邻键）
+# [101] 邻键纠错（触点偏向相邻键）
 source "$ROOT/scripts/emu-cases/touch-proximity.sh"
 
 # 用户键位覆盖：上滑改字符、下滑出文本 / 全选（[95]）。放在 [14] 之前：用例文件内联进来后，

@@ -25,7 +25,7 @@ tp_type() { local i; for (( i = 0; i < ${#1}; i++ )); do tp_tap "${1:i:1}"; done
 
 # 想打 hao、h 按到了 g 键靠 h 的那条边上：键盘仍判 g，编码是 gao，但候选里要有「好」。
 # 按在 g 键正中则不出——打得准的键不被纠。
-section "[98] 邻键纠错：h 按偏到 g 键边上，gao 的候选里有「好」；按正则没有"
+section "[101] 邻键纠错：h 按偏到 g 键边上，gao 的候选里有「好」；按正则没有"
 set_core_active 'active = "pinyin" # emu-test'
 adb_q shell run-as "$PKG" rm -f shared_prefs/ime_state.xml
 restart_pad; reset_pad; sleep 3
@@ -68,7 +68,7 @@ restart_pad
 
 # 五笔：想打 wqvb（你好），w 按到 e 键靠 w 的那条边上成了空码 eqvb，候选里要有「你好」；
 # 按在 e 键正中则仍是空码，选过纠错候选之后也一样（不把词记到打错的码上）。
-section "[98b] 码表空码纠错：w 按偏到 e 键边上，eqvb 出「你好」；按正则仍是空码"
+section "[101b] 码表空码纠错：w 按偏到 e 键边上，eqvb 出「你好」；按正则仍是空码"
 # 码表空码纠错默认关，这一组先打开，跑完写回
 TP_CFG_ORIG="$(read_core_cfg)"
 write_core_cfg "$(strip_section "$TP_CFG_ORIG" input.correction.proximity)"$'\n[input.correction.proximity]\ncodetable = true # emu-test\n'
@@ -98,7 +98,7 @@ reset_pad
 
 # 双拼（小鹤）：想打 nihc（你好），h 按到 g 键靠 h 的那条边上成了 nigc，候选里要有「你好」；
 # 按在 g 键正中则没有。
-section "[98c] 双拼邻键纠错：h 按偏到 g 键边上，nigc 的候选里有「你好」；按正则没有"
+section "[101c] 双拼邻键纠错：h 按偏到 g 键边上，nigc 的候选里有「你好」；按正则没有"
 set_core_active 'active = "shuangpin" # emu-test'
 adb_q shell run-as "$PKG" rm -f shared_prefs/ime_state.xml
 restart_pad; reset_pad; sleep 3
@@ -121,7 +121,7 @@ reset_pad
 
 # 九宫格：想打 426（好），4 按到了 5 键靠左的边上成了 526，候选里要有「好」；按在 5 键正中则没有。
 # 开关默认关，这一组先打开，跑完写回。
-section "[98d] 九宫格触点纠错：GHI 按偏到 JKL 键边上，526 的候选里有「好」；按正则没有"
+section "[101d] 九宫格触点纠错：GHI 按偏到 JKL 键边上，526 的候选里有「好」；按正则没有"
 set_core_active 'active = "pinyin" # emu-test'
 TP_CFG_ORIG="$(read_core_cfg)"
 write_core_cfg "$(strip_section "$TP_CFG_ORIG" input.correction.proximity)"$'\n[input.correction.proximity]\nkeypad = true # emu-test\n'
