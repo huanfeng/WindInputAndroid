@@ -915,13 +915,7 @@ class WindInputImeService :
     /**
      * imeOptions → 回车键动作标签；`null` = 显示默认换行图标。
      *
-     * ⚠ 光看 `IME_MASK_ACTION` 是不够的：多行文本框里系统常给出 `IME_ACTION_NEXT`
-     * （因为表单后面还有输入框），但**回车在多行框里恒为换行**，照抄就会出现
-     * 「键上写着『下一项』、按下去却是换行」——真机实测到的就是这个。
-     *
-     * 两条否决优先于 action：
-     * - `TYPE_TEXT_FLAG_MULTI_LINE`：多行框回车换行，action 只能由别的方式触发
-     * - `IME_FLAG_NO_ENTER_ACTION`：宿主明确声明「回车不要执行 action」
+     * 键面标签与按下的行为共用 [EnterAction.performs]。
      */
     private fun enterActionLabel(info: EditorInfo?): String? {
         if (info == null) return null
@@ -938,19 +932,8 @@ class WindInputImeService :
         }
     }
 
-    /**
-     * 回车是否应执行编辑器动作（而非换行）。
-     *
-     * **标签与行为共用这一个判据**——分成两处判必然漂移，那正是「显示下一项、
-     * 实际换行」的成因。
-     */
-    private fun enterPerformsAction(info: EditorInfo?): Boolean {
-        if (info == null) return false
-        if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return false
-        if (info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) return false
-        val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
-        return action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED
-    }
+    private fun enterPerformsAction(info: EditorInfo?): Boolean =
+        info != null && EnterAction.performs(info.inputType, info.imeOptions)
 
     override fun onFinishInput() {
         consumedHardKeys.clear()
