@@ -111,9 +111,15 @@ init_geometry() {
     w="${size%%x*}"; h="${size##*x}"
     dpi="$(adb_ shell wm density | sed 's/.*:[[:space:]]*//' | tr -d '[:space:]')"
     GEO_W="$w"; GEO_H="$h"
+    # 底部导航栏高度按设备实读：三键导航 48dp、手势导航 24dp，写死一种，另一种下所有点击都会整体偏移
+    local inset
+    inset="$(adb_ shell dumpsys window | sed -nE \
+        "s/.*type=navigationBars frame=\[0,([0-9]+)\]\[$w,$h\].*/\1/p" | head -1)"
+    inset=$(( h - ${inset:-$h} ))
+    (( inset > 0 )) || echo "⚠ 读不到导航栏高度，按三键导航 48dp 算"
     # 坑 5：所有带小数的量一次性交给 awk 算完，bash 只接整数
     read -r GEO_DENSITY GEO_ROWPX GEO_KBTOP GEO_KBBOTTOM GEO_BARY GEO_CODEBARY \
-            GEO_PANELHEADERY GEO_PANELBACKX < <(awk -v h="$h" -v dpi="$dpi" 'BEGIN{
+            GEO_PANELHEADERY GEO_PANELBACKX < <(awk -v h="$h" -v dpi="$dpi" -v inset="$inset" 'BEGIN{
         d = dpi / 160.0
         rowPx     = int(60 * d + 0.5)   # KeyboardDimens.rowHeightDp 默认值
         padTopPx  = int(0 * d + 0.5)    # KeyboardDimens.PAD_TOP_DP：第一排键上方的留白
@@ -121,7 +127,7 @@ init_geometry() {
         codeBarPx = int(19 * d + 0.5)
         mainRowPx = int(38 * d + 0.5)
         # 底部 insets（手势条/导航栏）：InputRootView 的 bottomSpacer 高度
-        insetPx   = int(48 * d + 0.5)
+        insetPx   = inset > 0 ? inset : int(48 * d + 0.5)
         kbBottom  = h - insetPx
         kbTop     = kbBottom - 4 * rowPx - padTopPx
         # 候选行在条区下半：条区顶 = kbTop-(编码栏+主行)，候选行中心再下移半个主行
