@@ -793,6 +793,11 @@ impl WindCore {
             .collect()
     }
 
+    /// 当前方案的字根字体文件（绝对路径），显示提示里的拆字段用；方案没配时为 `None`。
+    pub fn chaizi_font(&self) -> Option<String> {
+        self.core.chaizi_font()
+    }
+
     /// 执行一项菜单动作（`move_top` / `delete` / `reset` …）；`copy` 由宿主自己做，这里返回 false。
     /// 执行后核心经 [`UiEventListener`] 推送新的候选。
     pub fn candidate_menu_run(&self, index: u32, action: String) -> bool {

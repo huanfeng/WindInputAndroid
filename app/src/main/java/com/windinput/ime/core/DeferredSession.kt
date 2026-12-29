@@ -209,6 +209,8 @@ class DeferredSession(
     override fun candidateTooltip(index: Int): List<TooltipSection> =
         if (busy) emptyList() else delegate?.candidateTooltip(index).orEmpty()
 
+    override fun chaiziFont(): String? = if (busy) null else delegate?.chaiziFont()
+
     override fun candidateMenuRun(index: Int, action: String): Boolean =
         if (busy) false else delegate?.candidateMenuRun(index, action) ?: false
 

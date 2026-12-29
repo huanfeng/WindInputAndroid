@@ -2808,6 +2808,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "sha2",
  "thiserror",
  "toml 0.8.23",
  "tracing",
@@ -2815,6 +2816,7 @@ dependencies = [
  "wind-candidate",
  "wind-cmdbar",
  "wind-dict",
+ "wind-phrase",
  "wind-userdata",
  "wind-utils",
  "wind-wdict",
@@ -2887,6 +2889,7 @@ dependencies = [
  "wind-dict",
  "wind-store",
  "wind-theme",
+ "wind-utils",
  "zip",
 ]
 

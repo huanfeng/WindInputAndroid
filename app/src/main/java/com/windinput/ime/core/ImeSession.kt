@@ -273,6 +273,9 @@ interface ImeSession {
     /** 第 [index]（绝对下标）个候选的提示段（编码 / 读音 / 释义…），与电脑版悬停气泡同源；没有就空 */
     fun candidateTooltip(index: Int): List<TooltipSection> = emptyList()
 
+    /** 当前方案的字根字体文件，显示拆字段用；方案没配时为 `null` */
+    fun chaiziFont(): String? = null
+
     /**
      * 候选长按菜单（对应电脑版的候选右键菜单，菜单项与文案由核心按候选类型给出）。
      * [index] 是全量里的绝对下标。无候选 / 越界 → 空。

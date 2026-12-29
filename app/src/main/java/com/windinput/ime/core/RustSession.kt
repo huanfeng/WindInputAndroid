@@ -331,6 +331,8 @@ class RustSession(
         return guard.run("candidateTooltip", emptyList()) { core.candidateTooltip(index.toUInt()) }.map { TooltipSection(it.title, it.inline, it.lines) }
     }
 
+    override fun chaiziFont(): String? = guard.run("chaiziFont", null) { core.chaiziFont() }
+
     override fun candidateMenuRun(index: Int, action: String): Boolean =
         index >= 0 && guard.run("candidateMenuRun", false) { core.candidateMenuRun(index.toUInt(), action) }
 

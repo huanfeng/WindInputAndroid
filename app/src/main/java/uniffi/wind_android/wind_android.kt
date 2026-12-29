@@ -817,6 +817,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_candidates_with_comments(
     ): Int
+    external fun uniffi_wind_android_checksum_method_windcore_chaizi_font(
+    ): Int
     external fun uniffi_wind_android_checksum_method_windcore_config_defaults(
     ): Int
     external fun uniffi_wind_android_checksum_method_windcore_config_registry(
@@ -1092,6 +1094,8 @@ internal object UniffiLib {
     external fun uniffi_wind_android_fn_method_windcore_candidates(`ptr`: Long,`offset`: Int,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_windcore_candidates_with_comments(`ptr`: Long,`offset`: Int,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_wind_android_fn_method_windcore_chaizi_font(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_wind_android_fn_method_windcore_config_defaults(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1480,6 +1484,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_candidates_with_comments() != 25152) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wind_android_checksum_method_windcore_chaizi_font() != 18720) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wind_android_checksum_method_windcore_config_defaults() != 33008) {
@@ -4288,6 +4295,11 @@ public interface WindCoreInterface {
     fun `candidatesWithComments`(`offset`: kotlin.UInt, `limit`: kotlin.UInt): CandidateWindow
     
     /**
+     * 当前方案的字根字体文件（绝对路径），显示提示里的拆字段用；方案没配时为 `None`。
+     */
+    fun `chaiziFont`(): kotlin.String?
+    
+    /**
      * 出厂默认配置的全量快照（TOML 文本）。「恢复默认」与「和默认不同」的标注用它。
      */
     fun `configDefaults`(): kotlin.String
@@ -4997,6 +5009,22 @@ open class WindCore: Disposable, AutoCloseable, WindCoreInterface
         
         FfiConverterUInt.lower(`offset`),
         FfiConverterUInt.lower(`limit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * 当前方案的字根字体文件（绝对路径），显示提示里的拆字段用；方案没配时为 `None`。
+     */override fun `chaiziFont`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wind_android_fn_method_windcore_chaizi_font(
+        it,
+        _status)
 }
     }
     )

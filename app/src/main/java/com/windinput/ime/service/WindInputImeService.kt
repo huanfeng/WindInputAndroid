@@ -1538,6 +1538,7 @@ class WindInputImeService :
             card.showTooltip(
                 title,
                 sections,
+                chaiziFont = session.chaiziFont(),
                 onCopy = { copyCandidate(title) },
                 onMore = if (hasActions) ({ showCandidateActions(index, title) }) else null,
             )
