@@ -32,8 +32,8 @@ android {
         applicationId = "com.windinput.ime"
         minSdk = 26
         targetSdk = 36
-        versionCode = 133
-        versionName = "0.6.0-beta.1"
+        versionCode = 134
+        versionName = "0.6.0-beta.2"
         // 仪器测试（androidTest）：自绘控件的无障碍动作等要在真实 Android 运行时里验
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
