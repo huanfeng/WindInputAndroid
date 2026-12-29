@@ -8,17 +8,15 @@ name: Release
 #   ANDROID_SIGNING_KEYSTORE_BASE64 / _STORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD
 # 缺任何一个**直接失败**。release 包没签名等于没法覆盖安装，宁可不出包。
 #
-# 核心版本：取主仓最新的正式 tag（v 开头、不带 -beta 之类后缀，按版本号排序最高的）；
-# 本仓推的是测试版 tag（带 -）时，主仓的 beta tag 也在候选内（同版本正式版排在其 beta 之后）。
-# 不跟主仓 main——main 上随时有别的提交进来，跟它等于发版内容不可复现。
-# 手动触发可用 core_ref 指定别的 tag / 分支 / 提交（例如验证主仓还没打 tag 的改动）。
+# 核心版本：由仓库根的 core-ref 钉住（主仓的提交号或 tag），与主仓是否发版无关；
+# 解析与校验见 scripts/checkout-core.sh。手动触发可用 core_ref 临时指定别的。
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
       core_ref:
-        description: '主仓 WindInput 的 ref（留空 = 最新正式 tag）'
+        description: '主仓 WindInput 的 ref（留空 = core-ref 文件里的版本）'
         required: false
         default: ''
 
@@ -42,25 +40,14 @@ jobs:
         with:
           repository: huanfeng/WindInput
           path: WindInput
-          fetch-depth: 0     # 要全部 tag 才挑得出最新的
+          fetch-depth: 0     # 要完整历史：核对提交在 main 上、算版本描述
 
-      - name: 核心切到主仓最新 tag（测试版可取 beta）
+      - name: 核心切到 core-ref 指定的版本
         id: core
-        working-directory: WindInput
         env:
           CORE_REF: ${{ github.event.inputs.core_ref }}
-          OWN_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
-          ref="$CORE_REF"
-          if [ -z "$ref" ]; then
-            pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
-            case "$OWN_TAG" in v*-*) pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$' ;; esac
-            # suffix=- 让 v1.2.0-beta.1 排在 v1.2.0 之前，同版本正式版优先
-            ref=$(git -c versionsort.suffix=- tag --list 'v*' --sort=-v:refname | grep -E "$pattern" | head -1)
-            [ -n "$ref" ] || { echo "::error::主仓没有可用的 tag（$pattern）"; exit 1; }
-          fi
-          git checkout --detach "$ref"
-          desc="$ref ($(git rev-parse --short=8 HEAD))"
+          desc=$(WindInputAndroid/scripts/checkout-core.sh WindInput "$CORE_REF")
           echo "desc=$desc" >> "$GITHUB_OUTPUT"
           echo "core = $desc"
 

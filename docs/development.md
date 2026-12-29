@@ -131,8 +131,11 @@ scripts/emu-up.sh --cold        # 丢掉快照完整开机，要干净环境时�
 | `release.yml` | push tag `v*` | 同上，但用 secrets 里的个人密钥签 release 包 + sha256，建**草稿** Release |
 | `release.yml` | 手动触发 | 只产 artifact，不发 Release |
 
-发一版：改 `app/build.gradle.kts` 的 `versionCode` / `versionName` → 提交 → `git tag v<versionName>`
-→ push tag。tag 与 versionName 不一致会在「确定版本号」一步直接失败。草稿 Release 人工过目后发布。
+发一版：改 `app/build.gradle.kts` 的 `versionCode` / `versionName`，把 `core-ref` 更新到要用的主仓提交
+→ 提交 → `git tag v<versionName>` → push tag。tag 与 versionName 不一致会在「确定版本号」一步直接失败。草稿 Release 人工过目后发布。
+
+核心版本由 `core-ref` 钉住（主仓的提交号或 tag），**不要求主仓已发版**，两仓各按自己的节奏走；只要求该提交
+已推送到主仓 main（安装包按 GPL 分发，对应源码要公开可取）。Release 说明里会写明用的是哪个核心提交。
 
 「互传任意文件」（any-file）默认开，正式版与测试版一样，与主仓桌面端一致。要关时两边一起给：
 `ANY_FILE=0 scripts/build-rust.sh` 与 `./gradlew … -PanyFile=false`。
