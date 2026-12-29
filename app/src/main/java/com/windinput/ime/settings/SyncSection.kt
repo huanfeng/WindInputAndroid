@@ -1456,7 +1456,6 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     /** 向导由配置文本预填：存储、密码、密钥都已填好，仍逐步确认 */
     var wizFromLink by mutableStateOf(false)
     private var linkStart: SyncModel.LinkStart? = null
-    private var linkHandoff = false
     /** 后台命令在途时显示的一句说明（配合转圈） */
     var busyNote by mutableStateOf("")
 
@@ -1853,13 +1852,6 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     /** 离开了某个子页（含侧滑返回）：已完成的步骤不回滚，输入的机密与读到的密钥清掉 */
     fun flowLeft() {
         message = null
-        if (linkHandoff) {
-            linkHandoff = false
-            linkPreview = null
-            linkNeedPass = false
-            linkErr = ""
-            return
-        }
         wizFromLink = false
         linkStart = null
         cancelLogin()
@@ -2028,10 +2020,11 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
     }
 
     fun openReset(prefillKey: String = "") {
-        resetTyped = ""
-        resetKey = prefillKey
         clearNewKey()
         open(SyncFlow.RESET)
+        // 从密钥页转来时换页会触发 flowLeft 清掉输入，预填要放在换页之后
+        resetTyped = ""
+        resetKey = prefillKey
     }
 
     fun confirmReset() {
@@ -2172,11 +2165,10 @@ internal class SyncUiState(private val context: Context, private val scope: Coro
         linkPreview = null
         linkErr = ""
         val start = SyncModel.linkStart(p, saved)
+        // 换页会触发 flowLeft 清掉输入，预填都放在它之后
         openWizard()
         linkStart = start
         wizFromLink = true
-        // 路由从导入页换到向导会触发 flowLeft，这一次不能清掉刚预填的内容
-        linkHandoff = true
         edit = start.form
         secret = start.secret
         importKey = start.key
