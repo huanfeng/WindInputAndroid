@@ -28,16 +28,17 @@ rp_center() {   # 前台应用里文字为 $1 的节点中心 → "x y"
     echo "$(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) $(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))"
 }
 
-section "[76] 关于：隐私政策页可打开，写明不联网与数据删除方式"
+section "[76] 关于：隐私政策页可打开，写明何时联网与系统提示的含义"
 rp_settings about
 tap_text 隐私政策
-check "隐私政策页：不联网" "yes" "$(rp_has_text 不联网)"
-check "隐私政策页：启用时的系统提示" "yes" "$(rp_has_text 启用时的系统提示)"
+check "隐私政策页：何时联网" "yes" "$(rp_has_text '清风输入法只在三种情况下联网[^"]*')"
+check "隐私政策页：启用时的系统提示" "yes" "$(row_y_of 启用时的系统提示 >/dev/null && echo yes || echo no)"
 rp_back_to_pad
 
-section "[77] 关于：分享诊断信息弹出系统分享面板"
+section "[77] 关于：诊断信息 → 诊断包弹出系统分享面板"
 rp_settings about
-tap_text 分享诊断信息
+tap_text 诊断信息
+tap_text 诊断包
 # 先在后台读日志、拼文本，再弹面板：慢的时候要好几秒，轮询而不是睡固定时长
 rp_chooser() {
     # 先整段读进变量再匹配：脚本开着 pipefail，`dumpsys | grep -m1 | grep -q` 里 grep -m1 提前关管道，

@@ -668,6 +668,82 @@ trap 'restore_suite_kb; exit 1' TERM INT
 restart_pad
 SCHEMA_BEFORE="$(get_active_schema)"
 
+# ── 多个分组共用的辅助函数：放在第一个分组之前，--only 单跑某组时也在 ──
+sym_cell() { adb_q shell input tap $(( GEO_W * (2 * $2 + 1) / 20 )) $(( GEO_KBTOP + GEO_ROWPX * (2 * $1 + 1) / 2 )); sleep 0.4; }
+
+menu_cell() {   # 行 列
+    adb_q shell input tap \
+        "$(awk -v w="$GEO_W" -v d="$GEO_DENSITY" -v c="$2" 'BEGIN{ inner = w - 36 * d; printf "%d", 18 * d + inner / 4 * (c + 0.5) }')" \
+        "$(awk -v t="$GEO_KBTOP" -v d="$GEO_DENSITY" -v r="$1" 'BEGIN{ printf "%d", t + (62 + 46 * r) * d }')"
+    sleep 0.6
+}
+
+has_text() {   # 当前界面有没有这段文字（等界面稳定，最多约 4 秒）
+    local try
+    for ((try = 0; try < 6; try++)); do
+        dump_xml | grep -q " text=\"$1\"" && { echo yes; return; }
+        sleep 0.7
+    done
+    echo no
+}
+
+# 滑动找某段文字所在行的纵坐标（列表长，只往下翻；要从顶上找就先 scroll_top）；按字面匹配（文字里有 $）
+row_y_of() {
+    local try node
+    # 「日期时间」组几十条、带预览每条两三行：翻到 tmts 要好几下
+    for ((try = 0; try < 25; try++)); do
+        node="$(dump_xml | sed 's/<node/\n<node/g' | grep -F " text=\"$1\"" | head -1)"
+        if [[ "$node" =~ bounds=\"\[[0-9]+,([0-9]+)\]\[[0-9]+,([0-9]+)\]\" ]]; then
+            echo $(( (BASH_REMATCH[1] + BASH_REMATCH[2]) / 2 )); return 0
+        fi
+        adb_q shell input swipe $(( GEO_W / 2 )) 1800 $(( GEO_W / 2 )) 900 300; sleep 0.8
+    done
+    return 1
+}
+
+scroll_top() {
+    local i
+    for ((i = 0; i < 4; i++)); do
+        adb_q shell input swipe $(( GEO_W / 2 )) 600 $(( GEO_W / 2 )) 2000 150
+    done
+    sleep 0.6
+}
+
+# 从设置回测试台：设置在前台时普通的 am start 拉不回测试台（两者可能同在一个任务栈里），
+# 用 NEW_TASK | CLEAR_TASK 新开一个——不杀进程，输入法与核心照旧
+back_to_pad() {
+    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.TestPadActivity"
+    sleep 1
+}
+
+# 退格键手势：从退格键中心按下，依次移到各点（相对中心的 dp 偏移，"x,y" 左负上负），再抬手。
+# 一条 adb shell 里连发 motionevent：点与点之间只隔几十毫秒，不会撞上 300ms 的长按连删。
+# 每个点发两次 MOVE：系统对批量 MOVE 做重采样外推（实测单发会冲过目标 ~50%），第二发同坐标把速度归零。
+bs_gesture() {
+    local cmd="input motionevent DOWN $bs_x $bs_y" p dx dy px py
+    for p in "$@"; do
+        dx="${p%,*}"; dy="${p#*,}"
+        px="$(awk -v x="$bs_x" -v d="$GEO_DENSITY" -v o="$dx" 'BEGIN{ printf "%d", x + o * d }')"
+        py="$(awk -v y="$bs_y" -v d="$GEO_DENSITY" -v o="$dy" 'BEGIN{ printf "%d", y + o * d }')"
+        cmd+="; input motionevent MOVE $px $py; sleep 0.04; input motionevent MOVE $px $py; sleep 0.04"
+    done
+    cmd+="; input motionevent UP $px $py"
+    adb_q shell "$cmd"
+    sleep 0.6
+}
+
+# 打三个汉字，光标左移一位（AB|C），收起联想
+three_chars_cursor_mid() {
+    reset_pad
+    tap_key a; tap_key a; tap_key SPACE
+    tap_key a; tap_key a; tap_key SPACE
+    tap_key a; tap_key a; tap_key SPACE
+    tap_edit; sleep 0.8
+    adb_q shell input keyevent KEYCODE_DPAD_LEFT; sleep 0.3
+    pad3="$(get_pad_text)"
+    read -r bs_x bs_y <<< "$(key_center BS)"
+}
+
 # ── 建立前置条件：确保处于中文方案 ──────────────────────────────────────
 # **方案选择是持久化的**（引擎会把 schema.active 写进用户配置）。上一次运行若在
 # 英文用例中途失败，英文方案就留在那儿了，下次启动仍是英文——于是所有中文用例
@@ -773,7 +849,8 @@ longpress_to() {   # key dx_dp：长按 key 不抬手，横移 dx_dp 再抬手
     adb_q shell input motionevent UP "$mx" "$ky"; sleep 0.6
 }
 reset_pad
-longpress_to q 20
+# 中文方案下大写字母进临时英文组合，回车上屏原文后才读得到（下同）
+longpress_to q 20; tap_key ENTER; sleep 0.5
 check "长按 q 右移 20dp 选中大写 Q（q 在最左，气泡夹偏）" "Q" "$(get_pad_text)"
 reset_pad
 longpress_to q 0
@@ -783,7 +860,7 @@ longpress_to q 92
 tap_key SPACE
 check_match "长按 q 右移到第三格选小写 q（成码出字）" "$CN" "$(get_pad_text)"
 reset_pad
-longpress_to p -92
+longpress_to p -92; tap_key ENTER; sleep 0.5
 check "长按 p 左移到第一格选中大写 P" "P" "$(get_pad_text)"
 reset_pad
 longpress_to p 0
@@ -1081,6 +1158,8 @@ shift_px="$(awk -v d="$GEO_DENSITY" 'BEGIN{ printf "%d", 25 * d }')"
 adb_q shell input motionevent DOWN "$ex" "$ey"; sleep 0.8
 adb_q shell input motionevent MOVE $(( ex - shift_px )) "$ey"; sleep 0.2
 adb_q shell input motionevent UP $(( ex - shift_px )) "$ey"; sleep 0.6
+# 中文方案下大写字母进临时英文组合，回车上屏原文后才读得到
+tap_key ENTER; sleep 0.5
 check "长按 e 左移选中 E" "E" "$(get_pad_text)"
 
 section "[22] 有编码时切中英先上屏字母原文"
@@ -1140,7 +1219,6 @@ restart_pad      # SharedPreferences 有进程内缓存，删文件后要重启�
 # 进程刚重启，核心异步加载；没就绪时字母直接上屏，下面「有编码」的前提就不成立
 [[ -n "$(wait_chinese)" ]] || die "重启后中文引擎未就绪"
 reset_pad
-sym_cell() { adb_q shell input tap $(( GEO_W * (2 * $2 + 1) / 20 )) $(( GEO_KBTOP + GEO_ROWPX * (2 * $1 + 1) / 2 )); sleep 0.4; }
 # 有编码时点符号：先上屏首选再接符号（与打标点的效果一致）
 tap_key a; tap_key a
 tap_key SYM; tap_cell 3 "${SYM_W[3]}" 0; sleep 0.6
@@ -1217,8 +1295,16 @@ section "[31] 上屏后联想：学会「我们 → 一直」后点联想首位"
 reset_pad
 for w in t r w u SPACE g g f h SPACE t r w u SPACE g g f h SPACE t r w u SPACE; do tap_key "$w"; done
 sleep 0.5
-tap_candidate 0
-check_match "联想首位整词上屏" '我们一直我们一直我们一直$' "$(get_pad_text)"
+# 模型重排后个人学到的词只加分、不钉在首位：认它在前三，并点它所在的那一格。
+# 只抓一次界面就点：联想栏到时会自己收起，再抓一次可能就点到工具栏上了
+assoc_nodes="$(ime_xml | grep -oE 'class="android.widget.Button" package="'"$PKG"'" content-desc="[^"]*"[^>]*bounds="[^"]*"')"
+assoc_hit="$(grep -nEm1 'content-desc="一直(，[^"]*)?"' <<< "$assoc_nodes")"
+if [[ "$assoc_hit" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\] ]]; then
+    adb_q shell input tap $(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) $(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
+    sleep 0.5
+fi
+check_match "学到的「一直」在联想前三" '^[123]$' "${assoc_hit%%:*}"
+check_match "点联想整词上屏" '我们一直我们一直我们一直$' "$(get_pad_text)"
 
 section "[32] 联想态按空格出空格"
 # 两家在联想态按空格都是收起联想、出空格，不选联想词
@@ -1295,7 +1381,7 @@ restart_pad
 wait_chinese >/dev/null
 
 section "[50] 联想看光标前文：逐字上屏「今」「天」，下一词按「今天」接"
-# 只看「天」的话下一词表里没有「早上」；「今天」后面有。前文由核心随上屏跟踪、宿主在
+# 只看「天」的话下一词表里没有「早上」「下午」「晚上」；「今天」后面有。前文由核心随上屏跟踪、宿主在
 # onUpdateSelection 里报真值（setPrecedingText）
 reset_pad
 for w in w y n b; do tap_key "$w"; done
@@ -1307,7 +1393,7 @@ sleep 0.5
 check "逐字上屏「今」「天」" "今天" "$(get_pad_text)"
 assoc_nodes="$(ime_xml | grep -oE 'class="android.widget.Button" package="'"$PKG"'" content-desc="[^"]*"' \
     | sed -E 's/.*content-desc="([^"]*)"/\1/')"
-check "下一词按「今天」接（有「早上」）" "yes" "$(grep -qE '^早上(，|$)' <<< "$assoc_nodes" && echo yes || echo no)"
+check "下一词按「今天」接（有「早上 / 下午 / 晚上」之一）" "yes" "$(grep -qE '^(早上|下午|晚上)(，|$)' <<< "$assoc_nodes" && echo yes || echo no)"
 
 section "[35] 简入繁出：开启后「我们」上屏为「我們」"
 # 要 APK 带上 opencc 数据才有效——没带时开关照样能开，上屏却还是简体，且不报错。
@@ -1333,12 +1419,6 @@ section "[36] 候选长按：提示卡 →「更多操作」→ 置顶第三个�
 # 菜单是 IME 窗口里的浮层，uiautomator 看不到，按版式算坐标（CandidateMenuPopup）：
 # 卡片在条区下方 4dp、左右各让 8dp，内边距 10dp，标题一行之后是 4 列格子，
 # 第 1 行中心约在键盘顶下 62dp，行距 46dp（实测）。
-menu_cell() {   # 行 列
-    adb_q shell input tap \
-        "$(awk -v w="$GEO_W" -v d="$GEO_DENSITY" -v c="$2" 'BEGIN{ inner = w - 36 * d; printf "%d", 18 * d + inner / 4 * (c + 0.5) }')" \
-        "$(awk -v t="$GEO_KBTOP" -v d="$GEO_DENSITY" -v r="$1" 'BEGIN{ printf "%d", t + (62 + 46 * r) * d }')"
-    sleep 0.6
-}
 long_press_candidate() {
     local x=$(( 60 + $1 * 120 ))
     adb_q shell input swipe "$x" "$GEO_BARY" "$x" "$GEO_BARY" 900
@@ -1385,19 +1465,12 @@ check "emoj 上屏表情" "😂" "$(get_pad_text)"
 section "[38] 设置页层级：首页 → 方案 → 五笔 → 上屏 → 返回；词库 → 我的词条、词库统计；联想学习数据"
 # 设置页分了两层（方案 / 输入按组进二级页，词库拆成入口），返回走预测性返回的回调。
 # 这里只验「点得进、退得回、每层该有的东西在」，不验视觉。
-has_text() {   # 当前界面有没有这段文字（等界面稳定，最多约 4 秒）
-    local try
-    for ((try = 0; try < 6; try++)); do
-        dump_xml | grep -q " text=\"$1\"" && { echo yes; return; }
-        sleep 0.7
-    done
-    echo no
-}
 adb_q shell am start -n "$PKG/.settings.SettingsActivity"
 sleep 3
 check "首页有「开始使用」" "yes" "$(has_text 开始使用)"
 tap_text "方案"
-check "方案页有方案列表与高级入口" "yes" "$(has_text 高级)"
+check "方案页有方案列表与高级入口" "yes" "$(row_y_of 高级 >/dev/null && echo yes || echo no)"
+scroll_top
 tap_text "五笔"   # 点行进该方案的设置页
 check "方案设置页有分组入口" "yes" "$(has_text 上屏)"
 tap_text "上屏"
@@ -1590,7 +1663,9 @@ sleep 0.8
 check "物理键 aa + 空格" "式" "$(get_pad_text)"
 adb_q shell input keycombination KEYCODE_SHIFT_LEFT KEYCODE_B
 sleep 0.8
-check "Shift+字母：中文方案下直接上屏大写" "式B" "$(get_pad_text)"
+adb_q shell input keyevent KEYCODE_ENTER
+sleep 0.8
+check "Shift+字母：中文方案下进临时英文，回车上屏大写" "式B" "$(get_pad_text)"
 # 系统设置「使用实体键盘时显示虚拟键盘」关掉：只在打字中露条区，键盘面板不出
 adb_q shell settings put secure show_ime_with_hard_keyboard 0
 reset_pad
@@ -1631,26 +1706,6 @@ reset_pad
 section "[46] 命令短语：打开出厂关闭的时间戳 tmts，打出来，再恢复默认"
 # 时间戳出厂关闭（主仓 data/phrases/datetime.phrases.toml 的 enabled = false），设置页「词库 → 命令短语」能打开。
 # 设置页与输入法同一进程、共用一个核心：设置里改了短语，输入法立刻生效，不必重启测试台。
-# 滑动找某段文字所在行的纵坐标（列表长，只往下翻；要从顶上找就先 scroll_top）；按字面匹配（文字里有 $）
-row_y_of() {
-    local try node
-    # 「日期时间」组几十条、带预览每条两三行：翻到 tmts 要好几下
-    for ((try = 0; try < 25; try++)); do
-        node="$(dump_xml | sed 's/<node/\n<node/g' | grep -F " text=\"$1\"" | head -1)"
-        if [[ "$node" =~ bounds=\"\[[0-9]+,([0-9]+)\]\[[0-9]+,([0-9]+)\]\" ]]; then
-            echo $(( (BASH_REMATCH[1] + BASH_REMATCH[2]) / 2 )); return 0
-        fi
-        adb_q shell input swipe $(( GEO_W / 2 )) 1800 $(( GEO_W / 2 )) 900 300; sleep 0.8
-    done
-    return 1
-}
-scroll_top() {
-    local i
-    for ((i = 0; i < 4; i++)); do
-        adb_q shell input swipe $(( GEO_W / 2 )) 600 $(( GEO_W / 2 )) 2000 150
-    done
-    sleep 0.6
-}
 # 打开设置的命令短语页：NEW_TASK | CLEAR_TASK 新开一个设置（总从首页起；前面的用例可能把设置
 # 留在别的页上，如 [38] 停在「我的词条」——那里点不到「词库」），不杀进程，输入法与核心照旧
 open_phrases_page() {
@@ -1662,12 +1717,6 @@ open_phrases_page() {
     sleep 0.8
     tap_text "命令短语"
     [[ "$(has_text 添加短语)" == yes ]] || die "没进到命令短语页"
-}
-# 从设置回测试台：设置在前台时普通的 am start 拉不回测试台（两者可能同在一个任务栈里），
-# 用 NEW_TASK | CLEAR_TASK 新开一个——不杀进程，输入法与核心照旧
-back_to_pad() {
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.TestPadActivity"
-    sleep 1
 }
 open_datetime_group() {
     local y
@@ -1737,33 +1786,7 @@ check_match "横屏打字出汉字" "$CN" "$(wait_pad_match "$CN")"
 set_rotation 0
 reset_pad
 
-# 退格键手势：从退格键中心按下，依次移到各点（相对中心的 dp 偏移，"x,y" 左负上负），再抬手。
-# 一条 adb shell 里连发 motionevent：点与点之间只隔几十毫秒，不会撞上 300ms 的长按连删。
-# 每个点发两次 MOVE：系统对批量 MOVE 做重采样外推（实测单发会冲过目标 ~50%），第二发同坐标把速度归零。
-bs_gesture() {
-    local cmd="input motionevent DOWN $bs_x $bs_y" p dx dy px py
-    for p in "$@"; do
-        dx="${p%,*}"; dy="${p#*,}"
-        px="$(awk -v x="$bs_x" -v d="$GEO_DENSITY" -v o="$dx" 'BEGIN{ printf "%d", x + o * d }')"
-        py="$(awk -v y="$bs_y" -v d="$GEO_DENSITY" -v o="$dy" 'BEGIN{ printf "%d", y + o * d }')"
-        cmd+="; input motionevent MOVE $px $py; sleep 0.04; input motionevent MOVE $px $py; sleep 0.04"
-    done
-    cmd+="; input motionevent UP $px $py"
-    adb_q shell "$cmd"
-    sleep 0.6
-}
 
-# 打三个汉字，光标左移一位（AB|C），收起联想
-three_chars_cursor_mid() {
-    reset_pad
-    tap_key a; tap_key a; tap_key SPACE
-    tap_key a; tap_key a; tap_key SPACE
-    tap_key a; tap_key a; tap_key SPACE
-    tap_edit; sleep 0.8
-    adb_q shell input keyevent KEYCODE_DPAD_LEFT; sleep 0.3
-    pad3="$(get_pad_text)"
-    read -r bs_x bs_y <<< "$(key_center BS)"
-}
 
 section "[48] 退格上滑正上方删光标前，编辑面板撤销找回、重做再删"
 reset_pad
@@ -1909,7 +1932,6 @@ reset_pad
 tap_key LANG; sleep 4
 tap_key h; tap_key e; tap_key l
 tap_key SYM; tap_cell 3 "${SYM_W[3]}" 0; sleep 0.6
-sym_cell() { adb_q shell input tap $(( GEO_W * (2 * $2 + 1) / 20 )) $(( GEO_KBTOP + GEO_ROWPX * (2 * $1 + 1) / 2 )); sleep 0.4; }
 sym_cell 0 0
 check_match "英文组码点符号：词后紧跟符号，无空格" '^[A-Za-z]+[^ A-Za-z]$' "$(get_pad_text)"
 tap_cell 3 "${SYM_W[3]}" 1

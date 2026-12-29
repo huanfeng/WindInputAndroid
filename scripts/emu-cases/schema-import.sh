@@ -58,11 +58,10 @@ si_open_enabled_schemas() {   # 设置 → 方案（方案列表：开关 | 齿�
     adb_q shell input swipe $(( GEO_W / 2 )) 1900 $(( GEO_W / 2 )) 500 300; sleep 0.8
 }
 
+section "[53b] 文件关联的 intent-filter 匹配：.wpkg / zip 的 VIEW 与 SEND 都能解析到导入 Activity"
 # 预热核心：刚装完包的第一次冷启动里立刻走文件关联，核心可能还没建好（报「输入法核心未就绪」）
 adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity"
 sleep 8
-
-section "[53b] 文件关联的 intent-filter 匹配：.wpkg / zip 的 VIEW 与 SEND 都能解析到导入 Activity"
 si_resolves() {   # 参数原样交给 query-activities
     adb_ shell cmd package query-activities --brief "$@" | grep -q "$PKG/.settings.SchemeImportActivity" && echo yes || echo no
 }
@@ -116,7 +115,7 @@ PY
     # 五笔98 被「五笔98拼音」当主方案引用：先删被依赖的会因共享而保留，所以先删混输方案，再删它
     si_open_scheme_bottom "五笔98拼音"
     tap_text "删除方案"
-    check "删除前二次确认" "yes" "$(si_has_text 不能撤销)"
+    check "删除前二次确认" "yes" "$(si_has_text '[^"]*不能撤销[^"]*')"
     tap_text "删除"
     sleep 2
     check "删混输方案后文件已清掉" "no" "$(si_user_file_exists wubi98_pinyin.schema.toml)"
@@ -178,7 +177,7 @@ adb_q shell input keyevent BACK; sleep 1
 si_open_scheme_bottom "覆盖版五笔拼音"
 check "覆盖了自带的设置页显示「恢复自带版本」" "yes" "$(si_has_text 恢复自带版本)"
 tap_text "恢复自带版本"
-check "恢复前二次确认" "yes" "$(si_has_text 回到应用自带的版本)"
+check "恢复前二次确认" "yes" "$(si_has_text '[^"]*回到应用自带的版本[^"]*')"
 tap_text "恢复"
 sleep 2
 check "恢复后用户层不再有覆盖文件" "no" "$(si_user_file_exists wubi86_pinyin.schema.toml)"
