@@ -84,9 +84,9 @@ section "[81] 快捷输入：从工具栏进入，已有重复候选时上滑数
 write_kb_cfg "$(qi_cfg 'toolbar_pins = "keyboard,emoji,clipboard,text_edit,quick_input" # emu-test')"
 restart_pad
 reset_pad
-# 先上屏「你好」留下重复候选；退格删掉「好」顺带收起联想，工具栏才露出来
+# 先上屏「你好」留下重复候选；退格删掉「好」后会按「你」再出联想，等它约 5 秒自动收起、工具栏露出来
 tap_key w; tap_key q; tap_key v; tap_key b; tap_key SPACE; sleep 0.4
-tap_key BS; sleep 0.4
+tap_key BS; sleep 6
 check "前提：框里剩「你」" "你" "$(get_pad_text)"
 tap_ime 快捷输入
 qi_swipe q; qi_swipe w
