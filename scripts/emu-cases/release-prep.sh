@@ -1,7 +1,7 @@
 # 发版前加固的 e2e 用例（被 emu-test.sh source，依赖它的 check / check_match / section /
 # tap_text / dump_xml / reset_pad / restart_pad / wait_chinese / write_kb_cfg /
 # with_comment_off / ks_open / tap_ime / adb_ / adb_q 等）：
-# 隐私政策页、分享诊断信息、恢复键盘设置、系统输入法子类型随方案变化。
+# 隐私政策页、分享诊断信息、恢复键盘设置、系统输入法列表只有一项。
 
 # has_text / back_to_pad 定义在别的用例分组里，--only 只跑本文件时那些分组被滤掉、函数不存在，
 # 这里用自己的一份（放在第一个 section 之前，快照总会保留）
@@ -27,14 +27,6 @@ rp_center() {   # 前台应用里文字为 $1 的节点中心 → "x y"
     [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]] || return 1
     echo "$(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) $(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))"
 }
-# 子类型 hashCode = SchemaSubtypes.subtypeId = Java 的 "wind-schema:<id>".hashCode()，dumpsys 里按十六进制打印
-rp_sub_hash() {
-    python3 -c 'import sys
-h = 0
-for c in "wind-schema:" + sys.argv[1]: h = (31 * h + ord(c)) & 0xffffffff
-print("%x" % h)' "$1"
-}
-rp_cur_sub() { adb_ shell dumpsys input_method | grep -m1 'mCurrentSubtype=' | sed 's/.*@//'; }
 
 section "[76] 关于：隐私政策页可打开，写明不联网与数据删除方式"
 rp_settings about
@@ -87,19 +79,29 @@ restart_pad
 wait_chinese >/dev/null
 reset_pad
 
-section "[79] 系统输入法子类型：标签是方案名，当前子类型随方案切换"
-ims="$(adb_ shell dumpsys input_method)"
-check "注册了方案子类型（全拼 / 五笔）" "yes yes" \
-    "$(grep -q 'mSubtypeNameOverride=全拼 ' <<< "$ims" && echo yes || echo no) $(grep -q 'mSubtypeNameOverride=五笔 ' <<< "$ims" && echo yes || echo no)"
-check "当前子类型 = 五笔" "$(rp_sub_hash wubi86)" "$(rp_cur_sub)"
+section "[79] 系统输入法列表只有一项，切方案不增加"
+rp_sub_count() {   # 系统里本输入法已启用的子类型数
+    adb_ shell dumpsys input_method | awk -v id="$PKG/" '
+        /^ *InputMethod #[0-9]+:/ { on = 0 }
+        /mId=/ { on = index($0, "mId=" id) > 0 }
+        on && /mSubtypeNameOverride=/ { n++ }
+        END { print n + 0 }'
+}
+restart_pad
+wait_chinese >/dev/null
+reset_pad
+check "只有 method.xml 那一项" "1" "$(rp_sub_count)"
 ks_open
 tap_ime 全键盘拼音
 sleep 3
-check "切到全拼后当前子类型 = 全拼" "$(rp_sub_hash pinyin)" "$(rp_cur_sub)"
+check "切到全拼后仍只有一项" "1" "$(rp_sub_count)"
+reset_pad
+tap_key n; tap_key i; sleep 0.8
+tap_key SPACE; sleep 0.5
+check "确实切到了全拼：ni 出「你」" "你" "$(get_pad_text)"
 reset_pad
 ks_open
 tap_ime 五笔键盘
 sleep 3
-check "切回五笔后当前子类型 = 五笔" "$(rp_sub_hash wubi86)" "$(rp_cur_sub)"
 check_match "切回五笔：aa 出汉字" "$CN" "$(wait_chinese)"
 reset_pad

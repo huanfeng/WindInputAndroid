@@ -2,8 +2,7 @@
 <resources>
     <string name="app_name">清风输入法</string>
     <string name="ime_name">清风输入法</string>
-    <!-- 兜底子类型的标签：API 34+ 按启用的方案另注册子类型（标签 = 方案名，见 SchemaSubtypes），
-         更早的系统、或方案还没注册上时显示这一行 -->
+    <!-- 系统输入法列表里只有这一项，方案在键盘里切换 -->
     <string name="subtype_zh">清风输入法</string>
 
     <!-- 互传收到文件（SyncHub、ReceiveStore）：不含内容 -->
