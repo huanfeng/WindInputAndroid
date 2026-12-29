@@ -37,8 +37,10 @@ class SchemeFormValues(
     private val global: ItemValues?,
 ) : ItemValues {
 
-    override var version by mutableIntStateOf(0)
-        private set
+    private var ownVersion by mutableIntStateOf(0)
+
+    /** 带上 [global] 的版本：键盘自己的项写在那边，只看自己的版本，改完界面不刷新 */
+    override val version: Int get() = ownVersion + (global?.version ?: 0)
 
     @Volatile private var effective: Map<String, Any> = emptyMap()
     @Volatile private var defaults: Map<String, Any> = emptyMap()
@@ -55,7 +57,7 @@ class SchemeFormValues(
         defaults = ConfigSnapshot.flatten(f.defaultValues)
         builtin = ConfigSnapshot.flatten(f.builtin)
         members = f.members
-        version++
+        ownVersion++
         null
     } catch (e: ConfigException) {
         (e as? ConfigException.Rejected)?.reason ?: e.toString()

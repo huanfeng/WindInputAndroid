@@ -109,7 +109,7 @@ class SchemeFormValuesTest {
         val autoCap = item("ui.android.auto_cap", "toggle", source = SettingSource.ANDROID)
         val written = mutableListOf<Any>()
         val global = object : ItemValues {
-            override val version = 0
+            override var version = 0
             override fun available(item: SettingItem) = true
             override fun visible(item: SettingItem, all: List<SettingItem>) = true
             override fun bool(item: SettingItem) = true
@@ -117,7 +117,7 @@ class SchemeFormValuesTest {
             override fun text(item: SettingItem) = ""
             override fun choice(item: SettingItem) = ""
             override fun summary(item: SettingItem) = "全局"
-            override fun set(item: SettingItem, value: Any): String? { written += value; return null }
+            override fun set(item: SettingItem, value: Any): String? { written += value; version++; return null }
             override fun customized(items: List<SettingItem>) = items
             override fun reset(items: List<SettingItem>): String? = null
         }
@@ -126,7 +126,9 @@ class SchemeFormValuesTest {
         assertTrue(v.available(autoCap))
         assertTrue(v.bool(autoCap))
         assertEquals("全局", v.summary(autoCap))
+        val before = v.version
         assertNull(v.set(autoCap, false))
+        assertTrue("改键盘项也要通知界面刷新", v.version != before)
         assertEquals(listOf<Any>(false), written)
         assertTrue("键盘项不经方案写口", io.calls.isEmpty())
     }
