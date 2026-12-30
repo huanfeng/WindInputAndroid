@@ -47,6 +47,15 @@ class PrivacyPolicyTest {
         assertTrue("政策缺前台服务的用途", PRIVACY_FGS_LINE in perms)
     }
 
+    /** 设备互联除文字外还收发图片与文件，官方同步会连清风的服务器：政策都要写到 */
+    @Test
+    fun networkSectionCoversLinkAndOfficialSync() {
+        val net = privacyPolicy(anyFile = true).first { it.first == "联网" }.second
+        for (t in listOf("官方同步", "设备互联", "图片", "文件互传", "下载/清风接收")) {
+            assertTrue("政策「联网」缺「$t」", t in net)
+        }
+    }
+
     @Test
     fun policyCoversRequiredTopics() {
         val titles = privacyPolicy(anyFile = false).map { it.first }
