@@ -19,7 +19,7 @@ trap 'rm -f "$TMP"' EXIT
         --prefix none --format '{p}|{l}' \
         | sed 's/ (\*)$//; s/ (proc-macro)$//' \
         | sort -u \
-        | awk -F'|' '$1 !~ /^wind-/ { sub(/ \(.*\)$/, "", $1); printf "%s\t%s\n", $1, ($2 == "" ? "见 crate 源码" : $2) }'
+        | awk -F'|' '$1 !~ /^wind[-_]/ { sub(/ \(.*\)$/, "", $1); printf "%s\t%s\n", $1, ($2 == "" ? "见 crate 源码" : $2) }'
 } > "$TMP"
 mv "$TMP" "$OUT"
 echo "已写入 $OUT（$(($(wc -l < "$OUT") - 1)) 个 crate）"
