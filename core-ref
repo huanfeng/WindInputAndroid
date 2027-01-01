@@ -1,3 +1,3 @@
 # 发版用的主仓（WindInput）版本：提交号或 tag，必须已在主仓 main 上。
 # 与主仓是否发版无关；改核心或绑定后，把这里更新到对应提交。CI（push / PR）仍跟主仓 main。
-ae378ae3d3466b7ee4be2250d95bd98d35c4e0e0
+7388e145c9d7f804942d1ce94ad4ce4cd1f42d12
